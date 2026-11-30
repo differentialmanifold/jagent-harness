@@ -4,7 +4,6 @@ import { createReadStream, existsSync } from 'node:fs'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { minimatch } from 'minimatch'
-import { preview } from '../output.js'
 import { success, type Arguments, type ToolContext } from '../types.js'
 import { display, integer, location, text } from './files.js'
 
@@ -114,7 +113,24 @@ function regex(pattern: string, literal: boolean, insensitive: boolean) {
   })
   return new RegExp(expanded, insensitive ? 'iu' : 'u')
 }
-type Match = { path: string; line: number; preview: string }
+// ripgrep reports UTF-8 byte offsets. Keep the first match in one contiguous window.
+function matchExcerpt(line: string, start: number, end: number) {
+  const bytes = Buffer.from(line)
+  let left = 0, right = bytes.length
+  while (left < start && bytes[left] <= 32) left++
+  while (right > end && bytes[right - 1] <= 32) right--
+  const budget = 512
+  if (right - left <= budget) return { preview: bytes.toString('utf8', left, right), shortened: false }
+  const padding = Math.max(0, Math.floor((budget - (end - start)) / 2))
+  left = Math.max(left, Math.min(start - padding, right - budget))
+  right = left + budget
+  // Round both boundaries inward to whole UTF-8 characters.
+  while ((bytes[left] & 0xc0) === 0x80) left++
+  while ((bytes[right] & 0xc0) === 0x80) right--
+  return { preview: bytes.toString('utf8', left, right), shortened: true }
+}
+
+type Match = { path: string; line: number; byteColumn: number; preview: string }
 export async function search(
   kind: 'find' | 'grep',
   rg: string | undefined,
@@ -133,7 +149,7 @@ export async function search(
   const dir = (await stat(target)).isDirectory(),
     root = dir ? target : dirname(target)
   if (kind === 'find' && !dir) throw new Error('Expected a directory')
-  const limit = integer(args.limit, 100, 1000)
+  const limit = kind === 'grep' ? integer(args.limit, 10, 20) : integer(args.limit, 100, 1000)
   const files: string[] = [],
     matches: Match[] = []
   const literal = args.literal === true,
@@ -151,15 +167,10 @@ export async function search(
     bytes += size
     rows.push(row)
   }
-  const match = (path: string, line: number, s: string) => {
-    let start = 0,
-      end = s.length
-    while (start < end && s.charCodeAt(start) <= 32) start++
-    while (end > start && s.charCodeAt(end - 1) <= 32) end--
-    const text = s.slice(start, end)
-    const excerpt = preview(text, 512)
-    shortened ||= excerpt !== text
-    add(matches, { path: display(ctx, path), line, preview: excerpt })
+  const match = (path: string, line: number, content: string, start: number, end: number) => {
+    const excerpt = matchExcerpt(content, start, end)
+    shortened ||= excerpt.shortened
+    add(matches, { path: display(ctx, path), line, byteColumn: start + 1, preview: excerpt.preview })
   }
   if (rg) {
     const options = [
@@ -196,8 +207,10 @@ export async function search(
         const { type, data } = JSON.parse(row)
         if (type !== 'match' || !data.path.text || typeof data.lines.text !== 'string') continue
         const full = resolve(root, data.path.text)
-        if (globMatch(glob, relative(root, full)))
-          match(full, data.line_number, data.lines.text.replace(/\r?\n$/, ''))
+        if (globMatch(glob, relative(root, full))) {
+          const { start, end } = data.submatches[0]
+          match(full, data.line_number, data.lines.text.replace(/\r?\n$/, ''), start, end)
+        }
         if (pageFull) break
       }
     }
@@ -210,11 +223,16 @@ export async function search(
         const reader = createInterface({ input, crlfDelay: Infinity })
         try {
           let number = 0
-          for await (const line of reader) {
+          for await (const raw of reader) {
             ctx.signal.throwIfAborted()
             number++
+            const line = number === 1 && raw.startsWith('\uFEFF') ? raw.slice(1) : raw
             if (line.includes('\uFFFD')) break
-            if (compiled.test(line)) match(path, number, line)
+            const hit = compiled.exec(line)
+            if (hit) {
+              const start = Buffer.byteLength(line.slice(0, hit.index))
+              match(path, number, line, start, start + Buffer.byteLength(hit[0]))
+            }
             if (pageFull) break
           }
         } catch (e) {
@@ -240,6 +258,7 @@ export async function search(
       ? { ...result, files: files.sort() }
       : {
           ...result,
+          ...(pageFull ? { hint: 'Narrow the pattern or path for more matches.' } : {}),
           matches: matches.sort((a, b) =>
             a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line,
           ),

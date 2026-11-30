@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
+import io.github.differentialmanifold.jagentharness.core.message.ConversationHistory;
 import io.github.differentialmanifold.jagentharness.core.message.ImageInputValidator;
 import io.github.differentialmanifold.jagentharness.core.runner.RunnerService;
 import io.github.differentialmanifold.jagentharness.core.session.*;
@@ -13,6 +14,8 @@ import io.github.differentialmanifold.jagentharness.protocol.RunnerInfo;
 import io.github.differentialmanifold.jagentharness.protocol.RunnerProject;
 import io.github.differentialmanifold.jagentharness.protocol.RunnerSummary;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** Shared project/session operations for people and Personal Agents. */
@@ -105,6 +108,10 @@ public class ProjectService {
     }
 
     public Map<String, Object> inspect(String sessionId, String before) {
+        return inspect(sessionId, before, null);
+    }
+
+    public Map<String, Object> inspect(String sessionId, String before, String query) {
         Map<String, Object> out = new LinkedHashMap<>();
         SessionRecord record = session(sessionId);
         ObjectNode settings = JsonNodeFactory.instance.objectNode();
@@ -118,6 +125,17 @@ public class ProjectService {
         if (record.getUpdatedAt() != null)
             settings.put("updatedAt", record.getUpdatedAt().toString());
         out.put("session", settings);
+
+        if (query != null && !query.trim().isEmpty()) {
+            if (before != null && !before.isEmpty())
+                throw new IllegalArgumentException(
+                        "Use beforeMessageId for browsing or query for searching");
+            query = query.trim();
+            if (query.length() > 128)
+                throw new IllegalArgumentException("query must be at most 128 characters");
+            searchMessages(out, sessionId, query);
+            return out;
+        }
 
         // Read one extra row to distinguish the end of history from an exactly full page.
         List<AgentMessage> page = history.findBefore(sessionId, before, INSPECT_PAGE_SIZE + 1);
@@ -171,6 +189,47 @@ public class ProjectService {
         if (attachments.size() > 0) out.put("imageAttachments", attachments);
         out.put("messages", rows);
         return out;
+    }
+
+    private void searchMessages(Map<String, Object> out, String sessionId, String query) {
+        List<AgentMessage> matches =
+                history.searchMessages(sessionId, query, INSPECT_PAGE_SIZE + 1);
+        Pattern phrase = ConversationHistory.literalQuery(query);
+        List<ObjectNode> rows = new ArrayList<>();
+        int bytes = 0;
+        for (AgentMessage message : matches) {
+            if (rows.size() == INSPECT_PAGE_SIZE) break;
+            String text = message.getContent();
+            Matcher hit = phrase.matcher(text);
+            if (!hit.find()) continue;
+            int start = Math.max(0, hit.start() - 64);
+            int end = Math.min(text.length(), hit.end() + 64);
+            if (start > 0 && Character.isLowSurrogate(text.charAt(start))) start++;
+            if (end < text.length() && Character.isLowSurrogate(text.charAt(end))) end--;
+            ObjectNode row = JsonNodeFactory.instance.objectNode();
+            row.put("messageId", message.getMessageId());
+            row.put("role", message.getRole());
+            if (message.getToolName() != null)
+                row.put("toolName", Utf8Preview.limit(message.getToolName(), 128));
+            row.put("line", lineNumber(text, hit.start()));
+            row.put("content", text.substring(start, end));
+            bytes += Utf8Preview.bytes(row.toString()) + 1;
+            if (bytes > INSPECT_PAGE_BYTES) break;
+            rows.add(row);
+        }
+        out.put("messages", rows);
+        boolean truncated = rows.size() < matches.size();
+        out.put("truncated", truncated);
+        if (truncated) out.put("hint", "Narrow the query for more specific matches.");
+    }
+
+    private static int lineNumber(String text, int offset) {
+        int line = 1;
+        for (int i = 0; i < offset; i++) {
+            char c = text.charAt(i);
+            if (c == '\r' || (c == '\n' && (i == 0 || text.charAt(i - 1) != '\r'))) line++;
+        }
+        return line;
     }
 
     private SessionRecord decorate(SessionRecord session) {

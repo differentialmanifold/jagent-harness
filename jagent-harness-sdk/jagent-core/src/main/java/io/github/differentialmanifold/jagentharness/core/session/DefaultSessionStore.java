@@ -2,6 +2,7 @@ package io.github.differentialmanifold.jagentharness.core.session;
 
 import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
 import io.github.differentialmanifold.jagentharness.core.message.MessageRepository;
+import java.util.Collections;
 import java.util.List;
 
 public class DefaultSessionStore implements SessionStore {
@@ -47,6 +48,11 @@ public class DefaultSessionStore implements SessionStore {
     @Override
     public List<AgentMessage> findRecentMessages(String sessionId, int limit) {
         return messageRepository.findRecentBySessionId(sessionId, limit);
+    }
+
+    @Override
+    public List<AgentMessage> searchMessages(String sessionId, String query, int limit) {
+        return messageRepository.search(Collections.singleton(sessionId), query, limit);
     }
 
     @Override

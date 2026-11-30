@@ -106,7 +106,7 @@ test('workspace browse and managed directories', async (t) => {
 test('search backends agree on globs, hidden files, ignore directories, Unicode and bounded output', async (t) => {
   const { ctx, workspace } = await fixture(t)
   await mkdir(join(workspace, 'src', 'build'), { recursive: true })
-  await writeFile(join(workspace, 'src', '.hidden.txt'), '  match ٣  \r\nmatch 2\n')
+  await writeFile(join(workspace, 'src', '.hidden.txt'), '\uFEFF  match ٣  \r\nmatch 2\n')
   await writeFile(join(workspace, 'src', 'build', 'generated.txt'), 'match 4\n')
   for (const engine of new Set([undefined, ripgrep()])) {
     const found = await search('find', engine, { pattern: 'src/**/*.txt' }, ctx)
@@ -118,7 +118,9 @@ test('search backends agree on globs, hidden files, ignore directories, Unicode 
       ctx,
     )
     assert.equal(result.content.truncated, true)
-    assert.deepEqual(result.content.matches, [{ path: 'src/.hidden.txt', line: 1, preview: 'match ٣' }])
+    assert.deepEqual(result.content.matches, [
+      { path: 'src/.hidden.txt', line: 1, byteColumn: 3, preview: 'match ٣' },
+    ])
     assert.equal(
       (await search('grep', engine, { pattern: '\\d+', literal: true }, ctx)).content.matches.length,
       0,
@@ -159,7 +161,7 @@ test('million-character shell results drain to bounded UTF-8 tails on both pipes
 
 test('minified files produce bounded search pages and readable file metadata', async (t) => {
   const { workspace, ctx, call } = await fixture(t)
-  const large = 'MATCH' + '界😀'.repeat(350000) + 'END'
+  const large = '界😀'.repeat(175000) + 'mAtCh' + '界😀'.repeat(175000) + 'END'
   const content = [large, ...Array(80).fill('MATCH' + '界'.repeat(240))].join('\n')
   const path = 'bundle.min.js'
   await writeFile(join(workspace, path), content)
@@ -169,16 +171,18 @@ test('minified files produce bounded search pages and readable file metadata', a
   assert.equal(file.totalLines, 81)
   assert.ok(Buffer.byteLength(file.content) <= 8192)
   for (const engine of new Set([undefined, ripgrep()])) {
-    const { matches, truncated } = (await search('grep', engine, { pattern: 'MATCH', path }, ctx))
+    const { matches, truncated, hint } = (await search('grep', engine, { pattern: 'ma[t]ch', ignoreCase: true, path }, ctx))
       .content
     assert.equal(truncated, true)
-    assert.ok(matches.length > 1 && matches.length < 81)
+    assert.equal(matches.length, 10)
+    assert.match(hint, /narrow/i)
     assert.equal(matches[0].line, 1)
-    assert.ok(matches[0].preview.endsWith('END'))
+    assert.equal(matches[0].byteColumn, 175000 * Buffer.byteLength('界😀') + 1)
+    assert.ok(matches[0].preview.includes('界😀mAtCh界😀'))
     assert.ok(Buffer.byteLength(JSON.stringify(matches)) <= 12 * 1024)
     for (const { preview } of matches) {
       assert.ok(Buffer.byteLength(preview) <= 512)
-      assert.ok(preview.includes('[truncated]') && !preview.includes('\uFFFD'))
+      assert.ok(/match/i.test(preview) && !preview.includes('\uFFFD'))
     }
   }
 })

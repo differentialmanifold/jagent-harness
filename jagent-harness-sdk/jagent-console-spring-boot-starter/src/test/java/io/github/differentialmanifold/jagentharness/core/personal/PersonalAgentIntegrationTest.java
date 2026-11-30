@@ -1278,6 +1278,70 @@ class PersonalAgentIntegrationTest {
     }
 
     @Test
+    void inspectSearchFindsMiddleOfStoredProjectOutputThroughTheTool() throws Exception {
+        Profile owner = profile("Keyword search");
+        Conversation chat = service.newConversation(owner.id, "Search");
+        ToolContext ctx =
+                new ToolContext(
+                        chat.sessionId,
+                        "run",
+                        "turn",
+                        null,
+                        Collections.singletonMap("personalAgentId", owner.id));
+        ToolDefinition tool = tools.get("projects", ctx);
+        String session =
+                service.createProjectSession(owner.id, new CreateSessionRequest()).getSessionId();
+        String pad = String.join("", Collections.nCopies(1500, "İ界😀"));
+        AgentMessage hit =
+                AgentMessage.tool(
+                        session,
+                        "call",
+                        "bash",
+                        "first\r\nsecond\r" + pad + "before Err.[42] after" + pad);
+        hit.setRunId("search-run");
+        hit.setTurnId("search-turn");
+        hit.setReasoningContent("private-needle");
+        history.appendMessage(hit);
+        for (int i = 0; i < 12; i++) {
+            AgentMessage later = AgentMessage.user(session, "later " + i);
+            later.setRunId("search-run");
+            later.setTurnId("search-turn");
+            history.appendMessage(later);
+        }
+
+        com.fasterxml.jackson.databind.node.ObjectNode args =
+                json.createObjectNode()
+                        .put("action", "inspect")
+                        .put("sessionId", session)
+                        .put("query", "err.[42]");
+        JsonNode result = json.readTree(tool.execute(ctx, args).getContent());
+        JsonNode rows = result.path("messages");
+        assertEquals(1, rows.size());
+        assertFalse(result.get("truncated").asBoolean());
+        assertEquals(hit.getMessageId(), rows.get(0).path("messageId").asText());
+        assertEquals(3, rows.get(0).path("line").asInt());
+        assertTrue(rows.get(0).path("content").asText().contains("before Err.[42] after"));
+        assertTrue(rows.get(0).path("content").asText().length() < 256);
+
+        args.put("query", "later");
+        result = json.readTree(tool.execute(ctx, args).getContent());
+        assertEquals(10, result.path("messages").size());
+        assertTrue(result.get("truncated").asBoolean());
+        assertTrue(result.hasNonNull("hint"));
+        assertTrue(json.writeValueAsBytes(result).length < 12 * 1024);
+        args.put("beforeMessageId", hit.getMessageId());
+        assertThrows(IllegalArgumentException.class, () -> tool.execute(ctx, args));
+        args.remove("beforeMessageId");
+        args.put("query", "private-needle");
+        assertEquals(0, json.readTree(tool.execute(ctx, args).getContent()).get("messages").size());
+        String other =
+                service.createProjectSession(profile("Other owner").id, new CreateSessionRequest())
+                        .getSessionId();
+        args.put("sessionId", other);
+        assertThrows(PersonalAgentException.class, () -> tool.execute(ctx, args));
+    }
+
+    @Test
     void projectsAndTasksAreIsolatedByTheirCreator() throws Exception {
         Profile first = profile("Developer A"), second = profile("Developer B");
         Conversation a = service.newConversation(first.id, "Build"),

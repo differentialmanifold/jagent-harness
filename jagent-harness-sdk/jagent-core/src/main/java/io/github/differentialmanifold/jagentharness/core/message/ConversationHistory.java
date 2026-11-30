@@ -2,9 +2,26 @@ package io.github.differentialmanifold.jagentharness.core.message;
 
 import io.github.differentialmanifold.jagentharness.core.tool.ToolCall;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public final class ConversationHistory {
     private ConversationHistory() {}
+
+    public static Pattern literalQuery(String query) {
+        return Pattern.compile(
+                query, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    public static List<AgentMessage> search(
+            Stream<AgentMessage> messages, String query, int limit) {
+        Pattern phrase = literalQuery(query);
+        return messages.filter(m -> m.getContent() != null && phrase.matcher(m.getContent()).find())
+                .sorted(Comparator.comparing(AgentMessage::getCreatedAt).reversed())
+                .limit(limit)
+                .collect(Collectors.toList());
+    }
 
     /**
      * The last model response and its inputs/results are sufficient to validate the active batch.

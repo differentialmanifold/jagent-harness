@@ -22,9 +22,9 @@ New coding projects enable all registered client tools. Change the selection und
 
 ### Large tool results
 
-The Coding Runner returns the last 6 KiB of each shell output stream. Search returns up to 512 bytes per matching line. To keep a complete log, redirect the command output to a workspace file and read the relevant lines.
+Use `grep` on the Runner to find a request ID, error code or other keyword in a large file. Each result gives the path, line number, one-based byte column in the decoded UTF-8 line and up to 512 bytes around its first match. Excerpts of matches longer than 512 bytes start at the match. The default is 10 matching lines, with a maximum of 20. Use `read` for nearby lines. For an exact count, run a command over the original file, such as `rg -c -F 'requestId=abc123' service.log` to count matching lines. The Coding Runner retains the last 6 KiB of each shell output stream. Redirect a command's output to a workspace file when the full log will be needed later.
 
-When an Agent inspects a Project, it receives a page of message excerpts. It can pass the returned `beforeMessageId` to read the preceding page. The Harness also limits tool text when preparing model requests, including requests that resume an existing conversation.
+With `projects inspect`, pass `query` to search the owned session’s stored message text for a case-insensitive literal phrase. Each hit shows the message ID, the line number within the stored message, and the text around its first match. At most 10 matching messages are returned. Refine the phrase if `truncated` is true. Text already discarded by the Runner is searchable only if it was saved separately. Omit `query` to browse the usual message excerpts and pass the returned `beforeMessageId` for the preceding page. The Harness also limits tool text when preparing model requests, including requests that resume an existing conversation.
 
 ## Inspect the effective configuration
 

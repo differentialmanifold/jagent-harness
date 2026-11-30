@@ -866,7 +866,12 @@ public class PersonalAgentService implements AutoCloseable {
     }
 
     public Map<String, Object> inspectProject(String agent, String session, String before) {
-        return projects.inspect(agent, session, before);
+        return inspectProject(agent, session, before, null);
+    }
+
+    public Map<String, Object> inspectProject(
+            String agent, String session, String before, String query) {
+        return projects.inspect(agent, session, before, query);
     }
 
     public synchronized Inbox submitProject(

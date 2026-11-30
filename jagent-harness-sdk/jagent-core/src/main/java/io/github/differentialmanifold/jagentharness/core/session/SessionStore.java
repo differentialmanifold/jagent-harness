@@ -30,6 +30,10 @@ public interface SessionStore {
         return ConversationHistory.before(findMessages(sessionId), before, limit);
     }
 
+    default List<AgentMessage> searchMessages(String sessionId, String query, int limit) {
+        return ConversationHistory.search(findMessages(sessionId).stream(), query, limit);
+    }
+
     default List<AgentMessage> findContextMessages(String sessionId) {
         return FailedTurn.context(findMessages(sessionId));
     }
