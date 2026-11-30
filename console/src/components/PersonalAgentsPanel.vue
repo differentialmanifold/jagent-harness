@@ -78,8 +78,9 @@
               title="mainbot is ready to chat. Start the all-in-one launcher or select a Runner in Configuration to enable project work."
               type="info" :closable="false" show-icon />
             <div class="personal-chat-layout">
-              <button v-if="historyPager.hasMore" :disabled="historyLoading" @click="loadEarlierHistory">{{ historyLoading ? 'Loading…' : 'Load earlier' }}</button>
               <ChatPanel
+                :anchor-prepend="historyPager.hasMore && !historyLoading"
+                @near-top="onHistoryNearTop"
                 v-model:draft="draft"
                 v-model:model-id="modelId"
                 :draft-images="draftImages"
@@ -494,6 +495,7 @@ import {
 } from "element-plus";
 import QRCode from "qrcode";
 import { personalChatMessages, HISTORY_PAGE_SIZE, emptyHistoryPager, applyHistoryPage } from "../utils/personalMessages";
+import { shouldLoadEarlier } from "../utils/scrollAnchor";
 import ChatPanel from "./ChatPanel.vue";
 import { validateImageFiles, readImageAttachment, toImageRequest } from "../utils/images.js";
 import ChatActions from "./ChatActions.vue";
@@ -818,6 +820,17 @@ async function loadConversation() {
   inboxRevision.value++;
   if (active && activeConversation.value)
     observeSession(activeConversation.value);
+}
+// Scroller reached the top of the loaded history while viewing this
+// conversation: fetch the previous page through the existing pager path.
+function onHistoryNearTop() {
+  if (!shouldLoadEarlier({
+    loading: historyLoading.value,
+    hasMore: historyPager.value.hasMore,
+    nextBefore: historyPager.value.nextBefore,
+    active: Boolean(activeConversation.value),
+  })) return;
+  loadEarlierHistory();
 }
 async function loadEarlierHistory() {
   const p = historyPager.value;

@@ -139,6 +139,7 @@ import CompletedReply from './CompletedReply.vue'
 import { groupCompletedReplies } from '../utils/chatTimeline'
 import ComposerInput from './ComposerInput.vue'
 import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images'
+import { isNearTop, scrollAnchorDelta } from '../utils/scrollAnchor'
 
 const props = defineProps({
   modelId: { type: String, default: '' },
@@ -166,7 +167,8 @@ const props = defineProps({
   draft: { type: String, required: true },
   draftImages: { type: Array, default: () => [] },
   addingImages: { type: Boolean, default: false },
-  imageError: { type: String, default: '' }
+  imageError: { type: String, default: '' },
+  anchorPrepend: { type: Boolean, default: false }
 })
 
 const emit = defineEmits([
@@ -176,9 +178,12 @@ const emit = defineEmits([
   'removeImage',
   'send',
   'retry',
-  'stop'
+  'stop',
+  'near-top'
 ])
 const AUTO_SCROLL_THRESHOLD_PX = 16
+const NEAR_TOP_THRESHOLD_PX = 16
+let pendingAnchorHeight = null
 const messagesEl = ref(null)
 const imageInputEl = ref(null)
 const autoFollowMessages = ref(true)
@@ -305,6 +310,11 @@ function handleMessagesScroll() {
   const scrollingUp = el.scrollTop < lastScrollTop - 2
   lastScrollTop = el.scrollTop
 
+  const nearTop = scrollingUp && isNearTop(el.scrollTop, NEAR_TOP_THRESHOLD_PX)
+  if (nearTop) {
+    if (props.anchorPrepend) pendingAnchorHeight = el.scrollHeight
+    emit('near-top', { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight })
+  }
   if (scrollingUp && !isAtBottom(el)) {
     autoFollowMessages.value = false
     return
@@ -337,6 +347,22 @@ function isAtBottom(el) {
 function distanceToBottom(el) {
   return el.scrollHeight - el.scrollTop - el.clientHeight
 }
+
+// Keep the reading position when a consumer prepends older rows after a
+// near-top event. Only when the user is not following the live stream.
+watch(() => props.messages, async () => {
+  if (pendingAnchorHeight == null || autoFollowMessages.value) return
+  const before = pendingAnchorHeight
+  pendingAnchorHeight = null
+  await nextTick()
+  const el = messagesEl.value
+  if (!el) return
+  const delta = scrollAnchorDelta(before, el.scrollHeight)
+  if (delta > 0) {
+    el.scrollTop = el.scrollTop + delta
+    lastScrollTop = el.scrollTop
+  }
+}, { flush: 'post' })
 </script>
 
 <style scoped>
