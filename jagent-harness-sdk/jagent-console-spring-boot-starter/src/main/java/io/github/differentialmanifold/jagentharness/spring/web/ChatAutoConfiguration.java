@@ -3,6 +3,8 @@ package io.github.differentialmanifold.jagentharness.spring.web;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.differentialmanifold.jagentharness.core.agent.*;
 import io.github.differentialmanifold.jagentharness.core.session.*;
+import io.github.differentialmanifold.jagentharness.core.timeline.TimelineEventRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.*;
@@ -22,8 +24,11 @@ import org.springframework.context.annotation.Bean;
 public class ChatAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
-    public SessionEventStream sessionEventStream(SessionManager sessions, ObjectMapper json) {
-        return new SessionEventStream(sessions, json);
+    public SessionEventStream sessionEventStream(
+            SessionManager sessions,
+            ObjectMapper json,
+            ObjectProvider<TimelineEventRepository> timeline) {
+        return new SessionEventStream(sessions, json, timeline.getIfAvailable());
     }
 
     @Bean

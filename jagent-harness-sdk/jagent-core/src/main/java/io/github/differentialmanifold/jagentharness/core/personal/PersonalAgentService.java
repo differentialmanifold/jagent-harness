@@ -26,10 +26,7 @@ public class PersonalAgentService implements AutoCloseable {
     private final PersonalAgentRuntime runtime;
     private io.github.differentialmanifold.jagentharness.core.model.ModelCatalog models;
 
-    /** Default page size for backward (newest-first) conversation history. */
     public static final int HISTORY_PAGE_SIZE = 40;
-
-    /** Upper bound for a single history page. */
     public static final int HISTORY_MAX_PAGE_SIZE = 100;
 
     public PersonalAgentService withModels(
@@ -684,14 +681,11 @@ public class PersonalAgentService implements AutoCloseable {
         conversation(agent, session);
         List<AgentMessage> page = history.findBefore(session, before, limit + 1);
         boolean hasMore = page.size() > limit;
-        List<AgentMessage> messages =
-                new ArrayList<>(
-                        hasMore ? page.subList(page.size() - limit, page.size()) : page);
+        List<AgentMessage> messages = hasMore ? page.subList(1, page.size()) : page;
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("sessionId", session);
         result.put("messages", messages);
-        result.put(
-                "nextBefore", messages.isEmpty() ? null : messages.get(0).getMessageId());
+        result.put("nextBefore", messages.isEmpty() ? null : messages.get(0).getMessageId());
         result.put("hasMore", hasMore);
         return result;
     }

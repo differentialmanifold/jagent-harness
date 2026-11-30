@@ -19,25 +19,25 @@ import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
 import io.github.differentialmanifold.jagentharness.core.personal.PersonalAgentService;
 import io.github.differentialmanifold.jagentharness.core.personal.PersonalAgentStore;
 import io.github.differentialmanifold.jagentharness.core.personal.PersonalAgentStore.Conversation;
+import io.github.differentialmanifold.jagentharness.core.personal.PersonalAgentStore.Inbox;
 import io.github.differentialmanifold.jagentharness.core.personal.PersonalAgentStore.Profile;
 import io.github.differentialmanifold.jagentharness.core.session.SessionRepository;
 import io.github.differentialmanifold.jagentharness.core.session.SessionStore;
 import io.github.differentialmanifold.jagentharness.spring.web.ApiExceptionHandler;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** Detail serves one newest page; /history/before pages backward; /history keeps its contract. */
 class PersonalAgentHistoryPagingTest {
 
     private static final String DETAIL = "/api/v1/personal/agents/agent/conversations/chat";
     private static final String HISTORY = DETAIL + "/history";
 
     private final SessionStore history = mock(SessionStore.class);
+    private final PersonalAgentStore store = mock(PersonalAgentStore.class);
     private MockMvc mvc;
 
     private static AgentMessage message(String id) {
@@ -56,7 +56,6 @@ class PersonalAgentHistoryPagingTest {
 
     @BeforeEach
     void setUp() {
-        PersonalAgentStore store = mock(PersonalAgentStore.class);
         Profile agent = new Profile();
         agent.id = "agent";
         when(store.profile("agent")).thenReturn(agent);
@@ -64,10 +63,17 @@ class PersonalAgentHistoryPagingTest {
         conversation.agentId = "agent";
         conversation.sessionId = "chat";
         when(store.conversation("chat")).thenReturn(conversation);
-        when(store.messages("chat")).thenReturn(Collections.emptyList());
         PersonalAgentService service =
                 new PersonalAgentService(
-                        store, mock(SessionRepository.class), null, history, null, null, null, null, null);
+                        store,
+                        mock(SessionRepository.class),
+                        null,
+                        history,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new PersonalAgentController(service, store, null, null))
@@ -76,32 +82,28 @@ class PersonalAgentHistoryPagingTest {
     }
 
     @Test
-    void detailServesTheNewestPageWithoutLoadingTheWholeSession() throws Exception {
-        when(history.findBefore(eq("chat"), isNull(), eq(41))).thenReturn(messages("m", 41));
+    void pollingPagesReceiptsAndSkipsModelHistory() throws Exception {
+        List<Inbox> rows = new ArrayList<>();
+        for (int i = 41; i > 0; i--) {
+            Inbox row = new Inbox();
+            row.id = "i" + i;
+            row.source = i == 2 ? "LEARNING" : "USER";
+            rows.add(row);
+        }
+        when(store.messagesBefore("chat", null, 41)).thenReturn(rows);
+        when(store.messagesBefore("chat", "i2", 41)).thenReturn(rows.subList(40, 41));
         mvc.perform(get(DETAIL))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.history.messages", hasSize(40)))
-                .andExpect(jsonPath("$.history.messages[0].messageId").value("m2"))
-                .andExpect(jsonPath("$.history.messages[39].messageId").value("m41"))
-                .andExpect(jsonPath("$.history.hasMore").value(true))
-                .andExpect(jsonPath("$.history.nextBefore").value("m2"))
-                .andExpect(jsonPath("$.messages").isArray());
-        verify(history, never()).findMessages(anyString());
-        verify(history).findBefore(eq("chat"), isNull(), eq(41));
-    }
-
-    @Test
-    void detailNeverExceedsOneHundred() throws Exception {
-        when(history.findBefore(eq("chat"), isNull(), anyInt()))
-                .thenAnswer(call -> messages("m", call.getArgument(2)));
-        mvc.perform(get(DETAIL))
+                .andExpect(jsonPath("$.messages", hasSize(39)))
+                .andExpect(jsonPath("$.messages[0].id").value("i3"))
+                .andExpect(jsonPath("$.nextBefore").value("i2"))
+                .andExpect(jsonPath("$.history").doesNotExist());
+        mvc.perform(get(DETAIL).param("before", "i2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.history.messages", hasSize(40)))
-                .andExpect(jsonPath("$.history.messages[39].messageId").value("m41"))
-                .andExpect(jsonPath("$.history.hasMore").value(true));
-        verify(history).findBefore(eq("chat"), isNull(), eq(41));
-        verify(history, never()).findBefore(eq("chat"), isNull(), eq(101));
-        verify(history, never()).findMessages(anyString());
+                .andExpect(jsonPath("$.messages[0].id").value("i1"))
+                .andExpect(jsonPath("$.nextBefore").isEmpty());
+        verify(store, never()).messages(anyString());
+        org.mockito.Mockito.verifyNoInteractions(history);
     }
 
     @Test

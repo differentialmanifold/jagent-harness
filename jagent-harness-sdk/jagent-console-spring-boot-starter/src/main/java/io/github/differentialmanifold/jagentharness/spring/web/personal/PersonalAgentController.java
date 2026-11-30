@@ -65,18 +65,21 @@ public class PersonalAgentController {
     }
 
     @GetMapping("/agents/{agent}/conversations/{session}")
-    public Map<String, Object> detail(@PathVariable String agent, @PathVariable String session) {
+    public Map<String, Object> detail(
+            @PathVariable String agent,
+            @PathVariable String session,
+            @RequestParam(required = false) String before) {
         service.conversation(agent, session);
+        int size = PersonalAgentService.HISTORY_PAGE_SIZE;
+        List<Inbox> rows = store.messagesBefore(session, before, size + 1);
+        boolean hasMore = rows.size() > size;
+        List<Inbox> messages = new ArrayList<>(rows.subList(0, Math.min(rows.size(), size)));
+        Collections.reverse(messages);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put(
-                "messages",
-                store.messages(session).stream()
-                        .filter(m -> !"LEARNING".equals(m.source))
-                        .peek(m -> m.runId = PersonalAgentService.messageRunId(m))
-                        .collect(Collectors.toList()));
-        out.put(
-                "history",
-                service.historyBefore(agent, session, null, PersonalAgentService.HISTORY_PAGE_SIZE));
+        out.put("nextBefore", hasMore ? messages.get(0).id : null);
+        messages.removeIf(m -> "LEARNING".equals(m.source));
+        messages.forEach(m -> m.runId = PersonalAgentService.messageRunId(m));
+        out.put("messages", messages);
         return out;
     }
 

@@ -1,10 +1,8 @@
 package io.github.differentialmanifold.jagentharness.core.personal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -79,8 +77,7 @@ class HistoryBeforeTest {
 
     HistoryBeforeTest() {
         for (int i = 1; i <= 7; i++)
-            history.rows.add(
-                    message("m" + i, i % 2 == 1 ? "user" : "assistant", "c" + i));
+            history.rows.add(message("m" + i, i % 2 == 1 ? "user" : "assistant", "c" + i));
         PersonalAgentStore store = mock(PersonalAgentStore.class);
         Profile agent = new Profile();
         agent.id = AGENT;
@@ -163,8 +160,7 @@ class HistoryBeforeTest {
     @Test
     void unknownConversationStillFailsLikeHistory() {
         assertThrows(
-                PersonalAgentException.class,
-                () -> service.historyBefore(AGENT, "nope", null, 10));
+                PersonalAgentException.class, () -> service.historyBefore(AGENT, "nope", null, 10));
         assertThrows(PersonalAgentException.class, () -> service.history(AGENT, "nope"));
     }
 

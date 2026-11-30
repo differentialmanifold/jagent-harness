@@ -61,25 +61,32 @@ export function personalChatMessages(timeline, inbox, agents = []) {
   return entries
 }
 
-/**
- * Keyset-paged Personal Agent history (GET .../history/before?before=&limit=).
- * `pager` is `{ messages, hasMore, nextBefore }` from emptyHistoryPager()/applyHistoryPage().
- * A later page PREPENDS its (older) rows above the rows already loaded; duplicates are
- * resolved by messageId in favour of the incoming copy, so each message renders once.
- */
-export const HISTORY_PAGE_SIZE = 40;
-
-export function emptyHistoryPager() {
-  return { messages: [], hasMore: false, nextBefore: null };
-}
-
-export function applyHistoryPage(pager, page) {
-  const incoming = Array.isArray(page?.messages) ? page.messages : [];
-  const seen = new Set(incoming.map(m => m?.messageId).filter(Boolean));
-  const kept = (pager?.messages || []).filter(m => !seen.has(m?.messageId));
-  return {
-    messages: [...incoming, ...kept],
-    hasMore: Boolean(page?.hasMore),
-    nextBefore: page?.nextBefore ?? (incoming.length ? incoming[0].messageId : (pager?.nextBefore ?? null)),
-  };
+// Persisted rows define the order. Insert stream-only events alongside their
+// nearest shared message, retaining the richer live copy of each shared row.
+export function mergeTimeline(history, live) {
+  const key = row => row.role === 'tool' && row.turnId && row.toolCallId
+    ? `tool:${row.turnId}:${row.toolCallId}` : row.messageId
+  const positions = new Map(history.map((row, i) => [key(row), i]))
+  const merged = [], pending = []
+  let start = 0
+  function appendUntil(end) {
+    for (const event of pending) {
+      const time = Date.parse(event.createdAt)
+      while (start < end && !(time < Date.parse(history[start].createdAt))) merged.push(history[start++])
+      merged.push(event)
+    }
+    pending.length = 0
+    while (start < end) merged.push(history[start++])
+  }
+  for (const row of live) {
+    const index = positions.get(key(row))
+    if (index === undefined) pending.push(row)
+    else if (index >= start) {
+      appendUntil(index)
+      merged.push({ ...history[index], ...row })
+      start = index + 1
+    }
+  }
+  appendUntil(history.length)
+  return merged
 }

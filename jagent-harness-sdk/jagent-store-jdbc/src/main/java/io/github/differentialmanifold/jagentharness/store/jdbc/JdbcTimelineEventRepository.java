@@ -48,6 +48,30 @@ public class JdbcTimelineEventRepository implements TimelineEventRepository {
     }
 
     @Override
+    public List<AgentEvent> findBefore(String sessionId, String before, int limit) {
+        String app = applicationId();
+        String select = "select * from timeline_events where application_id=? and session_id=?";
+        String order = " order by id desc limit ?";
+        List<AgentEvent> events =
+                before == null
+                        ? jdbcTemplate.query(select + order, mapper(), app, sessionId, limit)
+                        : jdbcTemplate.query(
+                                select
+                                        + " and id < (select id from timeline_events"
+                                        + " where application_id=? and session_id=? and event_id=?)"
+                                        + order,
+                                mapper(),
+                                app,
+                                sessionId,
+                                app,
+                                sessionId,
+                                before,
+                                limit);
+        java.util.Collections.reverse(events);
+        return events;
+    }
+
+    @Override
     public AgentEvent findLatestRunBoundary(String sessionId) {
         List<AgentEvent> events =
                 jdbcTemplate.query(

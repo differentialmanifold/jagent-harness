@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pendingPersonalMessages, personalChatMessages, HISTORY_PAGE_SIZE, emptyHistoryPager, applyHistoryPage } from './personalMessages.js'
+import { pendingPersonalMessages, personalChatMessages, mergeTimeline } from './personalMessages.js'
 import { isRuntimeContextMessage } from './runtimeContext.js'
 import { groupCompletedReplies } from './chatTimeline.js'
 import { messageClass } from './toolDisplay.js'
@@ -105,40 +105,22 @@ test('source metadata works without inbox and user text cannot masquerade as a b
   assert.equal(shown[2].role, 'user')
 })
 
-const msg = (messageId, role = 'user') => ({ messageId, role, content: `c-${messageId}` })
-test('history pager: emptyHistoryPager shape and page size', () => {
-  assert.deepEqual(emptyHistoryPager(), { messages: [], hasMore: false, nextBefore: null })
-  assert.equal(HISTORY_PAGE_SIZE, 40)
+test('persisted and streaming rows retain their order and shared messages use the live copy', () => {
+  const rows = ids => ids.map(messageId => ({ messageId }))
+  const live = rows(['before', 'b', 'retry', 'c', 'streaming'])
+  live[1].runCompleted = true
+  const merged = mergeTimeline(rows(['a', 'b', 'c']), live)
+  assert.deepEqual(merged.map(m => m.messageId), ['a', 'before', 'b', 'retry', 'c', 'streaming'])
+  assert.deepEqual(merged[2], live[1])
+  assert.deepEqual(mergeTimeline(rows(['a', 'b', 'persisted-later']), rows(['b'])).map(m => m.messageId),
+    ['a', 'b', 'persisted-later'])
 })
-test('history pager: first page replaces the empty pager', () => {
-  const page = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
-  assert.deepEqual(page.messages.map(m => m.messageId), ['m1', 'm2'])
-  assert.equal(page.hasMore, true)
-  assert.equal(page.nextBefore, 'm1')
-})
-test('history pager: an older page is prepended above the rows already loaded', () => {
-  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
-  const next = applyHistoryPage(first, { messages: [msg('a'), msg('b')], hasMore: false, nextBefore: 'a' })
-  assert.deepEqual(next.messages.map(m => m.messageId), ['a', 'b', 'm1', 'm2'])
-  assert.equal(next.hasMore, false)
-  assert.equal(next.nextBefore, 'a')
-})
-test('history pager: overlapping rows are de-duplicated keeping one copy', () => {
-  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
-  const next = applyHistoryPage(first, { messages: [msg('b'), msg('m1'), msg('x')], hasMore: false, nextBefore: 'b' })
-  assert.deepEqual(next.messages.map(m => m.messageId), ['b', 'm1', 'x', 'm2'])
-  assert.equal(next.messages.filter(m => m.messageId === 'm1').length, 1)
-})
-test('history pager: an empty or missing page keeps loaded rows and clears hasMore', () => {
-  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1')], hasMore: true, nextBefore: 'm1' })
-  const next = applyHistoryPage(first, {})
-  assert.deepEqual(next.messages.map(m => m.messageId), ['m1'])
-  assert.equal(next.hasMore, false)
-  assert.equal(next.nextBefore, 'm1')
-  const fromScratch = applyHistoryPage(emptyHistoryPager(), undefined)
-  assert.deepEqual(fromScratch, { messages: [], hasMore: false, nextBefore: null })
-})
-test('history pager: nextBefore falls back to the oldest incoming messageId', () => {
-  const page = applyHistoryPage(emptyHistoryPager(), { messages: [msg('q')], hasMore: true })
-  assert.equal(page.nextBefore, 'q')
+
+test('event-only history keeps its timestamp and completed tools replace their transient IDs', () => {
+  const older = { messageId: 'retry', createdAt: '2026-01-01T00:00:01Z' }
+  const newer = { messageId: 'm2', createdAt: '2026-01-01T00:00:02Z' }
+  assert.deepEqual(mergeTimeline([newer], [older]), [older, newer])
+  const tool = { role: 'tool', turnId: 't', toolCallId: 'c' }
+  assert.deepEqual(mergeTimeline([{ ...tool, messageId: 'tool-running:c' }],
+    [{ ...tool, messageId: 'm3' }]).map(row => row.messageId), ['m3'])
 })
