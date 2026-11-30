@@ -57,14 +57,13 @@ public class PersonalAgentController {
     public List<Conversation> conversations(@PathVariable String agent) {
         service.require(agent);
         List<Conversation> conversations = store.conversations(agent);
-        for (Conversation c : conversations) {
-            List<Inbox> messages = store.messages(c.sessionId);
-            c.running = messages.stream().anyMatch(m -> "RUNNING".equals(m.status));
-            c.failedMessages =
-                    messages.stream()
-                            .filter(m -> !"LEARNING".equals(m.source) && "FAILED".equals(m.status))
-                            .count();
-        }
+        Set<String> ids = conversations.stream().map(c -> c.sessionId).collect(Collectors.toSet());
+        Map<String, Long> counts = store.messageCounts(ids);
+        PersonalAgentService.applyConversationSummaries(
+                conversations,
+                counts,
+                store.inboxByStatus(ids, "FAILED"),
+                store.inboxByStatus(ids, "RUNNING"));
         return conversations;
     }
 

@@ -20,6 +20,8 @@ public interface PersonalAgentStore {
         public boolean running;
         /** Derived for conversation listings; not a conversation-wide terminal status. */
         public long failedMessages;
+        /** Total inbox rows of the conversation; derived for conversation listings. */
+        public long messageCount;
 
         public String requesterAgentId, requesterSessionId, requesterTaskId, requesterModelId;
         public ReplyTarget requesterReplyTo;
@@ -126,6 +128,25 @@ public interface PersonalAgentStore {
     void deleteConversation(Conversation conversation, Runnable deleteSession);
 
     List<Inbox> inbox(String status);
+
+    /** Total inbox rows per session id, restricted to the given sessions; sessions without rows are absent. Empty input → empty map. */
+    Map<String, Long> messageCounts(Collection<String> sessionIds);
+
+    /**
+     * Inbox rows in the given status restricted to the given sessions, in created_at, message_id order.
+     * The default filters {@link #messages(String)} per session; stores should override with one query.
+     */
+    default List<Inbox> inboxByStatus(Collection<String> sessionIds, String status) {
+        List<Inbox> out = new ArrayList<>();
+        for (String sessionId : sessionIds) {
+            for (Inbox message : messages(sessionId)) {
+                if (status == null ? message.status == null : status.equals(message.status)) {
+                    out.add(message);
+                }
+            }
+        }
+        return out;
+    }
 
     List<Inbox> messages(String sessionId);
 

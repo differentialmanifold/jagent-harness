@@ -290,6 +290,49 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
                 session);
     }
 
+    @Override
+    public Map<String, Long> messageCounts(Collection<String> sessionIds) {
+        Map<String, Long> counts = new HashMap<>();
+        if (sessionIds.isEmpty()) return counts;
+        StringBuilder placeholders = new StringBuilder();
+        List<Object> args = new ArrayList<>();
+        args.add(application());
+        for (String sessionId : sessionIds) {
+            if (placeholders.length() > 0) placeholders.append(",");
+            placeholders.append("?");
+            args.add(sessionId);
+        }
+        db.query(
+                "select session_id, count(*) as cnt from personal_inbox where application_id=? and session_id in ("
+                        + placeholders
+                        + ") group by session_id",
+                rs -> {
+                    counts.put(rs.getString("session_id"), rs.getLong("cnt"));
+                },
+                args.toArray());
+        return counts;
+    }
+
+    @Override
+    public List<Inbox> inboxByStatus(Collection<String> sessionIds, String status) {
+        if (sessionIds.isEmpty()) return new ArrayList<>();
+        StringBuilder placeholders = new StringBuilder();
+        List<Object> args = new ArrayList<>();
+        args.add(application());
+        args.add(status);
+        for (String sessionId : sessionIds) {
+            if (placeholders.length() > 0) placeholders.append(",");
+            placeholders.append("?");
+            args.add(sessionId);
+        }
+        return query(
+                "select body_json from personal_inbox where application_id=? and status=? and session_id in ("
+                        + placeholders
+                        + ") order by created_at, message_id",
+                Inbox.class,
+                args.toArray());
+    }
+
     public Inbox message(String id) {
         return first(
                 query(
