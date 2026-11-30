@@ -195,8 +195,15 @@ class PersonalAgentAcceptanceTest {
                     .andExpect(jsonPath("$.pendingProjectRuns").value(1))
                     .andExpect(jsonPath("$.message.status").value("FAILED"))
                     .andExpect(jsonPath("$.message.error").value(failed.error));
-            f.mvc.perform(get("/api/v1/personal/agents/agent/conversations"))
-                    .andExpect(jsonPath("$[0].failedMessages").value(2));
+            String list = "/api/v1/personal/agents/agent/conversations";
+            f.mvc.perform(get(list))
+                    .andExpect(jsonPath("$[0].running").value(true))
+                    .andExpect(jsonPath("$[0].latestTurnFailed").value(true))
+                    .andExpect(jsonPath("$[0].failedMessages").doesNotExist())
+                    .andExpect(jsonPath("$[0].messageCount").doesNotExist());
+            f.message("recovered", "DONE", "USER", 8);
+            f.message("background", "FAILED", "LEARNING", 9);
+            f.mvc.perform(get(list)).andExpect(jsonPath("$[0].latestTurnFailed").value(false));
         }
     }
 

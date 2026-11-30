@@ -30,10 +30,10 @@
               openAgentConversation(conversation.sessionId);
             "
           >
-            <span>{{ conversation.title }}</span
-            ><small v-if="conversation.running">Running</small>
-            <small v-if="conversation.failedMessages" class="personal-error"
-              title="Open this chat to inspect failed messages">{{ conversation.failedMessages }} failed</small>
+            <span>{{ conversation.title }}</span>
+            <small v-if="conversation.running">Running</small>
+            <small v-if="conversation.latestTurnFailed" class="personal-error"
+              title="Open this chat to inspect the error">Last turn failed</small>
           </button>
           <ChatActions
             :busy="busy || conversations.some((c) => c.running)"
@@ -529,7 +529,7 @@ async function saveChatTitle() {
       { title: renameTitle.value },
     );
     conversations.value = conversations.value.map((c) =>
-      c.sessionId === chat.sessionId ? chat : c,
+      c.sessionId === chat.sessionId ? { ...c, title: chat.title } : c,
     );
     renaming.value = null;
   });

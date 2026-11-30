@@ -111,7 +111,7 @@ class JdbcPersonalInboxTest {
         when(connection.getMetaData()).thenReturn(metadata);
         when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
         String sql =
-                "insert into personal_inbox(application_id, message_id, session_id, status, created_at, body_json) values(?,?,?,?,?,?) on conflict(application_id, message_id) do nothing";
+                "insert into personal_inbox(application_id, message_id, session_id, status, visible_turn, created_at, body_json) values(?,?,?,?,?,?,?) on conflict(application_id, message_id) do nothing";
         when(connection.prepareStatement(sql)).thenReturn(statement);
         when(statement.executeUpdate()).thenReturn(1, 0);
         JdbcStoreProperties properties = new JdbcStoreProperties();

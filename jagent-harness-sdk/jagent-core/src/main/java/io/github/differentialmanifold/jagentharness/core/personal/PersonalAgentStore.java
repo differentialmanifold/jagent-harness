@@ -14,12 +14,13 @@ public interface PersonalAgentStore {
         public long revision;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     class Conversation {
         public String sessionId, agentId, title;
         public long createdAt;
         public boolean running;
-        /** Derived for conversation listings; not a conversation-wide terminal status. */
-        public long failedMessages;
+        /** True when the most recent finished, non-learning turn failed. */
+        public boolean latestTurnFailed;
 
         public String requesterAgentId, requesterSessionId, requesterTaskId, requesterModelId;
         public ReplyTarget requesterReplyTo;

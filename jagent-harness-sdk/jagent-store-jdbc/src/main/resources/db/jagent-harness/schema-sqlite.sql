@@ -283,12 +283,14 @@ create table if not exists personal_inbox (
     message_id varchar(128) not null,
     session_id varchar(128) not null,
     status varchar(32) not null,
+    visible_turn smallint,
     created_at bigint not null,
     body_json text not null,
     primary key (application_id, message_id)
 );
 create index if not exists ix_personal_inbox_pending on personal_inbox(application_id, status, created_at);
 create index if not exists ix_personal_inbox_session on personal_inbox(application_id, session_id, created_at);
+create index if not exists ix_personal_inbox_running on personal_inbox(application_id, status, session_id);
 create table if not exists personal_cards (
     application_id varchar(128) not null,
     card_id varchar(128) not null,

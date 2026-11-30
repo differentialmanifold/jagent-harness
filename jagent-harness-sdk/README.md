@@ -77,6 +77,8 @@ The packaged Harness defaults to SQLite and also includes the PostgreSQL driver.
 
 The JDBC module includes schemas for SQLite, H2 and PostgreSQL. For other databases, supply a compatible schema and verify the SQL used by the stores, or implement the storage interfaces.
 
+For self-managed JDBC schemas, add the `personal_inbox.visible_turn` smallint column. Set it to 1 for `DONE` or `FAILED` rows whose source is not `LEARNING`, and 0 otherwise. Index `(visible_turn, application_id, session_id, created_at DESC, message_id DESC, status)` for the conversation list. Bundled initialization applies this upgrade automatically.
+
 Custom `MessageRepository` implementations should preserve `AgentMessage.metadataJson` when saving and loading history.
 
 Custom session stores must preserve `ownerAgentId` across a project's sessions and reject conflicting ownership. Custom Personal Agent stores must save knowledge edits and their revision/history atomically. The JDBC module supplies the Personal Agent tables alongside conversation and virtual file storage.
