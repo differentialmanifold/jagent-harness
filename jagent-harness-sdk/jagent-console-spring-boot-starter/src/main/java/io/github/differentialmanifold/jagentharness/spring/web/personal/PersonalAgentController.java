@@ -74,7 +74,9 @@ public class PersonalAgentController {
                         .filter(m -> !"LEARNING".equals(m.source))
                         .peek(m -> m.runId = PersonalAgentService.messageRunId(m))
                         .collect(Collectors.toList()));
-        out.put("history", service.history(agent, session));
+        out.put(
+                "history",
+                service.historyBefore(agent, session, null, PersonalAgentService.HISTORY_PAGE_SIZE));
         return out;
     }
 
@@ -107,6 +109,15 @@ public class PersonalAgentController {
             @RequestParam(required = false) String after,
             @RequestParam(defaultValue = "40") int limit) {
         return service.historyPage(agent, session, after, limit);
+    }
+
+    @GetMapping("/agents/{agent}/conversations/{session}/history/before")
+    public Map<String, Object> historyBefore(
+            @PathVariable String agent,
+            @PathVariable String session,
+            @RequestParam(required = false) String before,
+            @RequestParam(defaultValue = "40") int limit) {
+        return service.historyBefore(agent, session, before, limit);
     }
 
     @PostMapping("/agents/{agent}/conversations/{session}/rename")

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pendingPersonalMessages, personalChatMessages } from './personalMessages.js'
+import { pendingPersonalMessages, personalChatMessages, HISTORY_PAGE_SIZE, emptyHistoryPager, applyHistoryPage } from './personalMessages.js'
 import { isRuntimeContextMessage } from './runtimeContext.js'
 import { groupCompletedReplies } from './chatTimeline.js'
 import { messageClass } from './toolDisplay.js'
@@ -103,4 +103,42 @@ test('source metadata works without inbox and user text cannot masquerade as a b
   assert.equal(shown[0].content, timeline[0].content)
   assert.equal(shown[1].role, 'user')
   assert.equal(shown[2].role, 'user')
+})
+
+const msg = (messageId, role = 'user') => ({ messageId, role, content: `c-${messageId}` })
+test('history pager: emptyHistoryPager shape and page size', () => {
+  assert.deepEqual(emptyHistoryPager(), { messages: [], hasMore: false, nextBefore: null })
+  assert.equal(HISTORY_PAGE_SIZE, 40)
+})
+test('history pager: first page replaces the empty pager', () => {
+  const page = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
+  assert.deepEqual(page.messages.map(m => m.messageId), ['m1', 'm2'])
+  assert.equal(page.hasMore, true)
+  assert.equal(page.nextBefore, 'm1')
+})
+test('history pager: an older page is prepended above the rows already loaded', () => {
+  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
+  const next = applyHistoryPage(first, { messages: [msg('a'), msg('b')], hasMore: false, nextBefore: 'a' })
+  assert.deepEqual(next.messages.map(m => m.messageId), ['a', 'b', 'm1', 'm2'])
+  assert.equal(next.hasMore, false)
+  assert.equal(next.nextBefore, 'a')
+})
+test('history pager: overlapping rows are de-duplicated keeping one copy', () => {
+  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1'), msg('m2')], hasMore: true, nextBefore: 'm1' })
+  const next = applyHistoryPage(first, { messages: [msg('b'), msg('m1'), msg('x')], hasMore: false, nextBefore: 'b' })
+  assert.deepEqual(next.messages.map(m => m.messageId), ['b', 'm1', 'x', 'm2'])
+  assert.equal(next.messages.filter(m => m.messageId === 'm1').length, 1)
+})
+test('history pager: an empty or missing page keeps loaded rows and clears hasMore', () => {
+  const first = applyHistoryPage(emptyHistoryPager(), { messages: [msg('m1')], hasMore: true, nextBefore: 'm1' })
+  const next = applyHistoryPage(first, {})
+  assert.deepEqual(next.messages.map(m => m.messageId), ['m1'])
+  assert.equal(next.hasMore, false)
+  assert.equal(next.nextBefore, 'm1')
+  const fromScratch = applyHistoryPage(emptyHistoryPager(), undefined)
+  assert.deepEqual(fromScratch, { messages: [], hasMore: false, nextBefore: null })
+})
+test('history pager: nextBefore falls back to the oldest incoming messageId', () => {
+  const page = applyHistoryPage(emptyHistoryPager(), { messages: [msg('q')], hasMore: true })
+  assert.equal(page.nextBefore, 'q')
 })

@@ -78,6 +78,7 @@
               title="mainbot is ready to chat. Start the all-in-one launcher or select a Runner in Configuration to enable project work."
               type="info" :closable="false" show-icon />
             <div class="personal-chat-layout">
+              <button v-if="historyPager.hasMore" :disabled="historyLoading" @click="loadEarlierHistory">{{ historyLoading ? 'Loading…' : 'Load earlier' }}</button>
               <ChatPanel
                 v-model:draft="draft"
                 v-model:model-id="modelId"
@@ -492,7 +493,7 @@ import {
   ElCheckbox,
 } from "element-plus";
 import QRCode from "qrcode";
-import { personalChatMessages } from "../utils/personalMessages";
+import { personalChatMessages, HISTORY_PAGE_SIZE, emptyHistoryPager, applyHistoryPage } from "../utils/personalMessages";
 import ChatPanel from "./ChatPanel.vue";
 import { validateImageFiles, readImageAttachment, toImageRequest } from "../utils/images.js";
 import ChatActions from "./ChatActions.vue";
@@ -557,6 +558,7 @@ async function removeChat(conversation) {
       stopObserving();
       sessionId.value = conversations.value[0]?.sessionId || "";
       messages.value = [];
+      historyPager.value = emptyHistoryPager();
       draft.value = "";
       await loadConversation();
     }
@@ -615,6 +617,7 @@ const {
     sessionId.value = "";
     conversations.value = conversations.value.filter((c) => c.sessionId !== id);
     messages.value = [];
+    historyPager.value = emptyHistoryPager();
     error.value =
       "This chat no longer exists. Choose another chat or start a new one.";
   },
@@ -634,9 +637,17 @@ const chatStatus = computed(() =>
       ? "Working on your request…"
       : "Your personal Agent · projects, tools and memory",
 );
+const historyPager = ref(emptyHistoryPager());
+const historyLoading = ref(false);
 const displayMessages = computed(() => activeConversation.value
-  ? personalChatMessages(timeline.value, messages.value, agents.value)
+  ? personalChatMessages(withHistory(timeline.value), messages.value, agents.value)
   : []);
+// Persisted history pages sit above the live stream; a row already on the stream wins (it
+// carries live run state), and applyHistoryPage has already de-duplicated the history pages.
+const withHistory = (live) => {
+  const shown = new Set(live.map(m => m.messageId).filter(Boolean));
+  return [...historyPager.value.messages.filter(m => !shown.has(m.messageId)), ...live];
+};
 const boundRunner = ref(null), boundRunnerError = ref("");
 const mainbotId = ref("");
 const orderedAgents = computed(() => [...agents.value].sort((a, b) => Number(b.id === mainbotId.value) - Number(a.id === mainbotId.value)));
@@ -746,6 +757,7 @@ async function refresh() {
         stopObserving();
         sessionId.value = chats[0]?.sessionId || "";
         messages.value = [];
+        historyPager.value = emptyHistoryPager();
       }
       await loadConversation();
       await loadFeishu();
@@ -775,6 +787,7 @@ async function selectAgent(agent) {
   cards.value = [];
   projectSessions.value = [];
   messages.value = [];
+  historyPager.value = emptyHistoryPager();
   draft.value = ""; draftImages.value = []; modelId.value = ""; imageError.value = "";
   feishu.value = { available: false };
   resetProfile();
@@ -800,10 +813,25 @@ async function loadConversation() {
     session = sessionId.value;
   const data = await request(base + `/agents/${id}/conversations/${session}`);
   if (id !== selectedId.value || session !== sessionId.value) return;
+  historyPager.value = applyHistoryPage(emptyHistoryPager(), data.history);
   messages.value = data.messages;
   inboxRevision.value++;
   if (active && activeConversation.value)
     observeSession(activeConversation.value);
+}
+async function loadEarlierHistory() {
+  const p = historyPager.value;
+  if (historyLoading.value || !p.hasMore || !p.nextBefore) return;
+  historyLoading.value = true;
+  const id = selectedId.value,
+    session = sessionId.value;
+  try {
+    const page = await request(base + `/agents/${id}/conversations/${session}/history/before?before=${encodeURIComponent(p.nextBefore)}&limit=${HISTORY_PAGE_SIZE}`);
+    if (id !== selectedId.value || session !== sessionId.value) return;
+    historyPager.value = applyHistoryPage(historyPager.value, page);
+  } finally {
+    historyLoading.value = false;
+  }
 }
 async function createConversation(title) {
   const c = await post(agentPath() + "/conversations", { title });
@@ -882,6 +910,7 @@ async function openTaskConversation(id) {
   stopObserving();
   sessionId.value = id;
   messages.value = [];
+  historyPager.value = emptyHistoryPager();
   tab.value = "chat";
   await loadConversation();
 }

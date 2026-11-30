@@ -60,3 +60,26 @@ export function personalChatMessages(timeline, inbox, agents = []) {
   }
   return entries
 }
+
+/**
+ * Keyset-paged Personal Agent history (GET .../history/before?before=&limit=).
+ * `pager` is `{ messages, hasMore, nextBefore }` from emptyHistoryPager()/applyHistoryPage().
+ * A later page PREPENDS its (older) rows above the rows already loaded; duplicates are
+ * resolved by messageId in favour of the incoming copy, so each message renders once.
+ */
+export const HISTORY_PAGE_SIZE = 40;
+
+export function emptyHistoryPager() {
+  return { messages: [], hasMore: false, nextBefore: null };
+}
+
+export function applyHistoryPage(pager, page) {
+  const incoming = Array.isArray(page?.messages) ? page.messages : [];
+  const seen = new Set(incoming.map(m => m?.messageId).filter(Boolean));
+  const kept = (pager?.messages || []).filter(m => !seen.has(m?.messageId));
+  return {
+    messages: [...incoming, ...kept],
+    hasMore: Boolean(page?.hasMore),
+    nextBefore: page?.nextBefore ?? (incoming.length ? incoming[0].messageId : (pager?.nextBefore ?? null)),
+  };
+}
