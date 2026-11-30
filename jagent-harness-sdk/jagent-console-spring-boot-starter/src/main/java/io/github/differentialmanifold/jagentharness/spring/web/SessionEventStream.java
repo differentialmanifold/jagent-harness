@@ -5,6 +5,7 @@ import io.github.differentialmanifold.jagentharness.core.event.*;
 import io.github.differentialmanifold.jagentharness.core.execution.ProtocolMapper;
 import io.github.differentialmanifold.jagentharness.core.identity.*;
 import io.github.differentialmanifold.jagentharness.core.session.*;
+import io.github.differentialmanifold.jagentharness.core.timeline.TimelineEventRepository;
 import java.util.*;
 import java.util.concurrent.*;
 import javax.annotation.PreDestroy;
@@ -23,21 +24,33 @@ public class SessionEventStream implements AgentEventListener {
                         return thread;
                     });
     private final SessionManager sessions;
+    private static final int PAGE_SIZE = 40;
     private final ObjectMapper json;
+    private final TimelineEventRepository timeline;
     private final Map<SseEmitter, Observer> observers = new LinkedHashMap<>();
 
-    public SessionEventStream(SessionManager sessions, ObjectMapper json) {
+    public SessionEventStream(
+            SessionManager sessions, ObjectMapper json, TimelineEventRepository timeline) {
         this.sessions = sessions;
         this.json = json;
+        this.timeline = timeline;
         heartbeat.scheduleWithFixedDelay(this::keepAlive, 15, 15, TimeUnit.SECONDS);
     }
 
     @GetMapping(value = "/{session}/events", produces = "text/event-stream")
-    public synchronized SseEmitter watch(@PathVariable String session) {
+    public synchronized SseEmitter watch(
+            @PathVariable String session, @RequestParam(defaultValue = "false") boolean recent) {
         SseEmitter emitter = new SseEmitter(0L);
-        SessionDetails details;
+        Map<String, Object> snapshot;
         try {
-            details = sessions.getDetails(session);
+            if (recent) {
+                snapshot = eventsBefore(session, null);
+            } else {
+                SessionDetails details = sessions.getDetails(session);
+                snapshot = new LinkedHashMap<>();
+                snapshot.put("session", details.getSession());
+                snapshot.put("events", wireEvents(details.getEvents()));
+            }
         } catch (SessionNotFoundException missing) {
             // A browser may reconnect with an ID from before a database reset or deletion.
             // A terminal event lets it stop retrying without treating this as a server failure.
@@ -53,13 +66,30 @@ public class SessionEventStream implements AgentEventListener {
                     emitter.complete();
                 });
         emitter.onError(error -> remove(emitter));
-        List<Object> events = new ArrayList<>();
-        for (AgentEvent event : details.getEvents()) events.add(ProtocolMapper.event(event, json));
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("session", details.getSession());
-        snapshot.put("events", events);
         send(emitter, "snapshot", snapshot);
         return emitter;
+    }
+
+    @GetMapping("/{session}/events/before")
+    public Map<String, Object> eventsBefore(
+            @PathVariable String session, @RequestParam(required = false) String before) {
+        Map<String, Object> page = new LinkedHashMap<>();
+        page.put("session", sessions.requireSession(session));
+        List<AgentEvent> rows =
+                timeline == null
+                        ? Collections.emptyList()
+                        : timeline.findBefore(session, before, PAGE_SIZE + 1);
+        boolean hasMore = rows.size() > PAGE_SIZE;
+        if (hasMore) rows = rows.subList(1, rows.size());
+        page.put("nextBefore", hasMore ? rows.get(0).getEventId() : null);
+        page.put("events", wireEvents(rows));
+        return page;
+    }
+
+    private List<Object> wireEvents(List<AgentEvent> rows) {
+        List<Object> events = new ArrayList<>(rows.size());
+        for (AgentEvent event : rows) events.add(ProtocolMapper.event(event, json));
+        return events;
     }
 
     @Override

@@ -79,6 +79,11 @@
               type="info" :closable="false" show-icon />
             <div class="personal-chat-layout">
               <ChatPanel
+                :key="sessionId"
+                :has-earlier="Boolean(pages?.history.nextBefore || pages?.inbox.nextBefore || pages?.events.nextBefore)"
+                :loading-earlier="pages?.loadingEarlier"
+                :prepend-revision="pages?.prependRevision"
+                @load-earlier="loadEarlier"
                 v-model:draft="draft"
                 v-model:model-id="modelId"
                 :draft-images="draftImages"
@@ -492,7 +497,8 @@ import {
   ElCheckbox,
 } from "element-plus";
 import QRCode from "qrcode";
-import { personalChatMessages } from "../utils/personalMessages";
+import { personalChatMessages, mergeTimeline } from "../utils/personalMessages";
+import { personalConversation } from "../utils/personalConversation";
 import ChatPanel from "./ChatPanel.vue";
 import { validateImageFiles, readImageAttachment, toImageRequest } from "../utils/images.js";
 import ChatActions from "./ChatActions.vue";
@@ -556,7 +562,6 @@ async function removeChat(conversation) {
     if (sessionId.value === conversation.sessionId) {
       stopObserving();
       sessionId.value = conversations.value[0]?.sessionId || "";
-      messages.value = [];
       draft.value = "";
       await loadConversation();
     }
@@ -603,6 +608,8 @@ async function beforeLeave() {
 defineExpose({ beforeLeave });
 const base = "/api/v1/personal";
 const {
+  currentSession: observedChat,
+  archivedMessages,
   messages: timeline,
   messageRevision: chatRevision,
   contextUsage: chatUsage,
@@ -610,11 +617,14 @@ const {
   stopObserving,
 } = useAgentHarness({
   autoStart: false,
+  onRecentSnapshot: (snapshot) => {
+    pages.value?.acceptSnapshot(snapshot);
+    refreshHistory(pages.value);
+  },
   onSessionMissing: (id) => {
     if (sessionId.value !== id) return;
     sessionId.value = "";
     conversations.value = conversations.value.filter((c) => c.sessionId !== id);
-    messages.value = [];
     error.value =
       "This chat no longer exists. Choose another chat or start a new one.";
   },
@@ -625,7 +635,7 @@ const activeConversation = computed(
     conversations.value.find((c) => c.sessionId === sessionId.value) || null,
 );
 const agentRunning = computed(() =>
-  messages.value.some((m) => ["PENDING", "RUNNING"].includes(m.status)),
+  activeConversation.value?.running || messages.value.some((m) => ["PENDING", "RUNNING"].includes(m.status)),
 );
 const chatStatus = computed(() =>
   !selected.value?.enabled
@@ -634,8 +644,12 @@ const chatStatus = computed(() =>
       ? "Working on your request…"
       : "Your personal Agent · projects, tools and memory",
 );
-const displayMessages = computed(() => activeConversation.value
-  ? personalChatMessages(timeline.value, messages.value, agents.value)
+const archivedTimeline = computed(() => pages.value?.hasArchivedEvents
+  ? archivedMessages(sessionId.value, pages.value.events.messages) : []);
+const persistedTimeline = computed(() => mergeTimeline(pages.value?.history.messages || [], archivedTimeline.value));
+const displayMessages = computed(() => activeConversation.value && pages.value
+  ? personalChatMessages(mergeTimeline(persistedTimeline.value,
+      observedChat.value?.sessionId === sessionId.value ? timeline.value : []), messages.value, agents.value)
   : []);
 const boundRunner = ref(null), boundRunnerError = ref("");
 const mainbotId = ref("");
@@ -644,6 +658,11 @@ const agents = ref([]),
   selectedId = ref(""),
   conversations = ref([]),
   sessionId = ref("");
+const conversationPath = computed(() => sessionId.value
+  ? base + `/agents/${encodeURIComponent(selectedId.value)}/conversations/${encodeURIComponent(sessionId.value)}` : "");
+const pages = computed(() => conversationPath.value ? personalConversation(
+  conversationPath.value, request, `/api/v1/sessions/${encodeURIComponent(sessionId.value)}/events/before`) : null);
+const messages = computed(() => pages.value?.inbox.messages || []);
 const defaultWorkspace = computed(() => {
   const root = boundRunner.value?.workspaceRoot || runners.value.find(
     (r) => r.runnerId === profile.value?.runnerId,
@@ -662,7 +681,6 @@ const loading = ref(true),
 const profile = ref(null),
   draft = ref(""),
   modelId = ref(""), draftImages = ref([]), addingImages = ref(false), imageError = ref(""),
-  messages = ref([]),
   cards = ref([]),
   projectSessions = ref([]),
   runners = ref([]);
@@ -719,7 +737,6 @@ async function refresh() {
       selectedId.value = "";
       sessionId.value = "";
       conversations.value = [];
-      messages.value = [];
       profile.value = null;
     }
     runners.value = await request("/api/v1/runners").catch(() => []);
@@ -745,7 +762,6 @@ async function refresh() {
       if (!chats.some((c) => c.sessionId === sessionId.value)) {
         stopObserving();
         sessionId.value = chats[0]?.sessionId || "";
-        messages.value = [];
       }
       await loadConversation();
       await loadFeishu();
@@ -774,7 +790,6 @@ async function selectAgent(agent) {
   sessionId.value = "";
   cards.value = [];
   projectSessions.value = [];
-  messages.value = [];
   draft.value = ""; draftImages.value = []; modelId.value = ""; imageError.value = "";
   feishu.value = { available: false };
   resetProfile();
@@ -795,15 +810,29 @@ async function selectAgent(agent) {
   await loadFeishu();
 }
 async function loadConversation() {
-  if (!sessionId.value) return;
-  const id = selectedId.value,
-    session = sessionId.value;
-  const data = await request(base + `/agents/${id}/conversations/${session}`);
-  if (id !== selectedId.value || session !== sessionId.value) return;
-  messages.value = data.messages;
-  inboxRevision.value++;
-  if (active && activeConversation.value)
-    observeSession(activeConversation.value);
+  const page = pages.value;
+  if (!page || !active) return;
+  if (activeConversation.value) observeSession(activeConversation.value);
+  await Promise.all([page.refreshInbox(), page.history.headCursor === undefined && page.refreshHistory()]);
+  if (pages.value === page) inboxRevision.value++;
+}
+async function refreshHistory(page) {
+  if (!page) return;
+  try {
+    await page.refreshHistory();
+    if (pages.value === page) inboxRevision.value++;
+  } catch (e) {
+    if (pages.value === page) error.value = e.message;
+  }
+}
+async function loadEarlier() {
+  const page = pages.value;
+  if (!page) return;
+  try {
+    await page.loadEarlier();
+  } catch (e) {
+    if (pages.value === page) ElMessage.error(e.message);
+  }
 }
 async function createConversation(title) {
   const c = await post(agentPath() + "/conversations", { title });
@@ -881,7 +910,6 @@ async function openTaskConversation(id) {
   if (!conversations.value.some(chat => chat.sessionId === id)) return;
   stopObserving();
   sessionId.value = id;
-  messages.value = [];
   tab.value = "chat";
   await loadConversation();
 }

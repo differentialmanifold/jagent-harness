@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pendingPersonalMessages, personalChatMessages } from './personalMessages.js'
+import { pendingPersonalMessages, personalChatMessages, mergeTimeline } from './personalMessages.js'
 import { isRuntimeContextMessage } from './runtimeContext.js'
 import { groupCompletedReplies } from './chatTimeline.js'
 import { messageClass } from './toolDisplay.js'
@@ -103,4 +103,24 @@ test('source metadata works without inbox and user text cannot masquerade as a b
   assert.equal(shown[0].content, timeline[0].content)
   assert.equal(shown[1].role, 'user')
   assert.equal(shown[2].role, 'user')
+})
+
+test('persisted and streaming rows retain their order and shared messages use the live copy', () => {
+  const rows = ids => ids.map(messageId => ({ messageId }))
+  const live = rows(['before', 'b', 'retry', 'c', 'streaming'])
+  live[1].runCompleted = true
+  const merged = mergeTimeline(rows(['a', 'b', 'c']), live)
+  assert.deepEqual(merged.map(m => m.messageId), ['a', 'before', 'b', 'retry', 'c', 'streaming'])
+  assert.deepEqual(merged[2], live[1])
+  assert.deepEqual(mergeTimeline(rows(['a', 'b', 'persisted-later']), rows(['b'])).map(m => m.messageId),
+    ['a', 'b', 'persisted-later'])
+})
+
+test('event-only history keeps its timestamp and completed tools replace their transient IDs', () => {
+  const older = { messageId: 'retry', createdAt: '2026-01-01T00:00:01Z' }
+  const newer = { messageId: 'm2', createdAt: '2026-01-01T00:00:02Z' }
+  assert.deepEqual(mergeTimeline([newer], [older]), [older, newer])
+  const tool = { role: 'tool', turnId: 't', toolCallId: 'c' }
+  assert.deepEqual(mergeTimeline([{ ...tool, messageId: 'tool-running:c' }],
+    [{ ...tool, messageId: 'm3' }]).map(row => row.messageId), ['m3'])
 })

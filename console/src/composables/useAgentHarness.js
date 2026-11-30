@@ -14,7 +14,7 @@ import {
 
 const DEFAULT_PROJECT_NAME = 'Default Project'
 
-export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} } = {}) {
+export function useAgentHarness({ autoStart = true, onSessionMissing = () => {}, onRecentSnapshot } = {}) {
   const runners = ref([])
   const projectRunnerDraft = ref('')
   const projectOwner = ref('')
@@ -398,6 +398,11 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     window.clearTimeout(observerRetry)
     observer?.close()
     observer = null
+    if (onRecentSnapshot && observedSession) {
+      const state = sessionRuntimeStates.get(observedSession)
+      if (state) cancelDeltaFlush(state)
+      sessionRuntimeStates.delete(observedSession)
+    }
     observedSession = ''
     observedIds.clear()
   }
@@ -421,7 +426,8 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     currentSession.value = session
     observedSession = session.sessionId
     const state = runtimeState(session.sessionId)
-    const source = new EventSource(`/api/v1/sessions/${encodeURIComponent(session.sessionId)}/events`)
+    const url = `/api/v1/sessions/${encodeURIComponent(session.sessionId)}/events`
+    const source = new EventSource(onRecentSnapshot ? url + '?recent=true' : url)
     observer = source
     source.onerror = () => {
       // Native EventSource reconnects transport failures, but closes permanently on
@@ -444,6 +450,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
       observedIds.clear()
       for (const event of events) if (event.eventId) observedIds.add(event.eventId)
       replayTimelineEvents(events, state)
+      onRecentSnapshot?.(snapshot)
       const lifecycle = [...events].reverse().find(event => ['agent_start', 'agent_end', 'agent_stopped', 'agent_error'].includes(event.type))
       if (lifecycle?.type === 'agent_start') {
         state.running = true
@@ -735,6 +742,13 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     }
   }
 
+  function archivedMessages(sessionId, events) {
+    const archive = createSessionRuntimeState(sessionId)
+    replayTimelineEvents(events, archive)
+    // A tool still in flight in this historical snapshot belongs to the live observer.
+    return archive.messages.filter(message => !message.running && !message.streaming)
+  }
+
   function replayTimelineEvents(events, state) {
     resetTransientRunState(state)
     cancelDeltaFlush(state)
@@ -785,7 +799,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
         appendStreamingReasoning(event, payload, state)
       }
     } else if (type === 'message_end') {
-      mergeMessage(payload.message, state)
+      mergeMessage(payload.message && { ...payload.message }, state)
     } else if (type === 'tool_execution_start') {
       startToolExecution(event, payload, state)
     } else if (type === 'tool_execution_update') {
@@ -1185,6 +1199,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     state.messages.push({
       messageId: `model-retry:${event.eventId || Date.now()}`,
       sessionId: event.sessionId,
+      createdAt: event.createdAt,
       role: 'status',
       content: lines.join('\n'),
       kind: 'model-retry'
@@ -1447,6 +1462,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     const message = {
       messageId,
       sessionId: event.sessionId,
+      createdAt: event.createdAt,
       role: 'status',
       content: compactStatusText(payload, active),
       streaming: active
@@ -1472,6 +1488,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
     const message = {
       messageId: `event:${event.eventId || `${type}:${Date.now()}`}`,
       sessionId: event.sessionId,
+      createdAt: event.createdAt,
       role: 'status',
       content: customEventText(type, payload)
     }
@@ -1676,6 +1693,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {} 
   }
 
   return {
+    archivedMessages,
     observeSession,
     stopObserving,
     projectOwner,

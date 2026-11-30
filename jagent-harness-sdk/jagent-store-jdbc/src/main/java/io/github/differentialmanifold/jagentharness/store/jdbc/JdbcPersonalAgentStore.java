@@ -302,6 +302,27 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
                 session);
     }
 
+    @Override
+    public List<Inbox> messagesBefore(String session, String before, int limit) {
+        String select =
+                "select body_json from personal_inbox where application_id=? and session_id=?";
+        String order = " order by created_at desc, message_id desc limit ?";
+        String app = application();
+        if (before == null) return query(select + order, Inbox.class, app, session, limit);
+        return query(
+                select
+                        + " and (created_at, message_id) < (select created_at, message_id from personal_inbox"
+                        + " where application_id=? and session_id=? and message_id=?)"
+                        + order,
+                Inbox.class,
+                app,
+                session,
+                app,
+                session,
+                before,
+                limit);
+    }
+
     public Inbox message(String id) {
         return first(
                 query(

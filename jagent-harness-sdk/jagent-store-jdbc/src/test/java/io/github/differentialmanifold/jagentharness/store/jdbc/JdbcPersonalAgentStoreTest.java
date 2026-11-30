@@ -35,6 +35,35 @@ class JdbcPersonalAgentStoreTest {
     }
 
     @Test
+    void receiptCursorUsesSessionAndBreaksTimestampTies() {
+        for (String url :
+                java.util.Arrays.asList(
+                        "jdbc:sqlite:" + temp.resolve("paging.db"),
+                        "jdbc:h2:mem:receipt-pages;DB_CLOSE_DELAY=-1")) {
+            DriverManagerDataSource source = new DriverManagerDataSource(url);
+            new JdbcSchemaInitializer(source).initialize();
+            JdbcStoreProperties properties = new JdbcStoreProperties();
+            properties.setApplicationId("one");
+            JdbcPersonalAgentStore store =
+                    new JdbcPersonalAgentStore(
+                            new JdbcTemplate(source), new ObjectMapper(), properties);
+            for (String id : new String[] {"a", "b", "c", "d"}) {
+                Inbox row = new Inbox();
+                row.id = id;
+                row.sessionId = "b".equals(id) ? "other" : "chat";
+                row.createdAt = "d".equals(id) ? 2 : 1;
+                store.enqueue(row);
+            }
+            java.util.List<Inbox> newest = store.messagesBefore("chat", null, 2);
+            assertEquals(2, newest.size());
+            assertEquals("d", newest.get(0).id);
+            assertEquals("c", newest.get(1).id);
+            assertEquals("a", store.messagesBefore("chat", "c", 2).get(0).id);
+            assertTrue(store.messagesBefore("chat", "b", 2).isEmpty());
+        }
+    }
+
+    @Test
     void conversationActivityUsesOnlyThisAgentsVisibleOutcomes() {
         for (String url :
                 java.util.Arrays.asList(

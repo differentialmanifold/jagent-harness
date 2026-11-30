@@ -12,6 +12,17 @@ public interface TimelineEventRepository {
         return Collections.emptyList();
     }
 
+    default List<AgentEvent> findBefore(String sessionId, String before, int limit) {
+        List<AgentEvent> events = findBySessionId(sessionId);
+        int end = events.size();
+        if (before != null) {
+            while (end > 0 && !before.equals(events.get(end - 1).getEventId())) end--;
+            if (end == 0) return Collections.emptyList();
+            end--;
+        }
+        return events.subList(Math.max(0, end - limit), end);
+    }
+
     default AgentEvent findLatestRunBoundary(String sessionId) {
         List<AgentEvent> events = findBySessionId(sessionId);
         for (int i = events.size() - 1; i >= 0; i--) {

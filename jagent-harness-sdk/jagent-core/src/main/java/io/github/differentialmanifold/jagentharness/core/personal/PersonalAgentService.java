@@ -26,6 +26,9 @@ public class PersonalAgentService implements AutoCloseable {
     private final PersonalAgentRuntime runtime;
     private io.github.differentialmanifold.jagentharness.core.model.ModelCatalog models;
 
+    public static final int HISTORY_PAGE_SIZE = 40;
+    public static final int HISTORY_MAX_PAGE_SIZE = 100;
+
     public PersonalAgentService withModels(
             io.github.differentialmanifold.jagentharness.core.model.ModelCatalog models) {
         this.models = models;
@@ -662,6 +665,28 @@ public class PersonalAgentService implements AutoCloseable {
         result.put("messages", messages.subList(start, end));
         result.put("nextAfter", end == 0 ? null : messages.get(end - 1).getMessageId());
         result.put("hasMore", end < messages.size());
+        return result;
+    }
+
+    /**
+     * Keyset page of persisted history, newest end first. {@code before} is the oldest loaded
+     * message id (or null for the newest page). Messages come back in chronological order so the
+     * extra row probed for {@code hasMore} is the oldest one and is trimmed from the front.
+     */
+    public Map<String, Object> historyBefore(
+            String agent, String session, String before, int limit) {
+        if (limit < 1 || limit > HISTORY_MAX_PAGE_SIZE)
+            throw new IllegalArgumentException(
+                    "limit must be between 1 and " + HISTORY_MAX_PAGE_SIZE);
+        conversation(agent, session);
+        List<AgentMessage> page = history.findBefore(session, before, limit + 1);
+        boolean hasMore = page.size() > limit;
+        List<AgentMessage> messages = hasMore ? page.subList(1, page.size()) : page;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", session);
+        result.put("messages", messages);
+        result.put("nextBefore", messages.isEmpty() ? null : messages.get(0).getMessageId());
+        result.put("hasMore", hasMore);
         return result;
     }
 

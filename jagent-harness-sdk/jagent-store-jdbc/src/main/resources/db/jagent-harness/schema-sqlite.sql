@@ -98,8 +98,8 @@ create table if not exists messages (
 
 create unique index if not exists ux_messages_application_message
     on messages (application_id, message_id);
-create index if not exists ix_messages_application_session
-    on messages (application_id, session_id);
+create index if not exists ix_messages_session_page
+    on messages (application_id, session_id, id);
 create index if not exists ix_messages_application_run_turn
     on messages (application_id, run_id, turn_id, id);
 
@@ -117,8 +117,8 @@ create table if not exists timeline_events (
 
 create unique index if not exists ux_timeline_events_application_event
     on timeline_events (application_id, event_id);
-create index if not exists ix_timeline_events_application_session
-    on timeline_events (application_id, session_id);
+create index if not exists ix_timeline_session_page
+    on timeline_events (application_id, session_id, id);
 create index if not exists ix_timeline_events_application_run_turn
     on timeline_events (application_id, run_id, turn_id, id);
 
@@ -289,7 +289,7 @@ create table if not exists personal_inbox (
     primary key (application_id, message_id)
 );
 create index if not exists ix_personal_inbox_pending on personal_inbox(application_id, status, created_at);
-create index if not exists ix_personal_inbox_session on personal_inbox(application_id, session_id, created_at);
+create index if not exists ix_personal_inbox_session_page on personal_inbox(application_id, session_id, created_at, message_id);
 create index if not exists ix_personal_inbox_running on personal_inbox(application_id, status, session_id);
 create table if not exists personal_cards (
     application_id varchar(128) not null,

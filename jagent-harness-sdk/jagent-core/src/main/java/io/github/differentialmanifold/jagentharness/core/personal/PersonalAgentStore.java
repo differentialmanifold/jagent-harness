@@ -130,6 +130,9 @@ public interface PersonalAgentStore {
 
     List<Inbox> messages(String sessionId);
 
+    /** Newest receipts first, strictly before the cursor in this session. */
+    List<Inbox> messagesBefore(String sessionId, String before, int limit);
+
     Inbox message(String id);
     /** Returns false for a previously accepted message ID. */
     boolean enqueue(Inbox message);

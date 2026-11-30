@@ -30,5 +30,16 @@ class JdbcTimelineEventRepositoryTest {
         assertEquals(1, events.size());
         assertEquals("run-1", events.get(0).getRunId());
         assertEquals("turn-1", events.get(0).getTurnId());
+
+        repository.append(AgentEvent.of("other", "other", "other", AgentEvent.TURN_END, "{}"));
+        repository.append(AgentEvent.of("session-1", "run-1", "turn-2", AgentEvent.TURN_END, "{}"));
+        repository.append(AgentEvent.of("session-1", "run-1", "turn-3", AgentEvent.TURN_END, "{}"));
+        List<AgentEvent> recent = repository.findBefore("session-1", null, 2);
+        assertEquals(2, recent.size());
+        assertEquals("turn-2", recent.get(0).getTurnId());
+        assertEquals("turn-3", recent.get(1).getTurnId());
+        List<AgentEvent> older = repository.findBefore("session-1", recent.get(0).getEventId(), 2);
+        assertEquals(1, older.size());
+        assertEquals("turn-1", older.get(0).getTurnId());
     }
 }

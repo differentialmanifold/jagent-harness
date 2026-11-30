@@ -60,3 +60,33 @@ export function personalChatMessages(timeline, inbox, agents = []) {
   }
   return entries
 }
+
+// Persisted rows define the order. Insert stream-only events alongside their
+// nearest shared message, retaining the richer live copy of each shared row.
+export function mergeTimeline(history, live) {
+  const key = row => row.role === 'tool' && row.turnId && row.toolCallId
+    ? `tool:${row.turnId}:${row.toolCallId}` : row.messageId
+  const positions = new Map(history.map((row, i) => [key(row), i]))
+  const merged = [], pending = []
+  let start = 0
+  function appendUntil(end) {
+    for (const event of pending) {
+      const time = Date.parse(event.createdAt)
+      while (start < end && !(time < Date.parse(history[start].createdAt))) merged.push(history[start++])
+      merged.push(event)
+    }
+    pending.length = 0
+    while (start < end) merged.push(history[start++])
+  }
+  for (const row of live) {
+    const index = positions.get(key(row))
+    if (index === undefined) pending.push(row)
+    else if (index >= start) {
+      appendUntil(index)
+      merged.push({ ...history[index], ...row })
+      start = index + 1
+    }
+  }
+  appendUntil(history.length)
+  return merged
+}
