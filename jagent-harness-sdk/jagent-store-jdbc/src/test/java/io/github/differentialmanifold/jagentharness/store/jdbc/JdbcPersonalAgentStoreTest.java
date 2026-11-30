@@ -34,6 +34,72 @@ class JdbcPersonalAgentStoreTest {
         }
     }
 
+    @Test
+    void conversationActivityUsesOnlyThisAgentsVisibleOutcomes() {
+        for (String url :
+                java.util.Arrays.asList(
+                        "jdbc:sqlite:" + temp.resolve("activity.db"),
+                        "jdbc:h2:mem:activity;DB_CLOSE_DELAY=-1")) {
+            DriverManagerDataSource source = new DriverManagerDataSource(url);
+            JdbcTemplate db = new JdbcTemplate(source);
+            // This database already contains turns written before the activity index existed.
+            db.execute(
+                    "create table personal_inbox (application_id varchar(128), message_id varchar(128),"
+                            + " session_id varchar(128), status varchar(32), created_at bigint, body_json text,"
+                            + " primary key(application_id, message_id))");
+            db.update(
+                    "insert into personal_inbox values(?,?,?,?,?,?)",
+                    "one",
+                    "first",
+                    "alice-chat",
+                    "FAILED",
+                    0L,
+                    "{\"source\":\"USER\"}");
+            JdbcSchemaInitializer schema = new JdbcSchemaInitializer(source);
+            schema.initialize();
+            JdbcStoreProperties properties = new JdbcStoreProperties();
+            properties.setApplicationId("one");
+            JdbcPersonalAgentStore store =
+                    new JdbcPersonalAgentStore(db, new ObjectMapper(), properties);
+            for (String agent : new String[] {"alice", "bob"}) {
+                Conversation c = new Conversation();
+                c.agentId = agent;
+                c.sessionId = agent + "-chat";
+                store.add(c);
+            }
+            Inbox m = new Inbox();
+            m.sessionId = "alice-chat";
+            m.id = "second";
+            m.source = "LEARNING";
+            m.status = "RUNNING";
+            assertTrue(store.enqueue(m));
+            Conversation c = store.conversations("alice").get(0);
+            assertTrue(c.running);
+            assertTrue(c.latestTurnFailed);
+            assertFalse(store.conversations("bob").get(0).running);
+            assertFalse(store.conversations("bob").get(0).latestTurnFailed);
+            m.status = "DONE";
+            assertTrue(store.update(m, "RUNNING"));
+            assertTrue(store.conversations("alice").get(0).latestTurnFailed);
+            // Same timestamp: message ID breaks ties. A later visible success clears the badge.
+            m.id = "third";
+            m.source = "USER";
+            assertTrue(store.enqueue(m));
+            schema.initialize();
+            c = store.conversations("alice").get(0);
+            assertFalse(c.running);
+            assertFalse(c.latestTurnFailed);
+            properties.setApplicationId("two");
+            JdbcPersonalAgentStore other =
+                    new JdbcPersonalAgentStore(db, new ObjectMapper(), properties);
+            other.add(c);
+            m.status = "RUNNING";
+            assertTrue(other.enqueue(m));
+            assertTrue(other.conversations("alice").get(0).running);
+            assertFalse(store.conversations("alice").get(0).running);
+        }
+    }
+
     void exercise(String url) throws Exception {
         DriverManagerDataSource source = new DriverManagerDataSource(url);
         new JdbcSchemaInitializer(source).initialize();

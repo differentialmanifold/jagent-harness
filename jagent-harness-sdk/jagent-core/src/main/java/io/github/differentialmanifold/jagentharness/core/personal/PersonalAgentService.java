@@ -824,32 +824,6 @@ public class PersonalAgentService implements AutoCloseable {
         return store.conversations(agent);
     }
 
-    /**
-     * Fills the listing summary (messageCount, running, failedMessages) of every conversation from
-     * pre-loaded counts and status-scoped rows instead of one full message load per conversation.
-     * Rows whose source is LEARNING never count as failures; running denotes any RUNNING row.
-     */
-    public static void applyConversationSummaries(
-            List<Conversation> conversations,
-            Map<String, Long> counts,
-            List<Inbox> failed,
-            List<Inbox> running) {
-        Map<String, List<Inbox>> failedBySession = new HashMap<>(), runningBySession = new HashMap<>();
-        for (Inbox message : failed) {
-            failedBySession.computeIfAbsent(message.sessionId, key -> new ArrayList<>()).add(message);
-        }
-        for (Inbox message : running) {
-            runningBySession.computeIfAbsent(message.sessionId, key -> new ArrayList<>()).add(message);
-        }
-        for (Conversation conversation : conversations) {
-            conversation.messageCount = counts.getOrDefault(conversation.sessionId, 0L);
-            conversation.running = runningBySession.containsKey(conversation.sessionId);
-            List<Inbox> failures = failedBySession.getOrDefault(conversation.sessionId, Collections.emptyList());
-            conversation.failedMessages =
-                    failures.stream().filter(m -> !"LEARNING".equals(m.source)).count();
-        }
-    }
-
     public List<SessionRecord> projectSessions(String agent) {
         return projects.list(agent);
     }

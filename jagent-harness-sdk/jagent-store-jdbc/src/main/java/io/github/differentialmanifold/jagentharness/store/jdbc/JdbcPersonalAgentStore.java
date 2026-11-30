@@ -122,9 +122,21 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
     }
 
     public List<Conversation> conversations(String agent) {
-        return query(
-                "select body_json from personal_conversations where application_id=? and agent_id=? order by created_at",
-                Conversation.class,
+        String session = "i.application_id=c.application_id and i.session_id=c.session_id";
+        return db.query(
+                "select c.body_json, exists(select 1 from personal_inbox i where "
+                        + session
+                        + " and i.status='RUNNING') as running,"
+                        + " (select i.status from personal_inbox i where "
+                        + session
+                        + " and i.visible_turn=1 order by i.created_at desc, i.message_id desc limit 1) as latest_status"
+                        + " from personal_conversations c where c.application_id=? and c.agent_id=? order by c.created_at",
+                (rs, row) -> {
+                    Conversation c = decode(rs.getString("body_json"), Conversation.class);
+                    c.running = rs.getBoolean("running");
+                    c.latestTurnFailed = "FAILED".equals(rs.getString("latest_status"));
+                    return c;
+                },
                 application(),
                 agent);
     }
@@ -290,49 +302,6 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
                 session);
     }
 
-    @Override
-    public Map<String, Long> messageCounts(Collection<String> sessionIds) {
-        Map<String, Long> counts = new HashMap<>();
-        if (sessionIds.isEmpty()) return counts;
-        StringBuilder placeholders = new StringBuilder();
-        List<Object> args = new ArrayList<>();
-        args.add(application());
-        for (String sessionId : sessionIds) {
-            if (placeholders.length() > 0) placeholders.append(",");
-            placeholders.append("?");
-            args.add(sessionId);
-        }
-        db.query(
-                "select session_id, count(*) as cnt from personal_inbox where application_id=? and session_id in ("
-                        + placeholders
-                        + ") group by session_id",
-                rs -> {
-                    counts.put(rs.getString("session_id"), rs.getLong("cnt"));
-                },
-                args.toArray());
-        return counts;
-    }
-
-    @Override
-    public List<Inbox> inboxByStatus(Collection<String> sessionIds, String status) {
-        if (sessionIds.isEmpty()) return new ArrayList<>();
-        StringBuilder placeholders = new StringBuilder();
-        List<Object> args = new ArrayList<>();
-        args.add(application());
-        args.add(status);
-        for (String sessionId : sessionIds) {
-            if (placeholders.length() > 0) placeholders.append(",");
-            placeholders.append("?");
-            args.add(sessionId);
-        }
-        return query(
-                "select body_json from personal_inbox where application_id=? and status=? and session_id in ("
-                        + placeholders
-                        + ") order by created_at, message_id",
-                Inbox.class,
-                args.toArray());
-    }
-
     public Inbox message(String id) {
         return first(
                 query(
@@ -351,6 +320,7 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
                                 m.id,
                                 m.sessionId,
                                 m.status,
+                                visibleTurn(m.status, m.source),
                                 m.createdAt,
                                 encode(m)));
         if (sql.contains("where not exists")) {
@@ -374,23 +344,30 @@ public class JdbcPersonalAgentStore implements PersonalAgentStore {
                                     connection ->
                                             connection.getMetaData().getDatabaseProductName());
             String insert =
-                    "insert into personal_inbox(application_id, message_id, session_id, status, created_at, body_json) ";
+                    "insert into personal_inbox(application_id, message_id, session_id, status, visible_turn, created_at, body_json) ";
             if ("PostgreSQL".equalsIgnoreCase(product) || "SQLite".equalsIgnoreCase(product))
                 inboxInsertSql =
                         insert
-                                + "values(?,?,?,?,?,?) on conflict(application_id, message_id) do nothing";
+                                + "values(?,?,?,?,?,?,?) on conflict(application_id, message_id) do nothing";
             else
                 inboxInsertSql =
                         insert
-                                + "select ?,?,?,?,?,? where not exists (select 1 from personal_inbox where application_id=? and message_id=?)";
+                                + "select ?,?,?,?,?,?,? where not exists (select 1 from personal_inbox where application_id=? and message_id=?)";
         }
         return inboxInsertSql;
     }
 
+    static int visibleTurn(String status, String source) {
+        return ("DONE".equals(status) || "FAILED".equals(status)) && !"LEARNING".equals(source)
+                ? 1
+                : 0;
+    }
+
     public boolean update(Inbox m, String expectedStatus) {
         return db.update(
-                        "update personal_inbox set status=?, body_json=? where application_id=? and message_id=? and status=?",
+                        "update personal_inbox set status=?, visible_turn=?, body_json=? where application_id=? and message_id=? and status=?",
                         m.status,
+                        visibleTurn(m.status, m.source),
                         encode(m),
                         application(),
                         m.id,

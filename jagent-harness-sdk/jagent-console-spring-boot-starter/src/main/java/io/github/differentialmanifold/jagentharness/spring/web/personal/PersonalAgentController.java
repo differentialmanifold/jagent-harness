@@ -56,15 +56,7 @@ public class PersonalAgentController {
     @GetMapping("/agents/{agent}/conversations")
     public List<Conversation> conversations(@PathVariable String agent) {
         service.require(agent);
-        List<Conversation> conversations = store.conversations(agent);
-        Set<String> ids = conversations.stream().map(c -> c.sessionId).collect(Collectors.toSet());
-        Map<String, Long> counts = store.messageCounts(ids);
-        PersonalAgentService.applyConversationSummaries(
-                conversations,
-                counts,
-                store.inboxByStatus(ids, "FAILED"),
-                store.inboxByStatus(ids, "RUNNING"));
-        return conversations;
+        return store.conversations(agent);
     }
 
     @PostMapping("/agents/{agent}/conversations")

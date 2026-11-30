@@ -68,4 +68,4 @@ The SDK does not follow redirects, retry writes, install tools, or start service
 
 Unknown or disabled explicit model IDs are rejected before enqueueing with HTTP 400 and `{ code: "MODEL_UNAVAILABLE", message }`. Retrying an already accepted message with identical input returns its existing receipt even if that model has since been disabled. Omission (or a blank model ID) leaves the choice to the default at execution start. A model disabled after acceptance but before execution causes a `FAILED` receipt with an explanatory error; a run that has already selected its model keeps that configuration.
 
-Conversation listings include `failedMessages` alongside the existing running flag, so failed-only chats remain identifiable without reading every message. Open the chat or query its status with a message ID for details. These response additions are optional for clients talking to older servers.
+Conversation listings report `running` while any inbox entry is running. `latestTurnFailed` describes the most recent finished, non-learning turn. A subsequent successful turn clears it. Open the conversation or read its status for failure details and cumulative counts.
