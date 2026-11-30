@@ -8,6 +8,7 @@ import io.github.differentialmanifold.jagentharness.core.prompt.*;
 import io.github.differentialmanifold.jagentharness.core.session.*;
 import io.github.differentialmanifold.jagentharness.core.support.Ids;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 
 /** Personal knowledge uses the existing profile, VFS and conversation history. */
@@ -442,7 +443,8 @@ public class PersonalAgentKnowledge {
         out.put("title", s == null ? "" : s.getTitle());
         out.put("projectId", s == null ? null : s.getProjectId());
         String text = m.getContent() == null ? "" : m.getContent();
-        int hit = text.toLowerCase(Locale.ROOT).indexOf(query.toLowerCase(Locale.ROOT));
+        Matcher match = ConversationHistory.literalQuery(query).matcher(text);
+        int hit = match.find() ? match.start() : 0;
         int start = Math.max(0, hit - 200), end = Math.min(text.length(), start + max);
         out.put("content", text.substring(start, end));
         out.put("truncated", start > 0 || end < text.length());

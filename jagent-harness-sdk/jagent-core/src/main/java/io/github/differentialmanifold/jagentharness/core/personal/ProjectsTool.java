@@ -43,12 +43,15 @@ public final class ProjectsTool extends PersonalTool {
                 new String[] {"projects_create"});
         action(
                 "inspect",
-                "Read execution state and bounded message excerpts, newest page first. Use the returned beforeMessageId to read earlier messages. imageAttachments contains references for attach_images.",
+                "Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images.",
                 fields(
                         "sessionId",
                         text("Owned project session."),
                         "beforeMessageId",
-                        text("Earlier-history cursor.")),
+                        text("Earlier-history cursor for browsing."),
+                        "query",
+                        text(
+                                "Optional case-insensitive literal phrase, up to 128 characters. Returns the first match per message with a line number and nearby text.")),
                 new String[] {"projects_inspect"},
                 "sessionId");
         action(
@@ -134,7 +137,10 @@ public final class ProjectsTool extends PersonalTool {
                         id, json.treeToValue(body, CreateSessionRequest.class), newSession);
             case "inspect":
                 return s.inspectProject(
-                        id, required(args, "sessionId"), args.path("beforeMessageId").asText(null));
+                        id,
+                        required(args, "sessionId"),
+                        args.path("beforeMessageId").asText(null),
+                        args.path("query").asText(null));
             case "attach_images":
                 String session = required(args, "sessionId");
                 s.requireProject(id, session);

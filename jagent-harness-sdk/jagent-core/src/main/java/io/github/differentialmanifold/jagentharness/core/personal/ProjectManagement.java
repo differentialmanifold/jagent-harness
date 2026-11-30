@@ -91,14 +91,19 @@ public final class ProjectManagement {
         ObjectNode inspectFields = sessionFields.deepCopy();
         inspectFields.set(
                 "before", text("Optional beforeMessageId cursor to read earlier messages."));
+        inspectFields.set(
+                "query", text("Optional case-insensitive literal phrase. Use instead of before."));
         ops.register(
                 "projects.inspect",
-                "Read project settings and a page of bounded message excerpts. Pass the returned beforeMessageId as before for earlier messages. This does not transfer project ownership to mainbot.",
+                "Read project settings and a page of bounded message excerpts. Use query to find matching text or pass beforeMessageId as before to browse earlier messages. This does not transfer project ownership to mainbot.",
                 object(inspectFields, "sessionId"),
                 (ctx, a) -> {
                     requireProject(projects.get(), a.get("sessionId").asText());
                     return projects.get()
-                            .inspect(a.get("sessionId").asText(), a.path("before").asText(null));
+                            .inspect(
+                                    a.get("sessionId").asText(),
+                                    a.path("before").asText(null),
+                                    a.path("query").asText(null));
                 });
         ObjectNode createFields =
                 fields(

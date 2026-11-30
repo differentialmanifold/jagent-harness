@@ -3,6 +3,7 @@ package io.github.differentialmanifold.jagentharness.store.jdbc;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
+import io.github.differentialmanifold.jagentharness.core.message.ConversationHistory;
 import io.github.differentialmanifold.jagentharness.core.message.FailedTurn;
 import io.github.differentialmanifold.jagentharness.core.message.MessageImage;
 import io.github.differentialmanifold.jagentharness.core.message.MessageRepository;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -217,9 +219,9 @@ public class JdbcMessageRepository implements MessageRepository {
     public List<AgentMessage> search(
             java.util.Collection<String> sessionIds, String query, int limit) {
         if (sessionIds.isEmpty()) return java.util.Collections.emptyList();
-        // Fold both operands in Java: SQL lower() has different Unicode behavior on SQLite,
+        // Match in Java: SQL lower() has different Unicode behavior on SQLite,
         // H2 and PostgreSQL. Page through text only, retaining at most the requested matches.
-        String needle = query.toLowerCase(java.util.Locale.ROOT);
+        Pattern phrase = ConversationHistory.literalQuery(query);
         int maximum = Math.min(50, Math.max(1, limit));
         List<String> ids = new ArrayList<>(sessionIds);
         List<AgentMessage> matches = new ArrayList<>();
@@ -250,9 +252,7 @@ public class JdbcMessageRepository implements MessageRepository {
                 for (Map<String, Object> row : page) {
                     before = ((Number) row.get("id")).longValue();
                     String content = (String) row.get("content");
-                    if (content != null
-                            && content.toLowerCase(java.util.Locale.ROOT).contains(needle))
-                        matchingIds.add(before);
+                    if (content != null && phrase.matcher(content).find()) matchingIds.add(before);
                     if (matchingIds.size() == maximum) break;
                 }
                 if (page.size() < 250) break;

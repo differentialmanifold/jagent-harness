@@ -124,9 +124,9 @@ final class PersonalAgentProjects {
         return record;
     }
 
-    public Map<String, Object> inspect(String agent, String session, String before) {
+    public Map<String, Object> inspect(String agent, String session, String before, String query) {
         requireProject(agent, session);
-        Map<String, Object> out = projects.inspect(session, before);
+        Map<String, Object> out = projects.inspect(session, before, query);
         try {
             ChatResponse state = runs.status(session);
             Map<String, String> progress = new LinkedHashMap<>();
