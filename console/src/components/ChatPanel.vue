@@ -133,13 +133,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Close, Picture, Top } from '@element-plus/icons-vue'
 import ContextUsageIndicator from './ContextUsageIndicator.vue'
 import ModelSelector from './ModelSelector.vue'
 import MessageItem from './MessageItem.vue'
 import CompletedReply from './CompletedReply.vue'
 import { groupCompletedReplies } from '../utils/chatTimeline'
+import { createScrollAnchors, recordAnchor, computeRestoreScrollTop, computePrependDelta, planRestore, nextWalkStep } from '../utils/scrollRestore'
 import ComposerInput from './ComposerInput.vue'
 import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images'
 
@@ -191,6 +192,8 @@ const imageInputEl = ref(null)
 const autoFollowMessages = ref(true)
 let scrollFrame = null
 let lastScrollTop = 0
+// Module scope: anchors survive the `:key` remount a parent does on session switch.
+const scrollAnchors = createScrollAnchors()
 
 const visibleMessages = computed(() => props.messages.filter((message) => {
   const isToolOnlyAssistant = message.role === 'assistant'
@@ -233,9 +236,14 @@ watch(
 
 watch(
   () => props.currentSession && props.currentSession.sessionId,
-  () => {
-    autoFollowMessages.value = true
-    scrollMessagesToBottom({ force: true })
+  async (sessionId, previous) => {
+    saveScrollAnchor(previous)
+    const anchor = sessionId && scrollAnchors.get(sessionId)
+    autoFollowMessages.value = !anchor
+    await nextTick()
+    const outcome = restoreScrollAnchor(sessionId)
+    if (outcome === 'walk') await walkToAnchor(sessionId)
+    else if (outcome === false) scrollMessagesToBottom({ force: true })
   }
 )
 
@@ -243,6 +251,7 @@ watch(
 watch(() => props.active, async (active) => {
   if (!active) {
     if (messagesEl.value) lastScrollTop = messagesEl.value.scrollTop
+    saveScrollAnchor(props.currentSession?.sessionId)
     if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame)
     scrollFrame = null
     return
@@ -254,7 +263,19 @@ watch(() => props.active, async (active) => {
   lastScrollTop = el.scrollTop
 })
 
+// A parent that remounts this panel per session (`:key`) starts with no
+// restore path through the watcher above, so apply a saved anchor on mount.
+onMounted(async () => {
+  await nextTick()
+  const sessionId = props.currentSession?.sessionId
+  if (!sessionId || !scrollAnchors.has(sessionId)) return
+  const outcome = restoreScrollAnchor(sessionId)
+  if (outcome === 'walk') await walkToAnchor(sessionId)
+  else if (outcome === false) scrollMessagesToBottom({ force: true })
+})
+
 onBeforeUnmount(() => {
+  saveScrollAnchor(props.currentSession?.sessionId)
   if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame)
 })
 
@@ -346,10 +367,84 @@ function distanceToBottom(el) {
   return el.scrollHeight - el.scrollTop - el.clientHeight
 }
 
+function visibleEntryRows(el) {
+  const top = el.getBoundingClientRect().top
+  return Array.from(el.querySelectorAll('[data-entry]')).map(row => ({
+    id: row.getAttribute('data-entry'),
+    top: row.getBoundingClientRect().top - top,
+    bottom: row.getBoundingClientRect().bottom - top
+  }))
+}
+
+function findEntryRow(el, anchorId) {
+  if (!anchorId) return null
+  return el.querySelector(`[data-entry="${CSS.escape(anchorId)}"]`)
+}
+
+function saveScrollAnchor(sessionId) {
+  const el = messagesEl.value
+  if (!sessionId || !el) return
+  scrollAnchors.set(sessionId, recordAnchor({ rows: visibleEntryRows(el), atBottom: isAtBottom(el) }))
+}
+
+function restoreScrollAnchor(sessionId) {
+  const el = messagesEl.value
+  if (!el) return false
+  const anchor = scrollAnchors.get(sessionId)
+  const row = anchor && findEntryRow(el, anchor.anchorId)
+  const plan = planRestore({ anchor, anchorPresent: Boolean(row) })
+  if (plan === 'bottom') {
+    autoFollowMessages.value = true
+    el.scrollTop = el.scrollHeight
+    lastScrollTop = el.scrollTop
+    return true
+  }
+  if (plan === 'scroll') {
+    autoFollowMessages.value = false
+    el.scrollTop = computeRestoreScrollTop({ anchorTop: row.offsetTop - el.offsetTop, offset: anchor.offset })
+    lastScrollTop = el.scrollTop
+    return true
+  }
+  return plan === 'walk' ? 'walk' : false
+}
+
 function requestEarlier() {
   if (!props.hasEarlier || props.loadingEarlier) return
   autoFollowMessages.value = false
   emit('load-earlier')
+}
+
+// The anchor row is older than the newest page: load earlier pages (bounded by
+// nextWalkStep) until it is in the DOM, keeping the viewport pinned while rows
+// are prepended, then land exactly on the anchor.
+async function walkToAnchor(sessionId) {
+  const anchor = scrollAnchors.get(sessionId)
+  if (!anchor) return
+  let pages = 0
+  // Suppress the row-anchored prepend watcher during the walk so the two
+  // compensations never stack; the delta below keeps the viewport pinned.
+  autoFollowMessages.value = true
+  while (props.currentSession?.sessionId === sessionId && nextWalkStep({ pagesLoaded: pages, hasMore: props.hasEarlier }) === 'load') {
+    if (props.loadingEarlier) { await new Promise(r => setTimeout(r, 50)); continue }
+    const el = messagesEl.value
+    const before = el ? el.scrollHeight : 0
+    emit('load-earlier')
+    pages += 1
+    await nextTick()
+    if (el) el.scrollTop += computePrependDelta({ before, after: el.scrollHeight })
+    if (findEntryRow(messagesEl.value, anchor.anchorId)) break
+    // wait for prependRevision to move (bounded) so we don't spin
+    const start = props.prependRevision
+    for (let i = 0; i < 100 && props.prependRevision === start && props.loadingEarlier; i++) {
+      await new Promise(r => setTimeout(r, 50))
+    }
+    await nextTick()
+    if (findEntryRow(messagesEl.value, anchor.anchorId)) break
+  }
+  await nextTick()
+  autoFollowMessages.value = false
+  const outcome = restoreScrollAnchor(sessionId)
+  if (outcome === false) scrollMessagesToBottom({ force: true })
 }
 
 // Measure immediately before Vue prepends this page, after any intervening
