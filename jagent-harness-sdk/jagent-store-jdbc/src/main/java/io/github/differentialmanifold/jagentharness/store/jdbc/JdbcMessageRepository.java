@@ -147,6 +147,35 @@ public class JdbcMessageRepository implements MessageRepository {
     }
 
     @Override
+    public List<AgentMessage> findAfter(String sessionId, String after, int limit) {
+        if (limit < 1) throw new IllegalArgumentException("Message limit must be positive");
+        String app = applicationId();
+        if (after == null || after.isEmpty())
+            return jdbcTemplate.query(
+                    "select * from messages where application_id = ? and session_id = ? order by id asc limit ?",
+                    mapper(),
+                    app,
+                    sessionId,
+                    limit);
+        // Keyset forward paging mirrors findBefore: resolve the cursor once, then walk ids upward.
+        List<Long> cursor =
+                jdbcTemplate.queryForList(
+                        "select id from messages where application_id = ? and session_id = ? and message_id = ?",
+                        Long.class,
+                        app,
+                        sessionId,
+                        after);
+        if (cursor.isEmpty()) throw new IllegalArgumentException("History cursor not found");
+        return jdbcTemplate.query(
+                "select * from messages where application_id = ? and session_id = ? and id > ? order by id asc limit ?",
+                mapper(),
+                app,
+                sessionId,
+                cursor.get(0),
+                limit);
+    }
+
+    @Override
     public List<AgentMessage> findContextBySessionId(String sessionId) {
         Long cursor =
                 jdbcTemplate.queryForObject(

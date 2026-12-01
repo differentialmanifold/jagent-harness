@@ -180,6 +180,7 @@ class HistoryBeforeTest {
                 assertThrows(
                         IllegalArgumentException.class,
                         () -> service.historyPage(AGENT, SESSION, "zzz", 3));
-        assertEquals("History cursor not found in this conversation", unknown.getMessage());
+        // The keyset store rejects unknown cursors itself; historyPage lets that propagate.
+        assertEquals("History cursor not found", unknown.getMessage());
     }
 }

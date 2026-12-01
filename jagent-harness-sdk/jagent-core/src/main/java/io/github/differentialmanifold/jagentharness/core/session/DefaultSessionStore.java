@@ -61,6 +61,11 @@ public class DefaultSessionStore implements SessionStore {
     }
 
     @Override
+    public List<AgentMessage> findAfter(String sessionId, String after, int limit) {
+        return messageRepository.findAfter(sessionId, after, limit);
+    }
+
+    @Override
     public void appendMessage(AgentMessage message) {
         messageRepository.append(message);
     }
