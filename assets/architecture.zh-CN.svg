@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="442" viewBox="0 0 1000 442" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+  <title id="title">mainbot、Project 会话与 Runner</title>
+  <desc id="desc">用户通过网页或飞书与 mainbot 对话。Harness 运行两层 Agent Loop。mainbot 跟踪目标、开启 Project 会话、审查结果。Runner 从目标机器主动连接，在那里执行本地工具。</desc>
+  <defs>
+    <style>
+      text {font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;fill:#23354a}
+      .head {font-size:24px;font-weight:700} .label {font-size:18px;font-weight:600} .body {font-size:17px}
+      .flow {font-size:16px;fill:#405570} .line {stroke:#526484;stroke-width:2;fill:none}
+    </style>
+  </defs>
+  <rect width="1000" height="442" rx="14" fill="#fff"/>
+  <rect x="18" y="58" width="964" height="275" rx="16" fill="#f7f9fc" stroke="#b9c9da"/>
+  <text x="950" y="84" text-anchor="end" class="label">Harness 服务端</text>
+  <text x="210" y="29" text-anchor="middle" class="label">网页 Console · 可选飞书入口</text>
+  <path d="M210 40V93" class="line"/>
+  <path d="M205 45L210 37L215 45ZM205 88L210 96L215 88Z" fill="#526484"/>
+
+  <rect x="42" y="98" width="348" height="147" rx="12" fill="#f4effc" stroke="#c6b4e3"/>
+  <text x="63" y="132" class="head">mainbot</text>
+  <text x="63" y="162" class="body">你的首个个人 Agent</text>
+  <text x="63" y="192" class="body">制定计划、跟踪任务</text>
+  <text x="63" y="222" class="body">审查结果、继续跟进</text>
+
+  <path d="M397 148H601" class="line"/>
+  <path d="M594 143L604 148L594 153Z" fill="#526484"/>
+  <text x="500" y="135" text-anchor="middle" class="flow">安排工作</text>
+  <path d="M603 202H399" class="line"/>
+  <path d="M406 197L396 202L406 207Z" fill="#526484"/>
+  <text x="500" y="226" text-anchor="middle" class="flow">返回结果</text>
+
+  <rect x="610" y="98" width="348" height="147" rx="12" fill="#edf5ff" stroke="#abc7e8"/>
+  <text x="630" y="132" class="head">Project 会话</text>
+  <text x="630" y="162" class="body">项目的工作目录和工具</text>
+  <text x="630" y="192" class="body">调研、实现与验证</text>
+  <text x="630" y="222" class="body">独立的会话可以并行执行</text>
+
+  <text x="43" y="270" class="label">两层共用</text>
+  <text x="43" y="295" class="body">模型调用 · 上下文 · 服务端工具</text>
+  <text x="43" y="319" class="body">数据库保存会话历史和虚拟文件</text>
+  <path d="M721 251V350" class="line"/>
+  <path d="M716 344L721 354L726 344Z" fill="#526484"/>
+  <text x="711" y="291" text-anchor="end" class="flow">工具调用</text>
+  <path d="M842 350V251" class="line"/>
+  <path d="M837 257L842 247L847 257Z" fill="#526484"/>
+  <text x="854" y="291" class="flow">执行结果</text>
+  <rect x="18" y="357" width="964" height="70" rx="12" fill="#eaf7f0" stroke="#a9cfb9"/>
+  <text x="41" y="388" class="head">目标机器上的 Runner</text>
+  <text x="42" y="413" class="body">本地文件 · Shell · 设备 API</text>
+  <text x="955" y="399" text-anchor="end" class="body">通过出站 HTTP 主动连接 Harness</text>
+</svg>

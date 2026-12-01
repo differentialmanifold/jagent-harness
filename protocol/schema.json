@@ -1,0 +1,831 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "JAgent conversation protocol v1",
+  "definitions": {
+    "Image": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mediaType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^data:image/(png|jpeg|webp|gif);base64,"
+        },
+        "detail": {
+          "enum": [
+            "auto",
+            "low",
+            "high",
+            null
+          ]
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "UserMessage": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "const": "user"
+        },
+        "content": {
+          "type": [
+            "string",
+            "object",
+            "array",
+            "number",
+            "boolean"
+          ]
+        },
+        "images": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/definitions/Image"
+          }
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ]
+    },
+    "ToolMessage": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "const": "tool"
+        },
+        "toolCallId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "status": {
+          "enum": [
+            "SUCCEEDED",
+            "FAILED",
+            "UNKNOWN"
+          ]
+        },
+        "content": {
+          "type": [
+            "string",
+            "object",
+            "array",
+            "number",
+            "boolean"
+          ]
+        },
+        "images": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/definitions/Image"
+          }
+        }
+      },
+      "required": [
+        "role",
+        "toolCallId",
+        "status",
+        "content"
+      ]
+    },
+    "ChatRequest": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "messages": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/definitions/UserMessage"
+              }
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 128,
+              "items": {
+                "$ref": "#/definitions/ToolMessage"
+              }
+            }
+          ]
+        },
+        "clientTools": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/definitions/ToolDescriptor"
+          }
+        },
+        "clientInstructions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stream": {
+          "type": "boolean"
+        },
+        "modelId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Optional explicit model; omitted uses the system default. Server-owned for a claimed Runner job."
+        }
+      },
+      "required": [
+        "sessionId",
+        "runId",
+        "messages"
+      ],
+      "description": "Internal Runner exchange for a claimed job. User input or tool results reference the assigned session and run; the server uses the frozen job catalog."
+    },
+    "ToolInvocation": {
+      "type": "object",
+      "properties": {
+        "toolCallId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "toolCallId",
+        "name",
+        "turnId",
+        "arguments"
+      ]
+    },
+    "ChatResponse": {
+      "type": "object",
+      "properties": {
+        "attachmentIds": {
+          "description": "Selected images in the persisted assistant reply in this session.",
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}:[1-4]$"
+          }
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "status": {
+          "enum": [
+            "RUNNING",
+            "REQUIRES_ACTION",
+            "COMPLETED",
+            "CANCELLED",
+            "INTERRUPTED"
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toolCalls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ToolInvocation"
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "runId",
+        "status",
+        "toolCalls"
+      ]
+    },
+    "StreamEvent": {
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "eventId",
+        "sessionId",
+        "type",
+        "createdAt",
+        "payload"
+      ]
+    },
+    "ToolDescriptor": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "object"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "parameters"
+      ]
+    },
+    "RunnerInfo": {
+      "type": "object",
+      "properties": {
+        "runnerId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 32000
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/definitions/ToolDescriptor"
+          }
+        },
+        "lastSeen": {
+          "type": "integer"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "workspaces": {
+          "type": "boolean",
+          "description": "Supports directory browsing and a workspace per project."
+        },
+        "toolDiagnostics": {
+          "type": "object",
+          "description": "Optional startup diagnostics by tool name, for console display only.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "workspaceRoot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048,
+          "description": "Optional absolute root on the Runner for automatic user/<projectId> and agents/<agentId>/<projectId> directories. The Runner creates managed directories on first execution."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128,
+          "description": "Runner application version; omitted or null when unknown."
+        },
+        "buildRevision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 160,
+          "description": "Optional commit or build identifier, refreshed on registration."
+        },
+        "protocolVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32,
+          "description": "Wire API major version: 1 for /api/v1; independent of product version."
+        },
+        "runnerSourceWorkspace": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Installed Runner source directory on this terminal.",
+          "maxLength": 2048
+        },
+        "harnessSourceWorkspace": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Verified Harness snapshot directory on this terminal.",
+          "maxLength": 2048
+        },
+        "harnessSourceSha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "SHA-256 of the synchronized Harness source archive.",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Server-managed directory visibility. Successful registration restores the Runner."
+        }
+      },
+      "required": [
+        "runnerId",
+        "name",
+        "tools"
+      ]
+    },
+    "RunnerJob": {
+      "type": "object",
+      "properties": {
+        "runnerId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "workspace": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Project workspace on the runner. Omit for workspace-free scenarios."
+        },
+        "request": {
+          "$ref": "#/definitions/ChatRequest"
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "CLAIMED",
+            "COMPLETED",
+            "CANCELLED",
+            "INTERRUPTED"
+          ]
+        },
+        "cancelled": {
+          "type": "boolean"
+        },
+        "response": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ChatResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "runnerId",
+        "request",
+        "status"
+      ]
+    },
+    "RunnerPoll": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RunnerJob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cancelledRuns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          }
+        },
+        "workspaceRequest": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkspaceRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "cancelledRuns"
+      ]
+    },
+    "WorkspaceRequest": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "requestId"
+      ]
+    },
+    "WorkspaceListing": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "directories": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "requestId"
+      ]
+    },
+    "RunnerProject": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "runnerId": {
+          "type": "string"
+        },
+        "workspace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabledTools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "runnerId",
+        "enabledTools"
+      ]
+    },
+    "ChatSubmission": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/definitions/UserMessage"
+          }
+        },
+        "stream": {
+          "type": "boolean"
+        },
+        "modelId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Optional explicit model; omitted uses the system default. Server-owned for a claimed Runner job."
+        }
+      },
+      "required": [
+        "sessionId",
+        "messages"
+      ],
+      "additionalProperties": false,
+      "description": "One user message submitted to a project. Execution target, tools and instructions come from server-side project configuration."
+    },
+    "ModelProfile": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": "string"
+        },
+        "apiKey": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "inputTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "credentialsConfigured": {
+          "type": "boolean",
+          "readOnly": true
+        },
+        "contextWindowTokens": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 10000000
+        },
+        "temperature": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 120
+        },
+        "streamEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "includeUsage": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "model"
+      ]
+    },
+    "ModelConfiguration": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer"
+        },
+        "defaultModelId": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ModelProfile"
+          }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "environment",
+            "saved"
+          ],
+          "readOnly": true
+        }
+      },
+      "required": [
+        "revision",
+        "defaultModelId",
+        "models"
+      ]
+    },
+    "RunnerSummary": {
+      "type": "object",
+      "description": "Discovery metadata for one terminal, without its local tool catalog or instructions.",
+      "properties": {
+        "runnerId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128,
+          "description": "Runner application version; omitted or null when unknown."
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "workspaces": {
+          "type": "boolean",
+          "description": "Supports directory browsing and a workspace per project."
+        },
+        "workspaceRoot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048,
+          "description": "Optional absolute root on the Runner for automatic user/<projectId> and agents/<agentId>/<projectId> directories. The Runner creates managed directories on first execution."
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "lastSeen": {
+          "type": "integer"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Server-managed directory visibility. Successful registration restores the Runner."
+        }
+      },
+      "required": [
+        "runnerId",
+        "name",
+        "online",
+        "hidden"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

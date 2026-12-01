@@ -1,0 +1,25 @@
+package io.github.differentialmanifold.jagentharness.core.prompt;
+
+import io.github.differentialmanifold.jagentharness.core.agent.AgentContext;
+import io.github.differentialmanifold.jagentharness.core.tool.ToolDefinition;
+import java.util.Collection;
+import java.util.Collections;
+
+public class PromptContext {
+
+    private final Collection<ToolDefinition> tools;
+    private final AgentContext agentContext;
+
+    public PromptContext(Collection<ToolDefinition> tools, AgentContext agentContext) {
+        this.tools = tools == null ? Collections.<ToolDefinition>emptyList() : tools;
+        this.agentContext = agentContext;
+    }
+
+    public Collection<ToolDefinition> getTools() {
+        return tools;
+    }
+
+    public AgentContext getAgentContext() {
+        return agentContext;
+    }
+}

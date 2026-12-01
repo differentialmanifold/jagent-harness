@@ -1,0 +1,36 @@
+{
+  "runnerId": "runner_linux",
+  "name": "Linux build machine",
+  "runtime": "node",
+  "instructions": "",
+  "tools": [
+    {
+      "name": "read",
+      "description": "Read a local file",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  ],
+  "workspaces": true,
+  "toolDiagnostics": {
+    "read": "Native filesystem"
+  },
+  "workspaceRoot": "/home/demo/.jagent/workspaces",
+  "description": "Linux development terminal",
+  "platform": "Linux x86_64",
+  "capabilities": [
+    "coding"
+  ],
+  "version": "2.3.0",
+  "buildRevision": "example-build",
+  "protocolVersion": "1"
+}

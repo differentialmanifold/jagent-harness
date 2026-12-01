@@ -1,0 +1,15 @@
+target/
+data/
+.env.local
+.idea/
+.vscode/
+*.iml
+node_modules/
+dist/
+.vite/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+*.tgz
