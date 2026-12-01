@@ -30,6 +30,11 @@ public interface SessionStore {
         return ConversationHistory.before(findMessages(sessionId), before, limit);
     }
 
+    /** Forward keyset page: messages after {@code after} (the first page when null), oldest first. */
+    default List<AgentMessage> findAfter(String sessionId, String after, int limit) {
+        return ConversationHistory.after(findMessages(sessionId), after, limit);
+    }
+
     default List<AgentMessage> searchMessages(String sessionId, String query, int limit) {
         return ConversationHistory.search(findMessages(sessionId).stream(), query, limit);
     }

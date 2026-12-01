@@ -645,26 +645,19 @@ public class PersonalAgentService implements AutoCloseable {
 
     /** Incremental, persisted conversation history for headless clients. */
     public Map<String, Object> historyPage(String agent, String session, String after, int limit) {
-        if (limit < 1 || limit > 100)
+        if (limit < 1 || limit > HISTORY_MAX_PAGE_SIZE)
             throw new IllegalArgumentException("limit must be between 1 and 100");
-        List<AgentMessage> messages = history(agent, session);
-        int start = 0;
-        if (after != null && !after.isEmpty()) {
-            start = -1;
-            for (int i = 0; i < messages.size(); i++)
-                if (after.equals(messages.get(i).getMessageId())) {
-                    start = i + 1;
-                    break;
-                }
-            if (start < 0)
-                throw new IllegalArgumentException("History cursor not found in this conversation");
-        }
-        int end = Math.min(messages.size(), start + limit);
+        // Keyset paging: the store returns one page of limit + 1 rows, so hasMore needs neither a
+        // second query nor a full-session load. Unknown cursors are rejected by the store.
+        List<AgentMessage> page = history.findAfter(session, after, limit + 1);
+        boolean hasMore = page.size() > limit;
+        List<AgentMessage> messages = hasMore ? page.subList(0, limit) : page;
+        String nextAfter = messages.isEmpty() ? null : messages.get(messages.size() - 1).getMessageId();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("sessionId", session);
-        result.put("messages", messages.subList(start, end));
-        result.put("nextAfter", end == 0 ? null : messages.get(end - 1).getMessageId());
-        result.put("hasMore", end < messages.size());
+        result.put("messages", messages);
+        result.put("nextAfter", nextAfter);
+        result.put("hasMore", hasMore);
         return result;
     }
 

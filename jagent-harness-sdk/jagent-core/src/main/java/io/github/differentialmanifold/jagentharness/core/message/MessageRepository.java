@@ -37,6 +37,17 @@ public interface MessageRepository {
     }
 
     /**
+     * Keyset page forward from a cursor: the {@code limit} oldest messages of the session when
+     * {@code after} is null or empty, otherwise the rows with {@code id > cursor} in ascending
+     * order (at most {@code limit}). An unknown cursor or a limit below 1 is rejected with
+     * {@link IllegalArgumentException}, exactly like {@link #findBefore}. Stores with an index should
+     * query {@code id > cursor order by id asc limit ?} instead of loading the session.
+     */
+    default List<AgentMessage> findAfter(String sessionId, String after, int limit) {
+        return ConversationHistory.after(findBySessionId(sessionId), after, limit);
+    }
+
+    /**
      * Literal, case-insensitive phrase search, scoped by the caller. Stores may index this query.
      */
     default List<AgentMessage> search(
