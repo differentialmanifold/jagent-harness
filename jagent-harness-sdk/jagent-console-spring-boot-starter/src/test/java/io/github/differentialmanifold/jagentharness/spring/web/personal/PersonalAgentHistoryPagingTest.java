@@ -128,7 +128,16 @@ class PersonalAgentHistoryPagingTest {
 
     @Test
     void forwardHistoryEndpointUnchanged() throws Exception {
-        when(history.findMessages("chat")).thenReturn(messages("m", 7));
+        // historyPage asks the store for one extra row (limit + 1) and trims it. The legacy
+        // /history route still returns the same page, so the mock answers findAfter.
+        List<AgentMessage> rows = messages("m", 7);
+        when(history.findAfter(eq("chat"), eq("m5"), eq(11)))
+                .thenReturn(new ArrayList<>(rows.subList(5, 7)));
+        when(history.findAfter(eq("chat"), eq("zzz"), eq(41)))
+                .thenThrow(new IllegalArgumentException("History cursor not found"));
+        when(history.findAfter(eq("chat"), isNull(), eq(4)))
+                .thenReturn(new ArrayList<>(rows.subList(0, 4)));
+
         mvc.perform(get(HISTORY).param("after", "m5").param("limit", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.messages", hasSize(2)))
@@ -144,6 +153,7 @@ class PersonalAgentHistoryPagingTest {
                 .andExpect(jsonPath("$.messages[0].messageId").value("m1"))
                 .andExpect(jsonPath("$.nextAfter").value("m3"))
                 .andExpect(jsonPath("$.hasMore").value(true));
+        verify(history, never()).findMessages(anyString());
     }
 
     @Test
