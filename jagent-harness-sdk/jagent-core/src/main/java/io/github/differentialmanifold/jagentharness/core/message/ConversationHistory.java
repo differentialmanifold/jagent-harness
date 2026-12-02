@@ -54,6 +54,26 @@ public final class ConversationHistory {
         throw new IllegalArgumentException("History cursor not found");
     }
 
+    /**
+     * Forward keyset page: the messages that follow {@code after} (or the first messages when null), in
+     * chronological order. An unknown cursor is rejected like {@link #before}.
+     */
+    public static List<AgentMessage> after(List<AgentMessage> messages, String after, int limit) {
+        if (limit < 1) throw new IllegalArgumentException("Message limit must be positive");
+        int start = 0;
+        if (after != null && !after.isEmpty()) {
+            start = -1;
+            for (int i = 0; i < messages.size(); i++)
+                if (after.equals(messages.get(i).getMessageId())) {
+                    start = i + 1;
+                    break;
+                }
+            if (start < 0) throw new IllegalArgumentException("History cursor not found");
+        }
+        return new ArrayList<>(
+                messages.subList(start, start + Math.min(messages.size() - start, limit)));
+    }
+
     public static Map<String, ToolCall> pendingTools(List<AgentMessage> messages) {
         Map<String, ToolCall> pending = new LinkedHashMap<>();
         for (AgentMessage message : messages) {
