@@ -2,8 +2,6 @@ package io.github.differentialmanifold.jagentharness.core.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.differentialmanifold.jagentharness.core.conversation.CompactionState;
-import io.github.differentialmanifold.jagentharness.core.conversation.CompactionStore;
 import io.github.differentialmanifold.jagentharness.core.conversation.ConversationContext;
 import io.github.differentialmanifold.jagentharness.core.conversation.ConversationContextManager;
 import io.github.differentialmanifold.jagentharness.core.conversation.ConversationContextRequest;
@@ -15,7 +13,6 @@ import io.github.differentialmanifold.jagentharness.core.message.ConversationHis
 import io.github.differentialmanifold.jagentharness.core.message.ConversationImages;
 import io.github.differentialmanifold.jagentharness.core.message.FailedTurn;
 import io.github.differentialmanifold.jagentharness.core.message.MessageImage;
-import io.github.differentialmanifold.jagentharness.core.message.MessageLinks;
 import io.github.differentialmanifold.jagentharness.core.message.ToolOutcome;
 import io.github.differentialmanifold.jagentharness.core.model.*;
 import io.github.differentialmanifold.jagentharness.core.prompt.PromptContext;
@@ -56,15 +53,9 @@ public class AgentRunner implements AgentHarness {
     private static final Logger LOGGER = Logger.getLogger(AgentRunner.class.getName());
 
     private ModelCatalog modelCatalog;
-    private CompactionStore compactionStore;
 
     public AgentRunner withModelCatalog(ModelCatalog catalog) {
         this.modelCatalog = catalog;
-        return this;
-    }
-
-    public AgentRunner withCompactionStore(CompactionStore store) {
-        this.compactionStore = store;
         return this;
     }
 
@@ -163,14 +154,18 @@ public class AgentRunner implements AgentHarness {
             modelCatalog.begin(sessionId, runId, effectiveOptions.getModelId());
         String parentMessageId = lastMessageId(sessionStore.findExecutionMessages(sessionId));
         List<AgentMessage> pendingUserMessages = new ArrayList<>(messages);
-        String freshSnapshotId = null;
         if ("user".equals(messages.get(0).getRole())
                 && effectiveOptions.getRuntimeContext() != null
                 && !effectiveOptions.getRuntimeContext().trim().isEmpty()) {
             AgentMessage runtime =
-                    AgentMessage.runtimeSnapshot(sessionId, effectiveOptions.getRuntimeContext());
+                    AgentMessage.runtimeContext(sessionId, effectiveOptions.getRuntimeContext());
             pendingUserMessages.add(0, runtime);
-            freshSnapshotId = runtime.getMessageId();
+        }
+        String snapshotText = effectiveOptions.getRuntimeSnapshot();
+        AgentMessage snapshot = null;
+        if (snapshotText != null && !snapshotText.trim().isEmpty()) {
+            snapshot = AgentMessage.runtimeContext(sessionId, snapshotText);
+            snapshot.setRunId(runId);
         }
         List<ToolCall> pendingClientCalls = new ArrayList<ToolCall>();
         String answer = "";
@@ -215,10 +210,6 @@ public class AgentRunner implements AgentHarness {
                     parentMessageId =
                             appendInputMessages(
                                     sessionId, runId, turnId, pendingUserMessages, parentMessageId);
-                    if (freshSnapshotId != null) {
-                        discardOlderRuntimeSnapshots(sessionId, freshSnapshotId);
-                        freshSnapshotId = null;
-                    }
                     pendingUserMessages = Collections.emptyList();
                 }
 
@@ -276,7 +267,9 @@ public class AgentRunner implements AgentHarness {
                                     runId,
                                     turnId,
                                     Collections.singletonList(
-                                            toolFailureReminder(sessionId)),
+                                            AgentMessage.runtimeContext(
+                                                    sessionId,
+                                                    RepeatedToolFailureDetector.REMINDER)),
                                     parentMessageId);
                 }
                 publish(
@@ -318,7 +311,8 @@ public class AgentRunner implements AgentHarness {
                                                 storedMessages,
                                                 tools,
                                                 provider,
-                                                stopSignal));
+                                                stopSignal,
+                                                snapshot));
 
                 ModelRequest request = new ModelRequest();
                 request.setModel(runSettings.getModel());
@@ -559,39 +553,6 @@ public class AgentRunner implements AgentHarness {
         }
         sessionStore.touch(sessionId);
         return result;
-    }
-
-    private void discardOlderRuntimeSnapshots(String sessionId, String keepMessageId) {
-        List<AgentMessage> history = sessionStore.findMessages(sessionId);
-        List<AgentMessage> stale = new ArrayList<AgentMessage>();
-        for (AgentMessage message : history) {
-            if (RuntimeSnapshots.isSnapshot(message)
-                    && !keepMessageId.equals(message.getMessageId())) stale.add(message);
-        }
-        if (stale.isEmpty()) return;
-        Map<String, String> parentOf = new LinkedHashMap<String, String>();
-        List<String> ids = new ArrayList<String>(stale.size());
-        for (AgentMessage message : stale) {
-            ids.add(message.getMessageId());
-            parentOf.put(message.getMessageId(), message.getParentMessageId());
-        }
-        sessionStore.deleteMessages(sessionId, ids);
-        if (compactionStore == null) return;
-        CompactionState state = compactionStore.findBySessionId(sessionId);
-        if (state == null || !parentOf.containsKey(state.getCursorMessageId())) return;
-        compactionStore.save(
-                sessionId,
-                state.getSummary(),
-                MessageLinks.adoptedParent(state.getCursorMessageId(), parentOf));
-    }
-
-    private static AgentMessage toolFailureReminder(String sessionId) {
-        AgentMessage reminder =
-                AgentMessage.runtimeContext(sessionId, RepeatedToolFailureDetector.REMINDER);
-        // Distinct from a wakeup snapshot so prompt packing keeps the reminder.
-        reminder.setMetadataJson(
-                "{\"kind\":\"runtime_context\",\"purpose\":\"tool_failure_reminder\"}");
-        return reminder;
     }
 
     private String appendInputMessages(

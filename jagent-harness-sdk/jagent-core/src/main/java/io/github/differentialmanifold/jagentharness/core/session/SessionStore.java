@@ -45,14 +45,6 @@ public interface SessionStore {
 
     void appendMessage(AgentMessage message);
 
-    /**
-     * Deletes these messages. A remaining message whose parent was deleted adopts that message's
-     * parent, walking past other deleted ids. Unknown ids are ignored.
-     */
-    default void deleteMessages(String sessionId, List<String> messageIds) {
-        throw new UnsupportedOperationException("Session store cannot delete messages");
-    }
-
     default void appendMessages(List<AgentMessage> messages) {
         for (AgentMessage message : messages) appendMessage(message);
     }

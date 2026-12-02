@@ -33,6 +33,50 @@ import org.junit.jupiter.api.Test;
 class DefaultConversationContextManagerTest {
 
     @Test
+    void runSnapshotStaysWithTheLatestEventAcrossCompaction() {
+        FakeCompactionStore store = new FakeCompactionStore();
+        CapturingModelProvider provider = new CapturingModelProvider();
+        ObjectMapper json = new ObjectMapper();
+        DefaultConversationContextManager manager =
+                new DefaultConversationContextManager(
+                        compactingSettings(), store, new DefaultAgentEventPublisher(json), json);
+        AgentMessage event = turnMessage("event", "t2", "user", "NEXT");
+        AgentMessage reminder = AgentMessage.runtimeContext("s1", "tool failure reminder");
+        reminder.setTurnId("t2");
+        List<AgentMessage> history =
+                Arrays.asList(
+                        turnMessage("question", "t1", "user", "QUESTION"),
+                        turnMessage("answer", "t1", "assistant", "ANSWER"),
+                        event,
+                        reminder);
+        AgentMessage snapshot = AgentMessage.runtimeContext("s1", "CURRENT_STATE");
+        ConversationContextRequest request =
+                new ConversationContextRequest(
+                        "s1",
+                        "run",
+                        "t2",
+                        "System prompt",
+                        history,
+                        Collections.emptyList(),
+                        provider,
+                        StopSignal.none(),
+                        snapshot);
+        for (int i = 0; i < 2; i++)
+            assertEquals(
+                    Arrays.asList(snapshot, event, reminder),
+                    manager.prepare(request).getMessages());
+        assertEquals("answer", store.cursorMessageId);
+        assertEquals(1, store.saveCount);
+        assertFalse(
+                provider.requests
+                        .get(0)
+                        .getMessages()
+                        .get(0)
+                        .getContent()
+                        .contains("CURRENT_STATE"));
+    }
+
+    @Test
     void convertsAbortedAssistantMessageIntoModelContext() {
         DefaultConversationContextManager manager = manager();
         AgentMessage originalUser = AgentMessage.user("s1", "Start a long answer");

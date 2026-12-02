@@ -19,6 +19,7 @@ public class ConversationContextRequest {
     private final Collection<ToolDefinition> tools;
     private final ModelProvider provider;
     private final StopSignal stopSignal;
+    private final AgentMessage runtimeSnapshot;
 
     public ConversationContextRequest(
             String sessionId,
@@ -40,6 +41,20 @@ public class ConversationContextRequest {
             Collection<ToolDefinition> tools,
             ModelProvider provider,
             StopSignal stopSignal) {
+        this(sessionId, runId, turnId, systemPrompt, messages, tools, provider, stopSignal, null);
+    }
+
+    public ConversationContextRequest(
+            String sessionId,
+            String runId,
+            String turnId,
+            String systemPrompt,
+            List<AgentMessage> messages,
+            Collection<ToolDefinition> tools,
+            ModelProvider provider,
+            StopSignal stopSignal,
+            AgentMessage runtimeSnapshot) {
+        this.runtimeSnapshot = runtimeSnapshot;
         this.sessionId = sessionId;
         this.runId = runId;
         this.turnId = turnId;
@@ -82,6 +97,10 @@ public class ConversationContextRequest {
 
     public ModelProvider getProvider() {
         return provider;
+    }
+
+    public AgentMessage getRuntimeSnapshot() {
+        return runtimeSnapshot;
     }
 
     public StopSignal getStopSignal() {

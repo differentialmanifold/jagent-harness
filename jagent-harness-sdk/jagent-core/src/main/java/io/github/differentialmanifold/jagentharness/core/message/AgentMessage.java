@@ -41,27 +41,8 @@ public class AgentMessage {
         return message;
     }
 
-    /**
-     * Wakeup status sheet. Still a runtime_context message, but distinct from notices such as the
-     * tool-failure reminder.
-     */
-    public static AgentMessage runtimeSnapshot(String sessionId, String content) {
-        AgentMessage message = user(sessionId, content);
-        message.setMetadataJson("{\"kind\":\"runtime_context\",\"snapshot\":true}");
-        return message;
-    }
-
     public static boolean isRuntimeContext(AgentMessage message) {
-        String metadata = message == null ? null : message.getMetadataJson();
-        return metadata != null
-                && ("{\"kind\":\"runtime_context\"}".equals(metadata)
-                        || metadata.startsWith("{\"kind\":\"runtime_context\","));
-    }
-
-    public static boolean isRuntimeSnapshot(AgentMessage message) {
-        return message != null
-                && "{\"kind\":\"runtime_context\",\"snapshot\":true}"
-                        .equals(message.getMetadataJson());
+        return "{\"kind\":\"runtime_context\"}".equals(message.getMetadataJson());
     }
 
     public static AgentMessage assistant(
