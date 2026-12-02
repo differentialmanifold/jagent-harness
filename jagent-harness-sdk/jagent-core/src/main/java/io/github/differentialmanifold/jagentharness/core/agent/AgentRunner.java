@@ -161,6 +161,12 @@ public class AgentRunner implements AgentHarness {
                     AgentMessage.runtimeContext(sessionId, effectiveOptions.getRuntimeContext());
             pendingUserMessages.add(0, runtime);
         }
+        String snapshotText = effectiveOptions.getRuntimeSnapshot();
+        AgentMessage snapshot = null;
+        if (snapshotText != null && !snapshotText.trim().isEmpty()) {
+            snapshot = AgentMessage.runtimeContext(sessionId, snapshotText);
+            snapshot.setRunId(runId);
+        }
         List<ToolCall> pendingClientCalls = new ArrayList<ToolCall>();
         String answer = "";
         List<String> answerAttachments = Collections.emptyList();
@@ -305,7 +311,8 @@ public class AgentRunner implements AgentHarness {
                                                 storedMessages,
                                                 tools,
                                                 provider,
-                                                stopSignal));
+                                                stopSignal,
+                                                snapshot));
 
                 ModelRequest request = new ModelRequest();
                 request.setModel(runSettings.getModel());

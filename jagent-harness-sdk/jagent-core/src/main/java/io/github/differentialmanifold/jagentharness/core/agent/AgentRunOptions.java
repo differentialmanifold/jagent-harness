@@ -33,10 +33,12 @@ public class AgentRunOptions {
     private final RunInputSource runInputSource;
     private final UnaryOperator<String> finalAnswerMapper;
     private final String runtimeContext;
+    private final String runtimeSnapshot;
 
     private AgentRunOptions(Builder builder) {
         this.modelId = builder.modelId;
         this.runtimeContext = builder.runtimeContext;
+        this.runtimeSnapshot = builder.runtimeSnapshot;
         this.finalAnswerMapper = builder.finalAnswerMapper;
         this.clientCapabilities = builder.clientCapabilities;
         this.runId = builder.runId;
@@ -100,6 +102,10 @@ public class AgentRunOptions {
         return runtimeContext;
     }
 
+    public String getRuntimeSnapshot() {
+        return runtimeSnapshot;
+    }
+
     public AgentRunOptions withEventConsumer(Consumer<AgentEvent> eventConsumer) {
         return toBuilder().eventConsumer(eventConsumer).build();
     }
@@ -117,6 +123,7 @@ public class AgentRunOptions {
                 .approvalHandler(approvalHandler)
                 .runInputSource(runInputSource)
                 .runtimeContext(runtimeContext)
+                .runtimeSnapshot(runtimeSnapshot)
                 .finalAnswerMapper(finalAnswerMapper);
     }
 
@@ -145,6 +152,13 @@ public class AgentRunOptions {
         private RunInputSource runInputSource = RunInputSource.none();
         private UnaryOperator<String> finalAnswerMapper;
         private String runtimeContext;
+        private String runtimeSnapshot;
+
+        /** Current application state supplied to every model call in this run. */
+        public Builder runtimeSnapshot(String snapshot) {
+            this.runtimeSnapshot = snapshot;
+            return this;
+        }
 
         /** Application data appended once before this run's user input, preserved in history. */
         public Builder runtimeContext(String context) {

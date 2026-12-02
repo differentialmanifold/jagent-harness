@@ -391,7 +391,7 @@ final class PersonalAgentRuntime {
                             AgentRunOptions.builder()
                                     .modelId(m.modelId)
                                     .runId(runId)
-                                    .runtimeContext(runtimeContext(m))
+                                    .runtimeSnapshot(runtimeContext(m))
                                     .attribute("personalAgentId", m.agentId)
                                     .attribute("personalReplyTo", m.replyTo)
                                     .attribute("personalEventSource", m.source)

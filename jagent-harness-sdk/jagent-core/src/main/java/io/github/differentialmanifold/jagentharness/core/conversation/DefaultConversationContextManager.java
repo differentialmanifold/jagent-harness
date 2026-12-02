@@ -96,10 +96,11 @@ public class DefaultConversationContextManager implements ConversationContextMan
                         : Utf8Preview.limit(state.getSummary(), effectiveContextWindowTokens() / 4);
         String cursorMessageId = state == null ? null : state.getCursorMessageId();
         Instant usageBaselineNotBefore = state == null ? null : state.getUpdatedAt();
+        AgentMessage snapshot = request.getRuntimeSnapshot();
         List<AgentMessage> contextMessages = messagesAfterCursor(messages, cursorMessageId);
         String systemPromptWithSummary =
                 appendCompactionSummary(request.getSystemPrompt(), summary);
-        List<AgentMessage> modelMessages = messagesForModel(contextMessages);
+        List<AgentMessage> modelMessages = messagesForModel(contextMessages, snapshot);
         boolean usageBaselineValid = true;
         EstimateSnapshot estimate =
                 estimateRequestTokens(
@@ -108,7 +109,8 @@ public class DefaultConversationContextManager implements ConversationContextMan
                         modelMessages,
                         request.getTools(),
                         usageBaselineValid,
-                        usageBaselineNotBefore);
+                        usageBaselineNotBefore,
+                        snapshot);
         int thresholdTokens = estimate.thresholdTokens;
 
         if (shouldCompact(estimate.estimatedTokens, thresholdTokens, contextMessages)) {
@@ -155,7 +157,7 @@ public class DefaultConversationContextManager implements ConversationContextMan
                 contextMessages = recentMessages;
                 systemPromptWithSummary =
                         appendCompactionSummary(request.getSystemPrompt(), summary);
-                modelMessages = messagesForModel(contextMessages);
+                modelMessages = messagesForModel(contextMessages, snapshot);
                 estimate =
                         estimateRequestTokens(
                                 request.getSessionId(),
@@ -163,7 +165,8 @@ public class DefaultConversationContextManager implements ConversationContextMan
                                 modelMessages,
                                 request.getTools(),
                                 usageBaselineValid,
-                                usageBaselineNotBefore);
+                                usageBaselineNotBefore,
+                                snapshot);
                 Map<String, Object> endPayload = new LinkedHashMap<String, Object>();
                 endPayload.put("estimatedTokensBefore", beforeCompactionEstimate.estimatedTokens);
                 endPayload.put(
@@ -192,7 +195,8 @@ public class DefaultConversationContextManager implements ConversationContextMan
                         modelMessages,
                         request.getTools(),
                         usageBaselineValid,
-                        usageBaselineNotBefore);
+                        usageBaselineNotBefore,
+                        snapshot);
         return new ConversationContext(
                 systemPromptWithSummary,
                 modelMessages,
@@ -218,7 +222,8 @@ public class DefaultConversationContextManager implements ConversationContextMan
             List<AgentMessage> messages,
             Collection<ToolDefinition> tools,
             boolean usageBaselineValid,
-            Instant usageBaselineNotBefore) {
+            Instant usageBaselineNotBefore,
+            AgentMessage snapshot) {
         int rawEstimatedTokens = rawEstimateRequestTokens(systemPrompt, messages, tools);
         int contextWindowTokens = effectiveContextWindowTokens();
         int thresholdTokens = compactionThresholdTokens(contextWindowTokens);
@@ -226,7 +231,14 @@ public class DefaultConversationContextManager implements ConversationContextMan
             ModelCallUsage latestUsage = modelCallUsageStore.findLatestBySessionId(sessionId);
             if (isUsageBaselineUsable(latestUsage, usageBaselineNotBefore)) {
                 int baselineIndex = indexOfMessage(messages, latestUsage.getMessageId());
-                if (baselineIndex >= 0) {
+                // A prior wakeup measured a different snapshot. A snapshot moved after
+                // the baseline would also be counted twice by the delta estimate.
+                if (baselineIndex >= 0
+                        && (snapshot == null
+                                || (latestUsage.getRunId() != null
+                                        && latestUsage.getRunId().equals(snapshot.getRunId())
+                                        && indexOfMessage(messages, snapshot.getMessageId())
+                                                <= baselineIndex))) {
                     List<AgentMessage> deltaMessages =
                             messages.subList(baselineIndex + 1, messages.size());
                     int estimatedTokens =
@@ -541,7 +553,6 @@ public class DefaultConversationContextManager implements ConversationContextMan
                 + " tokens. "
                 + "Preserve durable facts, user intent, decisions, constraints, file paths, code changes, "
                 + "tool results, unresolved tasks, and current next steps. "
-                + "For application runtime snapshots, retain the latest relevant state and subsequent tool updates, not superseded snapshots. "
                 + "Do not invent details. Do not include generic filler.";
     }
 
@@ -601,12 +612,13 @@ public class DefaultConversationContextManager implements ConversationContextMan
         return "image";
     }
 
-    private List<AgentMessage> messagesForModel(List<AgentMessage> messages) {
+    private List<AgentMessage> messagesForModel(
+            List<AgentMessage> messages, AgentMessage snapshot) {
         List<AgentMessage> modelMessages = new ArrayList<AgentMessage>();
-        if (messages == null || messages.isEmpty()) {
-            return modelMessages;
-        }
+        int latestEvent = 0;
         for (AgentMessage message : messages) {
+            if (AgentMessage.ROLE_USER.equals(message.getRole())
+                    && !AgentMessage.isRuntimeContext(message)) latestEvent = modelMessages.size();
             if (!isAbortedAssistant(message)) {
                 modelMessages.add(
                         toolPreview(
@@ -624,6 +636,7 @@ public class DefaultConversationContextManager implements ConversationContextMan
             interrupted.setParentMessageId(message.getMessageId());
             modelMessages.add(interrupted);
         }
+        if (snapshot != null) modelMessages.add(latestEvent, snapshot);
         return modelMessages;
     }
 
