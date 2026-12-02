@@ -2229,23 +2229,29 @@ class PersonalAgentIntegrationTest {
                 req -> {
                     seen.add(req);
                     assertEquals(seen.get(0).getSystemPrompt(), req.getSystemPrompt());
+                    assertTrue(req.getSystemPrompt().contains("earlier snapshots are not included"));
+                    assertFalse(req.getSystemPrompt().contains("older snapshots are historical"));
+                    List<AgentMessage> priorQa = new ArrayList<AgentMessage>();
+                    for (AgentMessage message : before)
+                        if (!AgentMessage.isRuntimeSnapshot(message)) priorQa.add(message);
+                    List<AgentMessage> prompt = req.getMessages();
                     assertEquals(
-                            2,
-                            req.getMessages().stream()
-                                    .filter(AgentMessage::isRuntimeContext)
-                                    .count());
-                    for (int i = 0; i < before.size(); i++) {
-                        assertEquals(
-                                before.get(i).getMessageId(),
-                                req.getMessages().get(i).getMessageId());
-                        assertEquals(
-                                before.get(i).getContent(), req.getMessages().get(i).getContent());
+                            1, prompt.stream().filter(AgentMessage::isRuntimeSnapshot).count());
+                    assertFalse(
+                            prompt.stream().anyMatch(m -> oldSnapshot.equals(m.getContent())));
+                    assertEquals(priorQa.size() + 2, prompt.size());
+                    for (int i = 0; i < priorQa.size(); i++) {
+                        assertEquals(priorQa.get(i).getMessageId(), prompt.get(i).getMessageId());
+                        assertEquals(priorQa.get(i).getContent(), prompt.get(i).getContent());
                     }
-                    AgentMessage latest = req.getMessages().get(before.size());
-                    assertTrue(AgentMessage.isRuntimeContext(latest));
+                    AgentMessage latest = prompt.get(priorQa.size());
+                    assertTrue(AgentMessage.isRuntimeSnapshot(latest));
                     assertTrue(latest.getContent().contains("Prefer short status updates."));
                     assertTrue(latest.getContent().contains("New input needed"));
                     assertTrue(latest.getContent().contains("Current event source: CHECK"));
+                    assertEquals(
+                            "[CHECK]\nReview without new facts",
+                            prompt.get(priorQa.size() + 1).getContent());
                     return reply(null);
                 });
         Inbox check = new Inbox();
@@ -2259,7 +2265,9 @@ class PersonalAgentIntegrationTest {
         store.enqueue(check);
         await(() -> "DONE".equals(store.message(check.id).status));
         assertEquals(4, seen.size());
-        assertEquals(oldSnapshot, history.findMessages(c.sessionId).get(0).getContent());
+        List<AgentMessage> stored = history.findMessages(c.sessionId);
+        assertEquals(oldSnapshot, stored.get(0).getContent());
+        assertEquals(2, stored.stream().filter(AgentMessage::isRuntimeSnapshot).count());
         assertFalse(oldSnapshot.contains("Prefer short status updates."));
     }
 

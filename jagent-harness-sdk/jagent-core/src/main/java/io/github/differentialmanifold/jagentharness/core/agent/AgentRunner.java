@@ -158,7 +158,7 @@ public class AgentRunner implements AgentHarness {
                 && effectiveOptions.getRuntimeContext() != null
                 && !effectiveOptions.getRuntimeContext().trim().isEmpty()) {
             AgentMessage runtime =
-                    AgentMessage.runtimeContext(sessionId, effectiveOptions.getRuntimeContext());
+                    AgentMessage.runtimeSnapshot(sessionId, effectiveOptions.getRuntimeContext());
             pendingUserMessages.add(0, runtime);
         }
         List<ToolCall> pendingClientCalls = new ArrayList<ToolCall>();
@@ -261,9 +261,7 @@ public class AgentRunner implements AgentHarness {
                                     runId,
                                     turnId,
                                     Collections.singletonList(
-                                            AgentMessage.runtimeContext(
-                                                    sessionId,
-                                                    RepeatedToolFailureDetector.REMINDER)),
+                                            toolFailureReminder(sessionId)),
                                     parentMessageId);
                 }
                 publish(
@@ -546,6 +544,15 @@ public class AgentRunner implements AgentHarness {
         }
         sessionStore.touch(sessionId);
         return result;
+    }
+
+    private static AgentMessage toolFailureReminder(String sessionId) {
+        AgentMessage reminder =
+                AgentMessage.runtimeContext(sessionId, RepeatedToolFailureDetector.REMINDER);
+        // Distinct from a wakeup snapshot so prompt packing keeps the reminder.
+        reminder.setMetadataJson(
+                "{\"kind\":\"runtime_context\",\"purpose\":\"tool_failure_reminder\"}");
+        return reminder;
     }
 
     private String appendInputMessages(

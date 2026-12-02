@@ -3,6 +3,7 @@ package io.github.differentialmanifold.jagentharness.core.conversation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.differentialmanifold.jagentharness.core.agent.AgentSettings;
 import io.github.differentialmanifold.jagentharness.core.agent.ModelCallRetryExecutor;
+import io.github.differentialmanifold.jagentharness.core.agent.RuntimeSnapshots;
 import io.github.differentialmanifold.jagentharness.core.agent.StopSignal;
 import io.github.differentialmanifold.jagentharness.core.event.AgentEvent;
 import io.github.differentialmanifold.jagentharness.core.event.AgentEventPublisher;
@@ -96,7 +97,8 @@ public class DefaultConversationContextManager implements ConversationContextMan
                         : Utf8Preview.limit(state.getSummary(), effectiveContextWindowTokens() / 4);
         String cursorMessageId = state == null ? null : state.getCursorMessageId();
         Instant usageBaselineNotBefore = state == null ? null : state.getUpdatedAt();
-        List<AgentMessage> contextMessages = messagesAfterCursor(messages, cursorMessageId);
+        List<AgentMessage> contextMessages =
+                RuntimeSnapshots.omitOlder(messagesAfterCursor(messages, cursorMessageId));
         String systemPromptWithSummary =
                 appendCompactionSummary(request.getSystemPrompt(), summary);
         List<AgentMessage> modelMessages = messagesForModel(contextMessages);
@@ -184,6 +186,9 @@ public class DefaultConversationContextManager implements ConversationContextMan
         }
 
         request.getStopSignal().throwIfAborted();
+        // Placement is prompt order only. Compaction already chose its cursor from storage order.
+        contextMessages = RuntimeSnapshots.placeBeforeLatestEvent(contextMessages);
+        modelMessages = messagesForModel(contextMessages);
         modelMessages = fitToolResults(modelMessages, systemPromptWithSummary, request.getTools());
         estimate =
                 estimateRequestTokens(
@@ -541,7 +546,7 @@ public class DefaultConversationContextManager implements ConversationContextMan
                 + " tokens. "
                 + "Preserve durable facts, user intent, decisions, constraints, file paths, code changes, "
                 + "tool results, unresolved tasks, and current next steps. "
-                + "For application runtime snapshots, retain the latest relevant state and subsequent tool updates, not superseded snapshots. "
+                + "When an application runtime snapshot is present, retain that state and subsequent tool updates. "
                 + "Do not invent details. Do not include generic filler.";
     }
 
