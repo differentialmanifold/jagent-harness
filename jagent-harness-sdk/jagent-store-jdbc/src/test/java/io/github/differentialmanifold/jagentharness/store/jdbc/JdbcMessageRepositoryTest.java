@@ -1,6 +1,8 @@
 package io.github.differentialmanifold.jagentharness.store.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
@@ -37,6 +39,57 @@ class JdbcMessageRepositoryTest {
         assertEquals(false, AgentMessage.isRuntimeContext(saved.get(0)));
         assertEquals(true, AgentMessage.isRuntimeContext(saved.get(1)));
         assertEquals(runtime.getMetadataJson(), saved.get(1).getMetadataJson());
+    }
+
+    @Test
+    void deleteMessagesDropsSnapshotsAndRewiresParentsPastAChain() {
+        JdbcTemplate db = createDatabase();
+        JdbcMessageRepository repository =
+                new JdbcMessageRepository(db, new ObjectMapper(), new JdbcStoreProperties());
+        repository.append(stored(AgentMessage.user("session", "event one"), "event-1", null));
+        repository.append(
+                stored(
+                        AgentMessage.runtimeSnapshot("session", "SNAPSHOT_OLD"),
+                        "snap-a",
+                        "event-1"));
+        repository.append(
+                stored(
+                        AgentMessage.runtimeContext("session", "SNAPSHOT_LEGACY"),
+                        "snap-b",
+                        "snap-a"));
+        AgentMessage child = stored(AgentMessage.user("session", "event two"), "event-2", "snap-b");
+        repository.append(child);
+        repository.append(
+                stored(
+                        AgentMessage.runtimeContext("session", "tool failure reminder"),
+                        "reminder",
+                        "event-2"));
+        repository.append(
+                stored(
+                        AgentMessage.runtimeSnapshot("session", "SNAPSHOT_NEW"),
+                        "snap-new",
+                        "reminder"));
+
+        repository.deleteMessages("session", Arrays.asList("snap-a", "snap-b", "missing"));
+
+        List<AgentMessage> saved = repository.findBySessionId("session");
+        assertEquals(4, saved.size());
+        assertEquals("event one", saved.get(0).getContent());
+        assertEquals("event two", saved.get(1).getContent());
+        assertEquals("event-1", saved.get(1).getParentMessageId());
+        assertFalse(AgentMessage.isRuntimeSnapshot(saved.get(2)));
+        assertEquals(true, AgentMessage.isRuntimeContext(saved.get(2)));
+        assertEquals("SNAPSHOT_NEW", saved.get(3).getContent());
+        assertNull(repository.findMessage("session", "snap-a"));
+        assertNull(repository.findMessage("session", "snap-b"));
+    }
+
+    private AgentMessage stored(AgentMessage message, String id, String parentId) {
+        message.setMessageId(id);
+        message.setParentMessageId(parentId);
+        message.setRunId("run");
+        message.setTurnId("turn");
+        return message;
     }
 
     @Test

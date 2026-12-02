@@ -76,6 +76,11 @@ public class DefaultSessionStore implements SessionStore {
     }
 
     @Override
+    public void deleteMessages(String sessionId, List<String> messageIds) {
+        messageRepository.deleteMessages(sessionId, messageIds);
+    }
+
+    @Override
     public void touch(String sessionId) {
         sessionRepository.touch(sessionId);
     }

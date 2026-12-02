@@ -2266,8 +2266,16 @@ class PersonalAgentIntegrationTest {
         await(() -> "DONE".equals(store.message(check.id).status));
         assertEquals(4, seen.size());
         List<AgentMessage> stored = history.findMessages(c.sessionId);
-        assertEquals(oldSnapshot, stored.get(0).getContent());
-        assertEquals(2, stored.stream().filter(AgentMessage::isRuntimeSnapshot).count());
+        assertEquals(1, stored.stream().filter(AgentMessage::isRuntimeSnapshot).count());
+        assertFalse(stored.stream().anyMatch(m -> oldSnapshot.equals(m.getContent())));
+        assertTrue(
+                stored.stream()
+                        .anyMatch(
+                                m ->
+                                        AgentMessage.isRuntimeSnapshot(m)
+                                                && m.getContent()
+                                                        .contains("Prefer short status updates.")));
+        assertTrue(stored.stream().anyMatch(m -> "Plan the next step".equals(m.getContent())));
         assertFalse(oldSnapshot.contains("Prefer short status updates."));
     }
 

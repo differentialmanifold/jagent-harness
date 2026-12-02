@@ -6,13 +6,17 @@ import io.github.differentialmanifold.jagentharness.core.message.AgentMessage;
 import io.github.differentialmanifold.jagentharness.core.message.ConversationHistory;
 import io.github.differentialmanifold.jagentharness.core.message.FailedTurn;
 import io.github.differentialmanifold.jagentharness.core.message.MessageImage;
+import io.github.differentialmanifold.jagentharness.core.message.MessageLinks;
 import io.github.differentialmanifold.jagentharness.core.message.MessageRepository;
 import io.github.differentialmanifold.jagentharness.core.tool.ToolCall;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -53,6 +57,48 @@ public class JdbcMessageRepository implements MessageRepository {
                 .execute(
                         status -> {
                             for (AgentMessage message : messages) append(message);
+                            return null;
+                        });
+    }
+
+    @Override
+    public void deleteMessages(String sessionId, List<String> messageIds) {
+        if (sessionId == null || messageIds == null || messageIds.isEmpty()) return;
+        Set<String> ids = new LinkedHashSet<String>();
+        for (String messageId : messageIds) {
+            if (messageId != null && !messageId.trim().isEmpty()) ids.add(messageId);
+        }
+        if (ids.isEmpty()) return;
+        JdbcTransactions.write(jdbcTemplate)
+                .execute(
+                        status -> {
+                            String app = applicationId();
+                            Map<String, String> parentOf = new LinkedHashMap<String, String>();
+                            for (String messageId : ids) {
+                                List<String> parents =
+                                        jdbcTemplate.query(
+                                                "select parent_message_id from messages where application_id = ? and session_id = ? and message_id = ?",
+                                                (rs, rowNum) -> rs.getString("parent_message_id"),
+                                                app,
+                                                sessionId,
+                                                messageId);
+                                if (!parents.isEmpty()) parentOf.put(messageId, parents.get(0));
+                            }
+                            for (String messageId : parentOf.keySet()) {
+                                jdbcTemplate.update(
+                                        "update messages set parent_message_id = ? where application_id = ? and session_id = ? and parent_message_id = ?",
+                                        MessageLinks.adoptedParent(messageId, parentOf),
+                                        app,
+                                        sessionId,
+                                        messageId);
+                            }
+                            for (String messageId : parentOf.keySet()) {
+                                jdbcTemplate.update(
+                                        "delete from messages where application_id = ? and session_id = ? and message_id = ?",
+                                        app,
+                                        sessionId,
+                                        messageId);
+                            }
                             return null;
                         });
     }

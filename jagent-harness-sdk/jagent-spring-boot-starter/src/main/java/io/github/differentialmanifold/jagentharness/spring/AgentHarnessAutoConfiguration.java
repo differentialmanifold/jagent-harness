@@ -337,7 +337,8 @@ public class AgentHarnessAutoConfiguration {
             ConversationContextManager conversationContextManager,
             ModelCallUsageStore modelCallUsageStore,
             ObjectMapper objectMapper,
-            ModelCatalog modelCatalog) {
+            ModelCatalog modelCatalog,
+            CompactionStore compactionStore) {
         ToolContextFactory effectiveToolContextFactory =
                 toolContextFactory.getIfAvailable(DefaultToolContextFactory::new);
         return new AgentRunner(
@@ -351,6 +352,7 @@ public class AgentHarnessAutoConfiguration {
                         conversationContextManager,
                         modelCallUsageStore,
                         objectMapper)
-                .withModelCatalog(modelCatalog);
+                .withModelCatalog(modelCatalog)
+                .withCompactionStore(compactionStore);
     }
 }

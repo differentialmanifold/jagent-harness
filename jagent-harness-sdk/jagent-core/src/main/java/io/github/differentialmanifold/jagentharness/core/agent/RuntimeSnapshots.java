@@ -5,10 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Wakeup status sheets are stored on the session, but the model sees only the newest one,
- * immediately before the newest event. Other runtime_context messages, including the
- * repeated-tool-failure reminder and any future notice that is not a snapshot, stay in the prompt
- * and in compaction.
+ * A wakeup writes a fresh status sheet and drops every older one from the session. The model
+ * still sees only the newest snapshot, immediately before the newest event. Other runtime_context
+ * messages, including the repeated-tool-failure reminder and any future notice that is not a
+ * snapshot, stay stored, stay in the prompt, and can be compacted.
  */
 public final class RuntimeSnapshots {
 
