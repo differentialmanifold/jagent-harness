@@ -109,7 +109,7 @@ export class JAgentClient {
   history(sessionId, { after, limit = 40 } = {}) {
     const query = new URLSearchParams({ limit: String(integer(limit, 'limit', 1, 100)) })
     if (after) query.set('after', id(after))
-    return this.#request('GET', `${mainbotPath}/conversations/${id(sessionId)}/history/after?${query}`, undefined, this.timeoutMs, value => isObject(value) && isList(value.messages))
+    return this.#request('GET', `${mainbotPath}/conversations/${id(sessionId)}/history?${query}`, undefined, this.timeoutMs, value => isObject(value) && isList(value.messages))
   }
 
   async tasks(sessionId) {

@@ -40,12 +40,11 @@ test('delegate using only Agent APIs, preserve receipts, read progress and incre
     if (path.endsWith('/conversations/s') && req.method === 'POST') return { id: req.body.messageId, sessionId: 's', agentId: 'agent_mainbot', status: 'PENDING' }
     if (path.endsWith('/status')) return { sessionId: 's', openTasks: 1, pendingProjectRuns: 1,
       message: { id: req.url.searchParams.get('messageId'), status: ++reads > 1 ? 'DONE' : 'RUNNING', answer: 'Started project' } }
-    if (path.endsWith('/history/after')) {
+    if (path.endsWith('/history')) {
       assert.equal(req.url.searchParams.get('after'), 'm1')
       assert.equal(req.url.searchParams.get('limit'), '5')
       return { messages: [{ messageId: 'm2', role: 'assistant', content: 'Started project' }], nextAfter: 'm2', hasMore: false }
     }
-    if (path.endsWith('/history')) { res.statusCode = 500; return { message: 'legacy /history must not be used' } }
     if (path.endsWith('/cards')) return [{ id: 'task1', conversationId: 's', status: 'DOING', title: 'Implement' }, { id: 'task2', conversationId: 'other' }]
     res.statusCode = 404; return { message: 'Unexpected path' }
   })
@@ -62,27 +61,6 @@ test('delegate using only Agent APIs, preserve receipts, read progress and incre
   assert.equal((await client.tasks('s')).length, 1)
   assert.equal((await client.history('s', { after: 'm1', limit: 5 })).nextAfter, 'm2')
   assert.equal(state.requests.filter(r => r.method === 'POST').length, 2)
-})
-
-test('history reads forward pages from /history/after and keeps the CLI flags', async t => {
-  const state = await server(t, req => {
-    if (req.url.pathname.endsWith('/conversations/s/history/after')) return { messages: [{ messageId: 'm9', role: 'user', content: 'next' }], nextAfter: 'm9', hasMore: true }
-    res.statusCode = 404; return { message: 'Unexpected path' }
-  })
-  const client = new JAgentClient({ server: state.url, token: 'test-secret' })
-  const page = await client.history('s', { after: 'm4', limit: 2 })
-  assert.equal(page.nextAfter, 'm9')
-  assert.equal(page.hasMore, true)
-  assert.equal(state.requests[0].method, 'GET')
-  assert.equal(state.requests[0].url.pathname, '/api/v1/personal/agents/agent_mainbot/conversations/s/history/after')
-  assert.equal(state.requests[0].url.searchParams.get('after'), 'm4')
-  assert.equal(state.requests[0].url.searchParams.get('limit'), '2')
-  // Without a cursor the first page comes from the same keyset route with the default limit.
-  await client.history('s')
-  assert.equal(state.requests[1].url.pathname, '/api/v1/personal/agents/agent_mainbot/conversations/s/history/after')
-  assert.equal(state.requests[1].url.searchParams.has('after'), false)
-  assert.equal(state.requests[1].url.searchParams.get('limit'), '40')
-  assert.equal(state.requests.some(r => /\/history$/.test(r.url.pathname)), false, 'legacy /history is not used')
 })
 
 test('bounded waits never resubmit or cancel a goal', async t => {

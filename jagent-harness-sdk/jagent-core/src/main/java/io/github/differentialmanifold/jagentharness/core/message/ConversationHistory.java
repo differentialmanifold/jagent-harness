@@ -71,7 +71,7 @@ public final class ConversationHistory {
             if (start < 0) throw new IllegalArgumentException("History cursor not found");
         }
         return new ArrayList<>(
-                messages.subList(start, Math.min(messages.size(), start + limit)));
+                messages.subList(start, start + Math.min(messages.size() - start, limit)));
     }
 
     public static Map<String, ToolCall> pendingTools(List<AgentMessage> messages) {

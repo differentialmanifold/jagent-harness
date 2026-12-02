@@ -114,16 +114,6 @@ public class PersonalAgentController {
         return service.historyPage(agent, session, after, limit);
     }
 
-    /** Forward keyset page; same contract as {@code /history}, which stays for compatibility. */
-    @GetMapping("/agents/{agent}/conversations/{session}/history/after")
-    public Map<String, Object> historyAfter(
-            @PathVariable String agent,
-            @PathVariable String session,
-            @RequestParam(required = false) String after,
-            @RequestParam(defaultValue = "40") int limit) {
-        return service.historyPage(agent, session, after, limit);
-    }
-
     @GetMapping("/agents/{agent}/conversations/{session}/history/before")
     public Map<String, Object> historyBefore(
             @PathVariable String agent,

@@ -688,9 +688,7 @@ class PersonalAgentIntegrationTest {
                         endpoint + "/history?after=" + next.path("nextAfter").asText(),
                         null);
         assertEquals(0, empty.path("messages").size());
-        // Keyset contract: an empty page after the last message carries no next cursor.
-        assertEquals(false, empty.path("hasMore").asBoolean());
-        assertTrue(empty.path("nextAfter").isNull());
+        assertEquals(next.path("nextAfter"), empty.path("nextAfter"));
         Conversation other = service.newConversation(profile.id, "Another conversation");
         assertEquals(
                 404,

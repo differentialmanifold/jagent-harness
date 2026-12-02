@@ -647,12 +647,14 @@ public class PersonalAgentService implements AutoCloseable {
     public Map<String, Object> historyPage(String agent, String session, String after, int limit) {
         if (limit < 1 || limit > HISTORY_MAX_PAGE_SIZE)
             throw new IllegalArgumentException("limit must be between 1 and 100");
+        if ("".equals(after)) after = null;
+        conversation(agent, session);
         // Keyset paging: the store returns one page of limit + 1 rows, so hasMore needs neither a
         // second query nor a full-session load. Unknown cursors are rejected by the store.
         List<AgentMessage> page = history.findAfter(session, after, limit + 1);
         boolean hasMore = page.size() > limit;
         List<AgentMessage> messages = hasMore ? page.subList(0, limit) : page;
-        String nextAfter = messages.isEmpty() ? null : messages.get(messages.size() - 1).getMessageId();
+        String nextAfter = messages.isEmpty() ? after : messages.get(messages.size() - 1).getMessageId();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("sessionId", session);
         result.put("messages", messages);

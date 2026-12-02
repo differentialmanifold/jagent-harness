@@ -142,7 +142,7 @@ class HistoryAfterTest {
         Map<String, Object> page = service.historyPage(AGENT, SESSION, "m5", 2);
         assertEquals(Arrays.asList(), ids(page));
         assertEquals(false, page.get("hasMore"));
-        assertNull(page.get("nextAfter"));
+        assertEquals("m5", page.get("nextAfter"));
     }
 
     @Test
@@ -173,6 +173,13 @@ class HistoryAfterTest {
                 IllegalArgumentException.class,
                 () -> service.historyPage(AGENT, SESSION, null, PersonalAgentService.HISTORY_MAX_PAGE_SIZE + 1));
         assertTrue(history.limits.isEmpty(), "no store call for an invalid limit");
+    }
+
+    @Test
+    void checksConversationOwnershipBeforeReadingHistory() {
+        assertThrows(PersonalAgentException.class,
+                () -> service.historyPage(AGENT, "unknown-session", null, 2));
+        assertTrue(history.cursors.isEmpty());
     }
 
     @Test

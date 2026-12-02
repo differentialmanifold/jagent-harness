@@ -126,21 +126,13 @@ public class JdbcMessageRepository implements MessageRepository {
         if (before == null || before.isEmpty()) return findRecentBySessionId(sessionId, limit);
         if (limit < 1) throw new IllegalArgumentException("Message limit must be positive");
         String app = applicationId();
-        List<Long> cursor =
-                jdbcTemplate.queryForList(
-                        "select id from messages where application_id = ? and session_id = ? and message_id = ?",
-                        Long.class,
-                        app,
-                        sessionId,
-                        before);
-        if (cursor.isEmpty()) throw new IllegalArgumentException("History cursor not found");
         List<AgentMessage> rows =
                 jdbcTemplate.query(
                         "select * from messages where application_id = ? and session_id = ? and id < ? order by id desc limit ?",
                         mapper(),
                         app,
                         sessionId,
-                        cursor.get(0),
+                        cursorId(app, sessionId, before),
                         limit);
         java.util.Collections.reverse(rows);
         return rows;
@@ -157,22 +149,25 @@ public class JdbcMessageRepository implements MessageRepository {
                     app,
                     sessionId,
                     limit);
-        // Keyset forward paging mirrors findBefore: resolve the cursor once, then walk ids upward.
+        return jdbcTemplate.query(
+                "select * from messages where application_id = ? and session_id = ? and id > ? order by id asc limit ?",
+                mapper(),
+                app,
+                sessionId,
+                cursorId(app, sessionId, after),
+                limit);
+    }
+
+    private long cursorId(String app, String sessionId, String messageId) {
         List<Long> cursor =
                 jdbcTemplate.queryForList(
                         "select id from messages where application_id = ? and session_id = ? and message_id = ?",
                         Long.class,
                         app,
                         sessionId,
-                        after);
+                        messageId);
         if (cursor.isEmpty()) throw new IllegalArgumentException("History cursor not found");
-        return jdbcTemplate.query(
-                "select * from messages where application_id = ? and session_id = ? and id > ? order by id asc limit ?",
-                mapper(),
-                app,
-                sessionId,
-                cursor.get(0),
-                limit);
+        return cursor.get(0);
     }
 
     @Override
