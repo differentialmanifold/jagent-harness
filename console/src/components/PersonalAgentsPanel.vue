@@ -80,6 +80,10 @@
             <div class="personal-chat-layout">
               <ChatPanel
                 :key="sessionId"
+                :active="tab === 'chat'"
+                :reading-positions="readingPositions"
+                :history-ready="pages?.history.headCursor !== undefined && pages?.inbox.headCursor !== undefined && pages?.events.headCursor !== undefined"
+                :load-history-page="loadEarlier"
                 :has-earlier="Boolean(pages?.history.nextBefore || pages?.inbox.nextBefore || pages?.events.nextBefore)"
                 :loading-earlier="pages?.loadingEarlier"
                 :prepend-revision="pages?.prependRevision"
@@ -658,6 +662,7 @@ const agents = ref([]),
   selectedId = ref(""),
   conversations = ref([]),
   sessionId = ref("");
+const readingPositions = new Map();
 const conversationPath = computed(() => sessionId.value
   ? base + `/agents/${encodeURIComponent(selectedId.value)}/conversations/${encodeURIComponent(sessionId.value)}` : "");
 const pages = computed(() => conversationPath.value ? personalConversation(
@@ -827,11 +832,13 @@ async function refreshHistory(page) {
 }
 async function loadEarlier() {
   const page = pages.value;
-  if (!page) return;
+  if (!page || page.loadingEarlier) return false;
   try {
     await page.loadEarlier();
+    return pages.value === page;
   } catch (e) {
     if (pages.value === page) ElMessage.error(e.message);
+    return false;
   }
 }
 async function createConversation(title) {
