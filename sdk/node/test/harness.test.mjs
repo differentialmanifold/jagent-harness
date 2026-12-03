@@ -163,6 +163,7 @@ test(
         signal: AbortSignal.timeout(20000),
       }).catch(error => {
         const input = body?.messages?.[0]?.content
+        if (input === 'slow run') console.error(runnerLog(), serverLog())
         throw new Error(`Request failed: ${path}${input ? ' (' + input + ')' : ''}: ${error.name} ${error.message}`, { cause: error })
       })
       assert.ok(res.ok, path + ' returned ' + res.status + (res.ok ? '' : ' ' + (await res.text())))

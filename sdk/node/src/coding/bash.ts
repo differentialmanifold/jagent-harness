@@ -60,9 +60,9 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
     if (!child.pid) return
     if (windows)
       spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], {
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
         windowsHide: true,
-      }).on('error', () => child.kill())
+      }).on('error', () => child.kill()).stderr.on('data', (b: Buffer) => process.stderr.write(b))
     else
       try {
         process.kill(-child.pid, 'SIGKILL')
