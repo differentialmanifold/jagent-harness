@@ -81,7 +81,7 @@ You should see a clickable image and a description in the same reply. Refresh th
 
 > Explain how this version loads a Skill and why it might not appear in a Project. Check the source and show the relevant code locations.
 
-mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Coding Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running server JAR and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
+mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Coding Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
 
 These built-in Skills appear only in mainbot's **Configuration → Skills**, even if you rename mainbot. Other Agents can ask mainbot for help through their existing `agents` tool. No source checkout is required on a phone Runner.
 

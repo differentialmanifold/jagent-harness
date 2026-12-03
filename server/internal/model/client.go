@@ -1,0 +1,226 @@
+// Package model implements the OpenAI-compatible chat completion protocol.
+package model
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+type Function struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+type Call struct {
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Function Function `json:"function"`
+}
+type Message struct {
+	Role      string `json:"role"`
+	Content   any    `json:"content"`
+	Reasoning string `json:"reasoning_content,omitempty"`
+	Calls     []Call `json:"tool_calls,omitempty"`
+	CallID    string `json:"tool_call_id,omitempty"`
+}
+type Config struct {
+	BaseURL, Key, Model          string
+	Stream, IncludeUsage, Images bool
+	Temperature                  *float64
+	Window                       int
+	Attempts                     int
+	InitialDelay, MaxDelay       time.Duration
+}
+type Client struct {
+	Config Config
+	HTTP   *http.Client
+}
+type Usage struct {
+	Prompt     int `json:"prompt_tokens"`
+	Completion int `json:"completion_tokens"`
+	Total      int `json:"total_tokens"`
+}
+type Reply struct {
+	Message Message
+	Usage   *Usage
+}
+type wireTool struct {
+	Type     string `json:"type"`
+	Function Tool   `json:"function"`
+}
+
+func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, emit func(string, string)) (Reply, error) {
+	cfg := c.Config
+	request := map[string]any{"model": cfg.Model, "messages": messages, "stream": cfg.Stream}
+	if cfg.Temperature != nil {
+		request["temperature"] = *cfg.Temperature
+	}
+	if cfg.Stream && cfg.IncludeUsage {
+		request["stream_options"] = map[string]bool{"include_usage": true}
+	}
+	if len(tools) > 0 {
+		desc := make([]wireTool, len(tools))
+		for i, t := range tools {
+			desc[i] = wireTool{"function", t}
+		}
+		request["tools"] = desc
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return Reply{}, err
+	}
+	delay := cfg.InitialDelay
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(cfg.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
+		if err != nil {
+			return Reply{}, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if cfg.Key != "" {
+			req.Header.Set("Authorization", "Bearer "+cfg.Key)
+		}
+		resp, err := c.HTTP.Do(req)
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			defer resp.Body.Close()
+			if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+				return readStream(resp.Body, emit)
+			}
+			var result struct {
+				Choices []struct {
+					Message Message `json:"message"`
+				} `json:"choices"`
+				Usage *Usage `json:"usage"`
+			}
+			if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&result); err != nil {
+				return Reply{}, err
+			}
+			if len(result.Choices) == 0 {
+				return Reply{}, errors.New("model returned no choices")
+			}
+			msg := result.Choices[0].Message
+			if msg.Reasoning != "" {
+				emit("message_reasoning_update", msg.Reasoning)
+			}
+			if s, ok := msg.Content.(string); ok && s != "" {
+				emit("message_update", s)
+			}
+			return Reply{msg, result.Usage}, nil
+		}
+		retry := true
+		if err == nil {
+			resp.Body.Close()
+			err = fmt.Errorf("model returned HTTP %d", resp.StatusCode)
+			retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode >= 500
+		}
+		if !retry || attempt >= cfg.Attempts {
+			return Reply{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return Reply{}, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(cfg.MaxDelay, delay*2)
+	}
+}
+func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 8192), 8<<20)
+	var content, reason strings.Builder
+	calls := map[int]*Call{}
+	var reply Reply
+	complete := false
+	for scanner.Scan() {
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			complete = true
+			break
+		}
+		var chunk struct {
+			Choices []struct {
+				Finish string `json:"finish_reason"`
+				Delta  struct {
+					Content string `json:"content"`
+					Reason  string `json:"reasoning_content"`
+					Calls   []struct {
+						Index int `json:"index"`
+						Call
+					} `json:"tool_calls"`
+				} `json:"delta"`
+			} `json:"choices"`
+			Usage *Usage          `json:"usage"`
+			Error json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return reply, err
+		}
+		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+			return reply, errors.New("provider reported a stream error")
+		}
+		if chunk.Usage != nil {
+			reply.Usage = chunk.Usage
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		choice := chunk.Choices[0]
+		delta := choice.Delta
+		if choice.Finish != "" {
+			complete = true
+		}
+		if delta.Content != "" {
+			content.WriteString(delta.Content)
+			emit("message_update", delta.Content)
+		}
+		if delta.Reason != "" {
+			reason.WriteString(delta.Reason)
+			emit("message_reasoning_update", delta.Reason)
+		}
+		for _, part := range delta.Calls {
+			call := calls[part.Index]
+			if call == nil {
+				call = &Call{Type: "function"}
+				calls[part.Index] = call
+			}
+			call.ID += part.ID
+			call.Function.Name += part.Function.Name
+			call.Function.Arguments += part.Function.Arguments
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return reply, err
+	}
+	if !complete {
+		return reply, io.ErrUnexpectedEOF
+	}
+	reply.Message = Message{Role: "assistant", Content: content.String(), Reasoning: reason.String()}
+	indexes := make([]int, 0, len(calls))
+	for i := range calls {
+		indexes = append(indexes, i)
+	}
+	sort.Ints(indexes)
+	for _, i := range indexes {
+		reply.Message.Calls = append(reply.Message.Calls, *calls[i])
+	}
+	return reply, nil
+}

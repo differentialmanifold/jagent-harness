@@ -1,24 +1,36 @@
-# Harness server
+# Go Harness
 
-The standalone Spring Boot service runs Agent and Project sessions, stores conversations and Skills, and dispatches tool calls to registered Runners. The Console is deployed separately.
+The Harness serves the HTTP protocol, runs Agent and Project conversations, and dispatches tools to connected Runners. The Console and Node Runner can run on separate machines.
 
-## Run
+## Build and start
 
-Download the server JAR for your release. Set `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and your provider's `JAGENT_OPENAI_API_KEY` in the service environment. Start it from a persistent working directory with Java 8 or later.
-
-```sh
-java -jar jagent-server-2.4.0.jar
-```
-
-The default listener is `127.0.0.1:18181`. The service initializes SQLite in `agent-server.db` and writes the first user credential to `data/user.env`. Use the same working directory and database settings for the local `users` commands. [PostgreSQL and configuration](../QUICK_START.md#choose-a-database) · [User credentials and remote access](../docs/guides/access.md)
-
-## Build from a checkout
+From this directory, with the Go toolchain specified in `go.mod` installed:
 
 ```sh
-mvn -pl server -am package
-java -jar server/target/jagent-server-2.4.0.jar
+go generate ./internal/source
+go build -trimpath -o bin/jagent-server ./cmd/jagent-server
+go test -race ./...
 ```
 
-Run these commands from the repository root with a JDK, Maven and Node.js. Packaging embeds the product source, tests and guides from this build in the JAR. A connected Coding Runner retrieves this archive over the authenticated API and verifies its SHA-256 before reporting the local directory to mainbot. The snapshot includes `console/src/`. The separately deployed Console identifies its own build at `/version.json`.
+Export `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and, if required by the provider, `JAGENT_OPENAI_API_KEY`. Start the executable from a persistent working directory. On Windows use `jagent-server.exe`. The prebuilt native executable includes the SQLite driver and its matching source snapshot. The default listener is `127.0.0.1:18181`; health is available at `/api/v1/health`.
 
-[Server modules and extensions](../jagent-harness-sdk/README.md) · [Console hosting](../console/README.md) · [Quick start](../QUICK_START.md)
+## Storage and credentials
+
+Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. Go initializes its schema. Start the Go installation with fresh credentials and storage. Existing Java installations can be retained separately for comparison.
+
+Use the executable with `users create`, `list`, `reset`, `revoke` or `link` against the same database. [Access guide](../docs/guides/access.md)
+
+## Runtime settings
+
+The first model configuration uses the service environment. The Console stores later edits in the database. `JAGENT_MODEL_TIMEOUT_SECONDS`, `JAGENT_MODEL_STREAM_ENABLED`, `JAGENT_MODEL_INCLUDE_USAGE`, `JAGENT_MODEL_RETRY_ENABLED` and `JAGENT_CONTEXT_WINDOW_TOKENS` control the initial model. Model credentials are used only by the Harness.
+
+- Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
+- Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews. `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` defaults to 30000.
+- `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
+- Run one host per application namespace. Optional `JAGENT_APPLICATION_ID` isolates deployments using a separate PostgreSQL schema or a namespaced SQLite filename. Use a distinct local credential output for each deployment. `JAGENT_DATASOURCE_MAX_POOL_SIZE` defaults to five PostgreSQL connections.
+
+## Source layout
+
+The entry point is `cmd/jagent-server`. `internal/harness` implements the API and orchestration. `internal/store` owns the SQL schema, `internal/model` communicates with model providers and `internal/mcp` communicates with MCP servers. `go generate ./internal/source` prepares the archive verified by Coding Runners.
+
+[Quick start](../QUICK_START.md) · [Console hosting](../console/README.md) · [HTTP protocol](../protocol/README.md)

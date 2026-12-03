@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Java Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Coding 项目也能发现内置浏览器 Skills。Windows 上使用 `bash` 需要安装 Git for Windows。安装了 ripgrep 时，`find` 和 `grep` 会调用它，控制台会显示当前搜索引擎。
+在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Go Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Coding 项目也能发现内置浏览器 Skills。Windows 上使用 `bash` 需要安装 Git for Windows。安装了 ripgrep 时，`find` 和 `grep` 会调用它，控制台会显示当前搜索引擎。
 
 Coding Runner 启动和重连时会校验当前 Harness 的源码，并缓存在本机身份目录下，其中包含配套的 Console 源码。npm 安装包的 `src/` 保留当前 Runner 自身的 TypeScript。mainbot 能查到这两个本地路径。Harness 升级时会选择新快照，原 Project 的目录仍可访问。Runner 通过 npm 独立升级。
 
@@ -47,4 +47,4 @@ Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-r
 
 通过 `AgentRunner.create` 传入服务地址、用户凭据和设备上的工具，调用 `serve()` 即可接收任务。设备工具可以直接返回 `success(value)`。需要在项目中选择本地目录时，再传入 `workspaces`。[SDK 示例](README.md#embed-your-own-tools)
 
-在本目录运行 `npm test` 可验证工具执行与断线恢复。将 `JAGENT_TEST_SERVER_JAR` 指向 Harness JAR 的绝对路径可运行端到端测试。测试会启动临时 Harness 和模拟模型。
+在本目录运行 `npm test` 可验证工具执行与断线恢复。将 `JAGENT_TEST_SERVER_BINARY` 指向 Go Harness 可执行文件的绝对路径可运行端到端测试。测试会启动临时 Harness 和模拟模型。

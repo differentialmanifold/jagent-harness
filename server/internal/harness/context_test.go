@@ -1,0 +1,103 @@
+package harness
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"github.com/differentialmanifold/jagent-harness/server/internal/model"
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: "The previous task used a local file."}}}})
+	}))
+	defer provider.Close()
+	s := &Server{ctx: ctx, db: db, waiting: map[string]chan struct{}{}, compaction: contextPolicy{true, .8, 2, 100}}
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 100, Attempts: 1}, HTTP: &http.Client{Timeout: 3 * time.Second}}
+	owner := "u"
+	j := job{Request: submission{Session: "s", Run: "r"}}
+	if _, err = db.Exec("INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES('u','s','p','test',0,0)"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 7; i++ {
+		if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+			return record(ctx, tx, owner, j, "t", model.Message{Role: "user", Content: strings.Repeat("abcdef ", 100)}, nil)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, err := s.preparedContext(ctx, owner, j, "t", "System", nil, client)
+	if err != nil || len(ms) != 3 || !strings.Contains(messageText(ms[0]), "previous task") {
+		t.Fatalf("compacted context: %d %v", len(ms), err)
+	}
+	var stored, seq int
+	db.QueryRow("SELECT COUNT(*) FROM harness_messages").Scan(&stored)
+	db.QueryRow("SELECT seq FROM harness_compactions").Scan(&seq)
+	if stored != 7 || seq != 5 {
+		t.Fatalf("retained %d messages, cursor %d", stored, seq)
+	}
+	ms, err = s.preparedContext(ctx, owner, j, "t", "System", nil, client)
+	if err != nil || len(ms) != 3 {
+		t.Fatalf("resume: %d %v", len(ms), err)
+	}
+}
+
+func TestSkillArchiveLayouts(t *testing.T) {
+	cases := []struct {
+		files map[string]string
+		want  string
+		bad   bool
+	}{
+		{map[string]string{"SKILL.md": "---\nname: My method\n---\n", "refs/a.txt": "a"}, "skills/my-method/refs/a.txt", false},
+		{map[string]string{"bundle/one/SKILL.md": "one", "bundle/one/example.txt": "example", "README": "outside"}, "skills/one/example.txt", false},
+		{map[string]string{"SKILL.md": "x", "../outside": "oops"}, "", true},
+		{map[string]string{"a/SKILL.md": "a", "another/a/SKILL.md": "b"}, "", true},
+	}
+	for _, tc := range cases {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for path, data := range tc.files {
+			w, err := zw.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.Write([]byte(data))
+		}
+		zw.Close()
+		zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := archiveFiles(zr, "bundle.zip")
+		if (err != nil) != tc.bad {
+			t.Fatalf("unexpected archive result %v", err)
+		}
+		if tc.want != "" && files[tc.want] == "" {
+			t.Fatalf("missing resource %s", tc.want)
+		}
+	}
+}
+func TestImageValidation(t *testing.T) {
+	if validateImages([]imageRef{{URL: "data:image/png;base64,bm90LWFuLWltYWdl"}}) == nil {
+		t.Fatal("mislabeled image accepted")
+	}
+	imgs := []imageRef{{URL: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}}
+	if err := validateImages(imgs); err != nil || imgs[0].Name != "image-1.gif" || imgs[0].Type != "image/gif" {
+		t.Fatalf("image normalization: %v", err)
+	}
+}

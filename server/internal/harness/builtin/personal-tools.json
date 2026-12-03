@@ -1,0 +1,667 @@
+[
+  {
+    "name": "projects",
+    "description": "Create, inspect and advance your own projects on your configured Runner.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. list: List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work. open: Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Runner is automatic. Set newSession for an independent conversation in an existing project. inspect: Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images. Required: sessionId. attach_images: Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required. Required: sessionId, attachmentIds. send: Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Required: sessionId, text. steer: Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations. Required: sessionId, runId, text. stop: Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification. Required: sessionId, runId.",
+          "enum": [
+            "list",
+            "open",
+            "inspect",
+            "attach_images",
+            "send",
+            "steer",
+            "stop"
+          ]
+        },
+        "projectName": {
+          "type": "string",
+          "description": "New project name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Session title."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Existing owned project; omit for a new project."
+        },
+        "workspacePath": {
+          "type": "string",
+          "description": "Explicit target directory on your Runner; must match projectId when both are supplied."
+        },
+        "newSession": {
+          "type": "boolean",
+          "description": "Create another session instead of reusing one."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Owned project session."
+        },
+        "beforeMessageId": {
+          "type": "string",
+          "description": "Earlier-history cursor for browsing."
+        },
+        "query": {
+          "type": "string",
+          "description": "Optional case-insensitive literal phrase, up to 128 characters. Returns the first match per message with a line number and nearby text."
+        },
+        "attachmentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Image reference from this conversation."
+          }
+        },
+        "text": {
+          "type": "string",
+          "description": "Updated direction or constraint."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Optional owned task ID; acceptance criteria must be set."
+        },
+        "requiresVision": {
+          "type": "boolean",
+          "description": "Select an image-capable model for visual inspection, including images to be read on the Runner. Defaults to true when forwarding images; set false for delivery only."
+        },
+        "modelId": {
+          "type": "string",
+          "description": "Pass the exact model requested by the user. Otherwise omit: visual work uses an enabled image model; other work uses the default."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "Declare non-mutating investigation; this is a scheduling contract, not an OS sandbox. Default false."
+        },
+        "runId": {
+          "type": "string",
+          "description": "Active run ID."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "list",
+        "description": "List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_list"
+        ]
+      },
+      {
+        "name": "open",
+        "description": "Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Runner is automatic. Set newSession for an independent conversation in an existing project.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_create",
+          "projects_open"
+        ]
+      },
+      {
+        "name": "inspect",
+        "description": "Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_inspect"
+        ]
+      },
+      {
+        "name": "attach_images",
+        "description": "Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_attach_images"
+        ]
+      },
+      {
+        "name": "send",
+        "description": "Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_send"
+        ]
+      },
+      {
+        "name": "steer",
+        "description": "Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_steer"
+        ]
+      },
+      {
+        "name": "stop",
+        "description": "Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification.",
+        "enabled": true,
+        "disabledKeys": [
+          "projects_stop"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "agents",
+    "description": "Find colleagues with suitable Runner capabilities and delegate goals through conversations. mainbot can create a colleague when needed. A reply or acknowledgement is not proof of task completion.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. discover: Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Private memory and conversations are not exposed. create: Create a persistent Agent in this Harness for a separate role, memory or project ownership. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents. Required: name, description. send: Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal. Required: agentId, text. inspect: Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning. Required: agentId, sessionId.",
+          "enum": [
+            "discover",
+            "create",
+            "send",
+            "inspect"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "description": "Optional search phrase."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Purpose and expertise."
+        },
+        "instructions": {
+          "type": "string",
+          "description": "Role instructions."
+        },
+        "runnerId": {
+          "type": "string",
+          "description": "Optional existing Runner ID from discover. Defaults to your bound Runner. Never put a hostname or SSH address here."
+        },
+        "agentId": {
+          "type": "string",
+          "description": "Recipient Agent."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Delegation conversation."
+        },
+        "text": {
+          "type": "string",
+          "description": "Goal, necessary context, constraints and acceptance checks."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Optional owned task."
+        },
+        "attachmentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Image reference from this conversation."
+          }
+        },
+        "requiresVision": {
+          "type": "boolean",
+          "description": "Select an image-capable model for visual inspection, including images to be read on the Runner. Defaults to true when forwarding images; set false for delivery only."
+        },
+        "modelId": {
+          "type": "string",
+          "description": "Pass the exact model requested by the user. Otherwise omit: visual work uses an enabled image model; other work uses the default."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "discover",
+        "description": "Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Private memory and conversations are not exposed.",
+        "enabled": true,
+        "disabledKeys": [
+          "agents_discover"
+        ]
+      },
+      {
+        "name": "create",
+        "description": "Create a persistent Agent in this Harness for a separate role, memory or project ownership. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents.",
+        "enabled": true,
+        "disabledKeys": [
+          "agents_create"
+        ]
+      },
+      {
+        "name": "send",
+        "description": "Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal.",
+        "enabled": true,
+        "disabledKeys": [
+          "agents_send"
+        ]
+      },
+      {
+        "name": "inspect",
+        "description": "Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning.",
+        "enabled": true,
+        "disabledKeys": [
+          "agents_inspect"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "tasks",
+    "description": "Maintain your own plan for multi-step work. Users view tasks but request changes through Chat. Each scheduled check wakes the owning conversation once.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. list: Read tasks with full plans, criteria, evidence and revisions. Filter or paginate when needed. save: Create or update a task; omitted fields are preserved on update. Root tasks hold goals and plans; children hold actionable work. Set acceptance before dispatch. DONE requires evidence for criteria and completed dependencies/children; CANCELLED means deliberately abandoned, not successful. Include revision on update. Required: title, status.",
+          "enum": [
+            "list",
+            "save"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "Existing task ID; omit to create."
+        },
+        "parentId": {
+          "type": "string",
+          "description": "Parent goal task; empty string clears it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Status.",
+          "enum": [
+            "TODO",
+            "DOING",
+            "WAITING",
+            "DONE",
+            "CANCELLED"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Default zero."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Default 50; at most 100."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Current task revision for updates."
+        },
+        "title": {
+          "type": "string",
+          "description": "Goal."
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Task ID that must be DONE before this task can run."
+          }
+        },
+        "description": {
+          "type": "string",
+          "description": "Current plan, scope and constraints, up to 8000 characters."
+        },
+        "acceptance": {
+          "type": "string",
+          "description": "Verifiable completion criteria, up to 4000 characters."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "description": "Owned project session."
+              },
+              "messageId": {
+                "type": "string",
+                "description": "Tool output or assistant evidence message ID from projects inspect, or a reply ID from agents inspect for this task delegation."
+              },
+              "note": {
+                "type": "string",
+                "description": "What this output verifies; at most 2000 characters."
+              }
+            },
+            "required": [
+              "sessionId",
+              "messageId",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "progress": {
+          "type": "string",
+          "description": "Concise current outcome and next action; for WAITING, explain the blocker and what will unblock it. Put detailed outputs in project history and evidence references."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Optional owned project session."
+        },
+        "nextCheckAt": {
+          "type": "integer",
+          "description": "UTC Unix milliseconds, at least one minute ahead; zero disables checking."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "list",
+        "description": "Read tasks with full plans, criteria, evidence and revisions. Filter or paginate when needed.",
+        "enabled": true,
+        "disabledKeys": [
+          "cards_list",
+          "tasks_list"
+        ]
+      },
+      {
+        "name": "save",
+        "description": "Create or update a task; omitted fields are preserved on update. Root tasks hold goals and plans; children hold actionable work. Set acceptance before dispatch. DONE requires evidence for criteria and completed dependencies/children; CANCELLED means deliberately abandoned, not successful. Include revision on update.",
+        "enabled": true,
+        "disabledKeys": [
+          "cards_save",
+          "tasks_save"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "memory",
+    "description": "Maintain durable preferences, facts and verified lessons. Current memory is already in your prompt; read before editing for its latest revision.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. read: Read memory and shared profile revision. add: Append one durable entry; preserve unrelated memory. Required: category, content, reason, revision. edit: Replace exactly one matching span. Empty content removes it. Required: oldText, content, reason, revision.",
+          "enum": [
+            "read",
+            "add",
+            "edit"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "description": "Category.",
+          "enum": [
+            "preference",
+            "fact",
+            "lesson"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "description": "Replacement; empty string deletes the span."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why this change is supported by evidence."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Current shared profile revision from memory read, skills read, or the previous edit."
+        },
+        "messageId": {
+          "type": "string",
+          "description": "Optional evidence message in this conversation."
+        },
+        "oldText": {
+          "type": "string",
+          "description": "Exact unique span from current memory."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "read",
+        "description": "Read memory and shared profile revision.",
+        "enabled": true,
+        "disabledKeys": [
+          "memory_read"
+        ]
+      },
+      {
+        "name": "add",
+        "description": "Append one durable entry; preserve unrelated memory.",
+        "enabled": true,
+        "disabledKeys": [
+          "memory_add"
+        ]
+      },
+      {
+        "name": "edit",
+        "description": "Replace exactly one matching span. Empty content removes it.",
+        "enabled": true,
+        "disabledKeys": [
+          "memory_patch",
+          "memory_remove",
+          "memory_edit"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "skills",
+    "description": "Maintain your private reusable methods. Use skill to load a method for use; use skills to edit it. Methods do not install tools or grant permissions.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. list: List your private skill files. read: Read a private file and shared profile revision before editing. New files have null content. Required: path. save: Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first. Required: path, content, reason, revision. remove: Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo. Required: path, reason, revision.",
+          "enum": [
+            "list",
+            "read",
+            "save",
+            "remove"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "skills/<name>/SKILL.md."
+        },
+        "content": {
+          "type": "string",
+          "description": "Complete UTF-8 content, grounded in verified evidence."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why this change is supported by evidence."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Current shared profile revision from memory read, skills read, or the previous edit."
+        },
+        "messageId": {
+          "type": "string",
+          "description": "Optional evidence message in this conversation."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "list",
+        "description": "List your private skill files.",
+        "enabled": true,
+        "disabledKeys": [
+          "skills_list"
+        ]
+      },
+      {
+        "name": "read",
+        "description": "Read a private file and shared profile revision before editing. New files have null content.",
+        "enabled": true,
+        "disabledKeys": [
+          "skills_read"
+        ]
+      },
+      {
+        "name": "save",
+        "description": "Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first.",
+        "enabled": true,
+        "disabledKeys": [
+          "skills_save"
+        ]
+      },
+      {
+        "name": "remove",
+        "description": "Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo.",
+        "enabled": true,
+        "disabledKeys": [
+          "skills_archive",
+          "skills_remove"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "history",
+    "description": "Recall evidence missing from current context, including older conversations and your projects. Searches stored message text, not Runner files or other users' work.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. search: Literal phrase search, including Chinese; returns bounded excerpts with IDs. Shorten the query if needed. Required: query. read: Read nearby evidence around a search result. Required: sessionId, messageId.",
+          "enum": [
+            "search",
+            "read"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "description": "Literal phrase."
+        },
+        "scope": {
+          "type": "string",
+          "description": "Default all.",
+          "enum": [
+            "all",
+            "personal",
+            "projects"
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Owned session."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum matches; default 10, at most 20."
+        },
+        "messageId": {
+          "type": "string",
+          "description": "Message ID from search."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "search",
+        "description": "Literal phrase search, including Chinese; returns bounded excerpts with IDs. Shorten the query if needed.",
+        "enabled": true,
+        "disabledKeys": [
+          "history_search"
+        ]
+      },
+      {
+        "name": "read",
+        "description": "Read nearby evidence around a search result.",
+        "enabled": true,
+        "disabledKeys": [
+          "history_around",
+          "history_read"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "harness",
+    "description": "Manage this user's JAgentHarness settings and resources on the user's behalf. Describe a resource to discover operations and argument schemas, then execute an operation. These are the same business services used by Console. Never change default model settings autonomously or request secrets in chat.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Choose an operation. describe: List resources, or describe one resource's operations and arguments. execute: Execute a registered operation with exactly the arguments described for it. Required: operation, arguments.",
+          "enum": [
+            "describe",
+            "execute"
+          ]
+        },
+        "resource": {
+          "type": "string",
+          "description": "Optional resource, such as models. Omit to list resources."
+        },
+        "operation": {
+          "type": "string",
+          "description": "Operation name returned by describe, such as models.add."
+        },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "describe",
+        "description": "List resources, or describe one resource's operations and arguments.",
+        "enabled": true,
+        "disabledKeys": [
+          "harness_describe"
+        ]
+      },
+      {
+        "name": "execute",
+        "description": "Execute a registered operation with exactly the arguments described for it.",
+        "enabled": true,
+        "disabledKeys": [
+          "harness_execute"
+        ]
+      }
+    ]
+  }
+]

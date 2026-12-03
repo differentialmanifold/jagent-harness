@@ -1,0 +1,81 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var sourceRoots = []string{"server", "console", "sdk", "protocol", "docs", "skills", "scripts", "assets", ".github"}
+var rootFiles = []string{"README.md", "README.zh-CN.md", "CONTRIBUTING.md", "QUICK_START.md", "Makefile", "LICENSE", ".env.example", ".gitignore", ".gitattributes"}
+
+// In a source export, or for an uncommitted implementation file, admit only product paths.
+var sourcePattern = regexp.MustCompile(`^(server/(cmd|internal)/.+\.(go|sql)|server/internal/harness/builtin/.+\.(txt|md|json)|server/(go\.(mod|sum)|README\.md|internal/source/assets/VERSION)|(console|sdk/node)/(src/.+\.(ts|js|json|vue|css)|test/.+\.test\.mjs)|(console|sdk/node|protocol)/(README(\.zh-CN)?\.md|LICENSE|(package(-lock)?|tsconfig)\.json)|console/(serve\.mjs|index\.html|vite\.config\.js)|scripts/((lib/)?[\w.-]+\.mjs|README\.md|macos/start\.command|windows/start\.cmd)|protocol/(openapi\.json|schema\.json|schema\.test\.mjs|fixtures/[\w-]+\.json)|(docs|skills|assets|\.github/workflows)/.+\.(md|mjs|svg|yml|png|webp))$`)
+
+func sourceFiles(root string) ([]string, string, error) {
+	var entries map[string]bool
+	revision := "unknown"
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		git := func(args ...string) ([]byte, error) {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = root
+			return cmd.Output()
+		}
+		data, err := git("ls-files", "-t", "-z", "--cached", "--others", "--exclude-standard")
+		if err != nil {
+			return nil, "", fmt.Errorf("list product sources: %w", err)
+		}
+		entries = map[string]bool{}
+		for _, line := range bytes.Split(data, []byte{0}) {
+			if len(line) > 2 {
+				entries[string(line[2:])] = line[0] != '?'
+			}
+		}
+		if rev, err := git("rev-parse", "HEAD"); err == nil {
+			revision = strings.TrimSpace(string(rev))
+			if dirty, err := git("status", "--porcelain"); err == nil && len(dirty) > 0 {
+				revision += "-dirty"
+			}
+		}
+	}
+	var out []string
+	err := fs.WalkDir(os.DirFS(root), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == "." {
+			return nil
+		}
+		if d.IsDir() {
+			if !strings.Contains(p, "/") && !slices.Contains(sourceRoots, p) || strings.HasPrefix(d.Name(), ".") && p != ".github" || slices.Contains([]string{"target", "dist", "data", "node_modules", "coverage"}, d.Name()) || p == "server/bin" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || strings.HasPrefix(p, "server/internal/source/assets/") && p != "server/internal/source/assets/VERSION" {
+			return nil
+		}
+		base := slices.Contains(rootFiles, p)
+		if entries != nil {
+			tracked, listed := entries[p]
+			if !listed || !base && !tracked && !sourcePattern.MatchString(p) {
+				return nil
+			}
+		} else if !base && !sourcePattern.MatchString(p) {
+			return nil
+		}
+		if !strings.Contains(p, "/") && !base {
+			return nil
+		}
+		out = append(out, p)
+		return nil
+	})
+	slices.Sort(out)
+	return out, revision, err
+}

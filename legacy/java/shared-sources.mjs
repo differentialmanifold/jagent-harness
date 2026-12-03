@@ -1,28 +1,28 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildRevision } from './lib/build-info.mjs'
+import { buildRevision } from '../../scripts/lib/build-info.mjs'
 
-const roots = new Set(['jagent-api', 'jagent-harness-sdk', 'server', 'console', 'sdk',
+const roots = new Set(['server', 'console', 'sdk',
   'protocol', 'docs', 'skills', 'scripts', 'assets', '.github'])
 const rootFiles = new Set(['README.md', 'README.zh-CN.md', 'QUICK_START.md', 'CONTRIBUTING.md',
-  'LICENSE', 'pom.xml', '.env.example', '.gitignore', '.gitattributes'])
+  'LICENSE', '.env.example', '.gitignore', '.gitattributes'])
 const skip = new Set(['target', 'dist', 'data', 'node_modules', 'coverage'])
 
 // A source build can contain new implementation files before their first commit.
 // Local configuration, notes and unrelated untracked files stay out of the archive.
 const implementation = [
-  /^(?:server|jagent-api|jagent-harness-sdk\/[^/]+)\/src\/(?:main|test)\/java\/.+\.java$/,
+  /^server\/(?:cmd|internal)\/.+\.(?:go|sql|md)$/,
+  /^server\/internal\/harness\/builtin\/.+\.(?:txt|json|md)$/,
+  /^server\/README\.md$/,
+  /^server\/(?:go\.(?:mod|sum)|internal\/source\/assets\/VERSION)$/,
   /^(?:sdk\/node|console)\/src\/.+\.(?:ts|js|vue|css)$/,
   /^(?:sdk\/node|console)\/test\/.+\.test\.mjs$/,
   /^scripts\/(?:lib\/)?[\w.-]+\.mjs$/,
-  /^server\/(?:README\.md|pom\.xml|src\/main\/resources\/application\.yml)$/,
   /^console\/serve\.mjs$/,
 ]
 const sourceExport = [
   /^(?:docs|skills|assets|\.github\/workflows)\/.+\.(?:md|mjs|svg|yml)$/,
-  /^(?:server|jagent-[^/]+)(?:\/[^/]+)?\/(?:README\.md|pom\.xml)$/,
-  /^(?:server|jagent-harness-sdk\/[^/]+)\/src\/(?:main|test)\/(?:build-resources|resources)\/.+\.(?:sql|md|imports|properties|playwright-cli)$/,
   /^(?:sdk\/node|console|protocol)\/(?:README(?:\.zh-CN)?\.md|LICENSE|(?:package(?:-lock)?|tsconfig)\.json)$/,
   /^protocol\/(?:openapi\.json|schema\.json|schema\.test\.mjs|fixtures\/[\w-]+\.json)$/,
   /^console\/(?:index\.html|vite\.config\.js)$/,
@@ -39,6 +39,7 @@ if (existsSync('.git')) {
 function include(path) {
   // In a Git checkout, respect ignored files even under a source directory.
   if (entries && !entries.has(path)) return false
+  if (path.startsWith('server/bin/') || /^server\/internal\/source\/assets\/(?!VERSION$)/.test(path)) return false
   if (rootFiles.has(path) || (entries && entries.get(path) !== '?')) return true
   return implementation.some(pattern => pattern.test(path))
     || (!entries && sourceExport.some(pattern => pattern.test(path)))

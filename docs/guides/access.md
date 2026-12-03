@@ -6,7 +6,7 @@ Each user has their own mainbot, Agents, Projects, conversations, memory, Skills
 
 ## Local startup
 
-`node scripts/start.mjs local` starts the server and frontend, then the launcher opens your personal Console automatically. The standard server creates a local identity and writes its credential to `data/user.env` on first startup. The local launcher and the npm CLI read that file automatically. Keep the database and credential file across restarts.
+`node scripts/start.mjs local` starts the server and frontend, then the launcher opens your personal Console automatically. The standard server creates a local identity and writes its credential to `data/go-user.env` on first startup. The local launcher and the npm CLI read that file automatically. Keep the database and credential file across restarts.
 
 For separate processes, start the server, frontend, then Runner. Use the repository root as the working directory for a source launch, or set `JAGENT_USER_CREDENTIALS` to the credential file's absolute path.
 
@@ -15,11 +15,11 @@ For separate processes, start the server, frontend, then Runner. Use the reposit
 Run these commands **on the Harness host**, from the same working directory and with the same database configuration as the server. They do not start a web server or Agent execution loops.
 
 ```sh
-java -jar server/target/jagent-server-2.4.0.jar users create --name Alice --output alice.env
-java -jar server/target/jagent-server-2.4.0.jar users list
+./server/bin/jagent-server users create --name Alice --output alice.env
+./server/bin/jagent-server users list
 ```
 
-With the prebuilt application, replace the JAR path with `server/server.jar`. For SQLite, point `JAGENT_DATASOURCE_URL` at the same database file as the running Harness. For PostgreSQL, export the same JDBC URL, username, password and any custom application ID in this shell. Direct JAR commands read the process environment. [Database settings](../../QUICK_START.md#choose-a-database)
+With the prebuilt application, use the extracted executable. For SQLite, point `JAGENT_DATASOURCE_URL` at the same database file as the running Harness. For PostgreSQL, export the same database URL, username and password in this shell. Direct executable commands read the process environment. [Database settings](../../QUICK_START.md#choose-a-database)
 
 The output file contains `JAGENT_USER_TOKEN`. Its permissions are restricted to the owner on POSIX systems. Deliver it privately to the user; do not commit it, paste it into chat, or distribute it with a public package. The server stores a hash, so it cannot display an existing token again.
 
@@ -81,11 +81,11 @@ Use the **same API origin** the Runner registered against and the **same state r
 An operator can generate a link on the Harness host, using the same database configuration as the running server:
 
 ```sh
-java -jar server/target/jagent-server-2.4.0.jar users link \
+./server/bin/jagent-server users link \
   --id usr_example --console https://harness.example.com --output console-link.txt
 ```
 
-Use the user ID from `users list` (`local` for the automatically created local user). With the prebuilt package, use `server/server.jar`. The private output file contains a single-use link valid for 60 seconds. Open it promptly on the intended browser. This does not reset the User Token or require a Runner on the browser's device. The user's mainbot Runner must still be connected to use the workspace.
+Use the user ID from `users list` (`local` for the automatically created local user). With the prebuilt package, use `./jagent-server`. The private output file contains a single-use link valid for 60 seconds. Open it promptly on the intended browser. This does not reset the User Token or require a Runner on the browser's device. The user's mainbot Runner must still be connected to use the workspace.
 
 ## Runner idle disconnection
 
@@ -98,11 +98,11 @@ Pending results are saved before exit. Restart with the same state directory and
 ## Reset or revoke access
 
 ```sh
-java -jar server/target/jagent-server-2.4.0.jar users reset --id usr_example --output replacement.env
-java -jar server/target/jagent-server-2.4.0.jar users revoke --id usr_example
+./server/bin/jagent-server users reset --id usr_example --output replacement.env
+./server/bin/jagent-server users revoke --id usr_example
 ```
 
-Use the actual ID from `users list`; the automatically created local user's ID is `local`. Resetting preserves data, invalidates the previous token and browser sessions, and re-enables a revoked user. Update every Runner using that token. Revocation prevents further authenticated access; it does not delete the user's data. If `data/user.env` is lost, reset `local` explicitly. Startup never silently replaces an existing credential.
+Use the actual ID from `users list`; the automatically created local user's ID is `local`. Resetting preserves data, invalidates the previous token and browser sessions, and re-enables a revoked user. Update every Runner using that token. Revocation prevents further authenticated access; it does not delete the user's data. If `data/go-user.env` is lost, reset `local` explicitly. Startup never silently replaces an existing credential.
 
 One token grants access to its user's space, including browser access and registering Runners. Anyone holding a copy has those permissions. It is not a restricted execution-only token. Do not copy it to an untrusted machine. Separate per-device token management and account login are future extensions; neither requires changing the stable user IDs or moving user data.
 
@@ -112,6 +112,4 @@ Both are accepted. Remote HTTP produces a Runner warning and a non-blocking Cons
 
 ## Server identity settings
 
-The standard `jagent-server` enables `harness.identity.enabled=true`. `harness.identity.local-token-file` optionally enables the local bootstrap credential file; omit it when issuing every user explicitly. User data uses a namespace derived from the configured application ID and stable user ID. Background work, subscriptions and in-memory execution state follow the same identity. Existing local data remains in the deployment's local namespace.
-
-Custom stores and server tools must enforce the current `UserContext`; custom asynchronous work must capture and restore it. Storage isolation does not sandbox custom server tools or provide operating-system isolation between Runners. Cloud account registration and environment provisioning are not implemented yet.
+The Go server enables user authentication on startup. Set `JAGENT_LOCAL_TOKEN_FILE` to choose the initial private credential file. All user commands operate on the database selected by `JAGENT_DATASOURCE_URL`. [Go Harness deployment](../../server/README.md)

@@ -126,7 +126,7 @@ Agent 在创建时绑定一个 Runner，创建项目时自动使用它。其他�
 
 > 解释当前版本是如何加载 Skill 的，为什么安装后可能没有在 Project 中出现。请查源码，并指出相关代码位置。
 
-mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过普通 Project 查询。后续复用该源码项目，不同问题可使用独立会话。源码由运行中的 JAR 提供，包含该版本的 Console 源码。独立部署的页面可以通过其 `/version.json` 核对版本。改完源码不代表已经部署修复。
+mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过普通 Project 查询。后续复用该源码项目，不同问题可使用独立会话。源码由运行中的 Go 服务端 提供，包含该版本的 Console 源码。独立部署的页面可以通过其 `/version.json` 核对版本。改完源码不代表已经部署修复。
 
 这两份内置 Skill 仅出现在 mainbot 的 **Configuration → Skills** 中，改名后仍然可用。其他 Agent 可通过现有 `agents` 工具向 mainbot 求助，手机 Runner 无需获取源码。
 
@@ -156,7 +156,7 @@ JAgent 先发现已有的 Runner 和 Agent，再通过自己当前 Runner 上的
 
 ## 配置模型
 
-打开 **System Settings → Models**，常用配置只有 **Model、Base URL、API key**，与环境变量启动方式一致。首次直接展示 `harness.model.*` 的配置，和新增模型一样支持修改；保存到数据库后优先使用，不会修改环境变量。密钥不会明文返回，同一供应商和地址下留空保留原密钥。保存后可测试连接。**Image input** 直接展示在主要配置中，能力说明和其他参数收在 **More options** 中；连接测试只验证文本连接。也可以让 mainbot 按要求管理模型配置。
+打开 **System Settings → Models**，常用配置只有 **Model、Base URL、API key**，与环境变量启动方式一致。首次直接展示 `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` 和 `JAGENT_OPENAI_API_KEY` 的配置，和新增模型一样支持修改；保存到数据库后优先使用，不会修改环境变量。密钥不会明文返回，同一供应商和地址下留空保留原密钥。保存后可测试连接。**Image input** 直接展示在主要配置中，能力说明和其他参数收在 **More options** 中；连接测试只验证文本连接。也可以让 mainbot 按要求管理模型配置。
 
 Agent 不固定绑定模型。发送按钮左侧直接显示默认模型名，点击可为下一轮选择其他模型。Agent 和 Project 都没有独立的 `models` 工具。你明确要求某个模型执行工作时，Agent 可以在 `projects send` 或 `agents send` 中传入该模型的完整名称或 ID；服务端仅匹配唯一名称，重名或不存在时要求澄清。未指定时普通任务使用系统默认模型；读图任务优先使用支持图片的默认模型，否则选择列表中第一个已启用且支持图片的模型。用户明确指定的模型不能读图时，会提示错误，不会擅自替换。
 

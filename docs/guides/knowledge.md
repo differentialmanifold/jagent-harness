@@ -32,4 +32,4 @@ The Agent is instructed to save verified lessons after corrections and successfu
 
 A review makes one model call and may apply one grounded knowledge edit. It cannot run project tools or send user messages. Reviews yield to foreground work and can finish with no change. Inspect review status for errors; only actual edits appear in learning history. A failed review does not fail the original task.
 
-The server host can configure automatic learning using the [Personal Agent settings](../../jagent-harness-sdk/README.md#personal-agent-settings). Foreground memory and Skill editing remain available when automatic learning is disabled.
+The server host can configure automatic learning using the [Personal Agent settings](../../server/README.md). Foreground memory and Skill editing remain available when automatic learning is disabled.

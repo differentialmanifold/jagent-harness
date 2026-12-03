@@ -76,7 +76,7 @@ Those tools remain available when the user asks, â€œDid the refund go through?â€
 - **Tools stay available for the session.** Completing an answer, changing topics, or compacting context does not unload them. New sessions load tools independently; other sessions are unaffected.
 - **Read the main skill file to load tools.** Only reading `skills/{name}/SKILL.md` loads its dependencies. Reading reference files does not. Repeated reads do not add duplicate tools.
 - **Current configuration applies.** Disabling a server or removing a tool from `enabledTools` prevents further calls to it. Editing a skill's dependencies does not automatically remove tools already loaded in the session.
-- **Restart recovery depends on storage.** With JDBC storage, loaded tools can be restored for the same application and session. With memory storage, the skill must be loaded again after a restart.
+- **Restart recovery depends on storage.** SQLite and PostgreSQL persist loaded tools per session.
 
 ## Troubleshooting
 

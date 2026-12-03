@@ -13,11 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: '8'
-          cache: maven
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -28,20 +27,25 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
           import { readFileSync } from 'node:fs'
-          const version = readFileSync('pom.xml', 'utf8').match(/<version>([^<]+)<\/version>/)?.[1]
+          const version = readFileSync('server/internal/source/assets/VERSION', 'utf8').trim()
           assert(version && !version.includes('SNAPSHOT'), 'Set a release version before publishing')
           const ref = process.env.RELEASE_REF || ''
-          if (ref.startsWith('refs/tags/')) assert.equal(ref, 'refs/tags/v' + version, 'Tag must match the Maven version')
+          if (ref.startsWith('refs/tags/')) assert.equal(ref, 'refs/tags/v' + version, 'Tag must match the Harness version')
           NODE
       - run: node --test skills/tests/*.test.mjs
-      - run: mvn -B -Dharness.source.revision=${{ github.sha }} install
+      - name: Build and test Go Harness
+        working-directory: server
+        run: |
+          go generate ./internal/source
+          go test -race ./...
+          go vet ./...
+          go build -trimpath -o bin/jagent-server ./cmd/jagent-server
       - run: npm ci --prefix protocol && npm test --prefix protocol
       - run: npm ci --prefix console && npm test --prefix console && npm run build --prefix console
       - name: Test the matching Runner
         run: |
           npm ci --prefix sdk/node
-          server=(server/target/jagent-server-*.jar)
-          JAGENT_TEST_SERVER_JAR="$PWD/${server[0]}" npm test --prefix sdk/node
+          JAGENT_TEST_SERVER_BINARY="$PWD/server/bin/jagent-server" npm test --prefix sdk/node
       - name: Attach Harness, Console, offline Runner and Agent skill to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -50,9 +54,16 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir -p release-assets
           (cd sdk/node && npm pack --pack-destination ../../release-assets)
-          cp "server/target/jagent-server-$version.jar" release-assets/
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            name=jagent-server
+            if [ "$os" = windows ]; then name=jagent-server.exe; fi
+            (cd server && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "bin/$name" ./cmd/jagent-server)
+            (cd server/bin && zip -q "../../release-assets/jagent-server-$version-$os-$arch.zip" "$name")
+          done
           (cd console && zip -qr "../release-assets/jagent-console-$version.zip" dist serve.mjs)
           (cd skills && zip -qr "../release-assets/jagent-skill-$version.zip" jagent)
-          (cd release-assets && sha256sum *.zip *.jar *.tgz > SHA256SUMS)
+          (cd release-assets && sha256sum *.zip *.tgz > SHA256SUMS)
           gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
           gh release upload "$GITHUB_REF_NAME" release-assets/*

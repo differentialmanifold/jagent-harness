@@ -5,13 +5,13 @@
 | Where you run it | What to start | Command |
 | --- | --- | --- |
 | One computer | Harness, web Console and Coding Runner | `node scripts/start.mjs local` |
-| Harness host | Standalone Java service | `java -jar jagent-server-2.4.0.jar` |
+| Harness host | Go executable | `./jagent-server` |
 | Frontend host | Extracted Console and API proxy | `node serve.mjs` |
 | Machine with the files or tools | Node.js Coding Runner | `jagent runner --server <url> --credentials <file>` |
 
 ## Install and start
 
-For a local source launch, use a JDK (Java 8+), Maven 3.6.3+ and Node.js 22.12+ or 20.19+. Windows users need Git for Windows for the Runner’s `bash` tool. [Release assets](https://github.com/differentialmanifold/jagent-harness/releases)
+For a local source launch, use Go (see `server/go.mod`) and Node.js 22.12+ or 20.19+. Windows users need Git for Windows for the Runner’s `bash` tool. [Release assets](https://github.com/differentialmanifold/jagent-harness/releases)
 
 1. Copy `.env.example` to `.env.local` next to the `scripts` directory. Enter your provider's model ID, OpenAI-compatible base URL and API key if required.
 
@@ -32,9 +32,9 @@ Open **mainbot → Projects** to see the tool calls and results. Follow up in th
 
 ## Use a remote Harness
 
-On the Harness host, export the model variables above and start the release JAR with `java -jar jagent-server-2.4.0.jar`. Java is the only runtime dependency. The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
+On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
 
-On the frontend host, extract `jagent-console-2.4.0.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mjs`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
+On the frontend host, extract `jagent-console-3.0.0.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mjs`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
 
 On the execution machine, install the Runner once. Run:
 
@@ -61,14 +61,14 @@ Run `jagent version` to check the installed Runner version. The global `jagent` 
 
 Standalone Runners start headless. Project browser automation is configured by the Harness Skills. Run the Runner service under the OS account that owns the workspace. Use the absolute path from `command -v jagent` and include Node on the service's PATH. Open the Console remotely and approve the pairing code on the Runner machine. [Pairing with a service Runner](docs/guides/access.md#pair-with-a-linux-service-runner)
 
-When upgrading an existing installation, stop the previous Runner first. Use its original Harness origin, user credential and `--home` so Projects and mainbot retain their Runner ID. For the previous global all-in-one installation, set `JAGENT_STATE_DIR` to the original state directory (normally `~/.jagent`) before starting the new local stack. When replacing a manually installed global launcher, remove it using its original distribution's uninstaller and ensure the npm bin directory is on PATH.
+For the first Go installation, start with a fresh state directory and register the Runner using the newly issued credential. Go initializes SQLite or PostgreSQL directly. Prior Java data and credentials are outside the Go data model.
 
 ## Choose a database
 
-SQLite is included. The launcher stores the database and first user credential under `data/` in its state directory. For PostgreSQL, give the database user ownership of the application schema and configure the Harness before startup:
+SQLite is included. The launcher stores the database and first user credential under `data/` in its state directory. For PostgreSQL, create a fresh database owned by the Harness user and configure the Harness before startup:
 
 ```dotenv
-JAGENT_DATASOURCE_URL=jdbc:postgresql://db.example.com:5432/jagent
+JAGENT_DATASOURCE_URL=postgresql://db.example.com:5432/jagent
 JAGENT_DATASOURCE_USERNAME=jagent
 JAGENT_DATASOURCE_PASSWORD=your-database-password
 ```
@@ -79,9 +79,9 @@ The Harness initializes the schema on startup. An empty database creates a new u
 
 Use `node scripts/start.mjs local` for development. To start the processes manually, export the model settings in the Harness terminal, then run these from the repository root in separate terminals:
 
-1. **Harness** — `mvn -pl server -am -DskipTests package`, then `java -jar server/target/jagent-server-2.4.0.jar`. After packaging once, run `HarnessApplication.main()` in IntelliJ IDEA to start the server with its generated source resources.
+1. **Harness** — `(cd server && go generate ./internal/source && go build -o bin/jagent-server ./cmd/jagent-server)`, then `./server/bin/jagent-server`.
 2. **Console** — `npm ci --prefix console`, then `npm --prefix console run dev`.
-3. **Runner** — `npm ci --prefix sdk/node`, `npm run build --prefix sdk/node`, then `node sdk/node/dist/cli.js runner`. It reads the local credential. In another terminal, run `node sdk/node/dist/cli.js open` to open the Console. The Coding Runner automatically makes the matching Harness and Console source available to mainbot, including over SSH.
+3. **Runner** — `npm ci --prefix sdk/node`, `npm run build --prefix sdk/node`, then `node sdk/node/dist/cli.js runner --credentials data/go-user.env`. In another terminal, run `node sdk/node/dist/cli.js open` to open the Console. The Coding Runner automatically makes the matching Harness and Console source available to mainbot, including over SSH.
 
 ## Configuration reference
 
@@ -95,8 +95,8 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | `JAGENT_SERVER_URL` | API origin for Runner and frontend |
 | `JAGENT_SSH`, `JAGENT_SSH_CONFIG` | Optional Runner SSH destination and OpenSSH config file |
 | `JAGENT_CONSOLE_URL` | Browser-facing Console address |
-| `JAGENT_DATASOURCE_URL`, `JAGENT_DATASOURCE_USERNAME`, `JAGENT_DATASOURCE_PASSWORD` | Harness database. SQLite defaults to `data/agent-server.db` with the launcher or `agent-server.db` with direct JAR startup |
-| `JAGENT_LOCAL_TOKEN_FILE` | Harness credential output, `data/user.env` |
+| `JAGENT_DATASOURCE_URL`, `JAGENT_DATASOURCE_USERNAME`, `JAGENT_DATASOURCE_PASSWORD` | Harness database. SQLite defaults to `data/jagent-go.db` with the launcher or `jagent-go.db` with direct executable startup |
+| `JAGENT_LOCAL_TOKEN_FILE` | Harness credential output, `data/go-user.env` |
 | `JAGENT_CONFIG_ROOT` | Harness configuration, `data/server-config` |
 | `JAGENT_USER_CREDENTIALS`, `JAGENT_USER_TOKEN` | Runner credential file or token |
 | `JAGENT_RUNNER_HOME` | Runner identity and journal root. Defaults to `~/.jagent-runner` for the CLI and `data/coding-runner` for the local stack |

@@ -1,0 +1,241 @@
+package harness
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+)
+
+func (s *Server) startPersonal() error {
+	ctx := s.ctx
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_inbox WHERE status='RUNNING'")
+		if err != nil {
+			return err
+		}
+		type interrupted struct{ owner, id string }
+		var jobs []interrupted
+		for rows.Next() {
+			var v interrupted
+			if err = rows.Scan(&v.owner, &v.id); err != nil {
+				break
+			}
+			jobs = append(jobs, v)
+		}
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		for _, v := range jobs {
+			r, err := getReceipt(ctx, tx, v.owner, v.id)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Harness restarted during this decision' WHERE owner=$1 AND id=$2", v.owner, v.id); err != nil {
+				return err
+			}
+			if r.Source == "LEARNING" {
+				continue
+			}
+			if err = enqueue(ctx, tx, v.owner, receipt{Parent: r.Run, ID: "recovery_" + r.Run, Agent: r.Agent, Session: r.Session, Model: r.Model, Source: "RECOVERY", Text: "The Harness restarted. Inspect the previous decision and any existing Project runs before resuming the goal."}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		timer := time.NewTicker(time.Second)
+		defer timer.Stop()
+		for {
+			wake := s.listen("personal-work")
+			if err := s.personalTick(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("personal worker: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-wake:
+			case <-timer.C:
+			}
+		}
+	}()
+	return nil
+}
+func (s *Server) personalTick(ctx context.Context) error {
+	if err := s.dueTasks(ctx); err != nil {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT i.owner,i.id FROM harness_inbox i JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND a.enabled JOIN harness_users u ON u.id=i.owner AND u.active
+ WHERE i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM harness_inbox x WHERE x.owner=i.owner AND x.agent=i.agent AND x.status='RUNNING') ORDER BY i.created,i.id`)
+	if err != nil {
+		return err
+	}
+	var ready [][2]string
+	for rows.Next() {
+		var v [2]string
+		if err = rows.Scan(&v[0], &v[1]); err != nil {
+			break
+		}
+		ready = append(ready, v)
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range ready {
+		owner, id := v[0], v[1]
+		r, err := getReceipt(ctx, s.db, owner, id)
+		if err != nil {
+			return err
+		}
+		var busy bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status='RUNNING')", owner, r.Agent).Scan(&busy); err != nil {
+			return err
+		}
+		if busy {
+			continue
+		}
+		if r.Source == "LEARNING" {
+			if err := s.startReview(ctx, owner, r); err != nil {
+				return err
+			}
+			continue
+		}
+		msg := r.Text
+		if r.Source != "USER" {
+			msg = "[" + r.Source + "] " + msg
+		}
+		j, err := s.enqueueRun(ctx, owner, submission{Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, id)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err == nil && n == 0 {
+				return errors.New("decision was already claimed")
+			}
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		s.startJob(owner, j)
+	}
+	return nil
+}
+func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job, result response) error {
+	if j.Agent != "" {
+		var source string
+		err := tx.QueryRowContext(ctx, "SELECT source FROM harness_inbox WHERE owner=$1 AND run=$2", owner, j.Request.Run).Scan(&source)
+		if err != nil {
+			return err
+		}
+		status, answer, failure := "DONE", result.Answer, ""
+		if result.Status != "COMPLETED" {
+			status, failure, answer = "FAILED", answer, ""
+		} else {
+			// Decode the optional explicit reply envelope used for silent background turns.
+			candidate := strings.TrimSpace(answer)
+			if strings.HasPrefix(candidate, "```json\n") || strings.HasPrefix(candidate, "```\n") {
+				_, candidate, _ = strings.Cut(candidate, "\n")
+				candidate = strings.TrimSpace(strings.TrimSuffix(candidate, "```"))
+			}
+			var envelope map[string]json.RawMessage
+			if json.Unmarshal([]byte(candidate), &envelope) == nil && envelope["userReply"] != nil {
+				var text *string
+				if err := json.Unmarshal(envelope["userReply"], &text); err != nil || text == nil && source == "USER" {
+					status, failure, answer = "FAILED", "Invalid personal Agent reply", ""
+				} else if text == nil {
+					answer = ""
+				} else {
+					answer = *text
+				}
+			}
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status=$1,answer=$2,error=$3 WHERE owner=$4 AND run=$5 AND status='RUNNING'", status, answer, failure, owner, j.Request.Run)
+		if err != nil {
+			return err
+		}
+		if status == "DONE" {
+			if err := s.afterWork(ctx, tx, owner, j, source); err != nil {
+				return err
+			}
+		}
+	}
+	var agent, session, task string
+	err := tx.QueryRowContext(ctx, "DELETE FROM harness_delegations WHERE owner=$1 AND run=$2 RETURNING agent,conversation,task", owner, j.Request.Run).Scan(&agent, &session, &task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r := receipt{Parent: j.Request.Run, ID: "result_" + j.Request.Run, Agent: agent, Session: session, Source: "PROJECT", Model: j.Request.Model, ProjectRun: j.Request.Run, Task: task, Text: fmt.Sprintf("Project session %s, run %s finished with %s. Result: %s", j.Request.Session, j.Request.Run, result.Status, result.Answer)}
+	if len(result.Attachments) > 0 {
+		r.Images, err = resolveImages(ctx, tx, owner, j.Request.Session, result.Attachments)
+		if err != nil {
+			return err
+		}
+	}
+	if j.Agent != "" {
+		r.Source = "AGENT_REPLY"
+	}
+	return enqueue(ctx, tx, owner, r)
+}
+func (s *Server) dueTasks(ctx context.Context) error {
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id,body FROM harness_tasks WHERE due>0 AND due<=$1", now())
+		if err != nil {
+			return err
+		}
+		type dueTask struct{ owner, id, raw string }
+		var due []dueTask
+		for rows.Next() {
+			var v dueTask
+			if err = rows.Scan(&v.owner, &v.id, &v.raw); err != nil {
+				break
+			}
+			due = append(due, v)
+		}
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		for _, v := range due {
+			var task obj
+			if err = json.Unmarshal([]byte(v.raw), &task); err != nil {
+				return err
+			}
+			task["nextCheckAt"] = 0
+			task["revision"] = asInt(task["revision"]) + 1
+			if _, err = tx.ExecContext(ctx, "UPDATE harness_tasks SET due=0,revision=$1,body=$2 WHERE owner=$3 AND id=$4", task["revision"], jsonString(task), v.owner, v.id); err != nil {
+				return err
+			}
+			if err = enqueue(ctx, tx, v.owner, receipt{Parent: v.id, ID: store.Secret("check_"), Agent: str(task, "ownerId"), Session: str(task, "conversationId"), Source: "CHECK", Task: v.id, Text: "Scheduled check for task " + v.id, Model: str(task, "modelId")}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

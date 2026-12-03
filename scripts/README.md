@@ -28,4 +28,4 @@ jagent version
 
 Use the filename printed by `npm pack`. On the execution machine, connect with `jagent runner --server <url> --credentials <file>`. To uninstall, run `npm uninstall --global jagent`.
 
-Build the [server JAR](../server/README.md#build-from-a-checkout) and [Console](../console/README.md#build-and-host) independently.
+Build the [Go executable](../server/README.md#build-and-start) and [Console](../console/README.md#build-and-host) independently.
