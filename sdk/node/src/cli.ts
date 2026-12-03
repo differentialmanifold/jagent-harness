@@ -185,8 +185,8 @@ async function main() {
       ? [credentials]
       : loopback && !ssh
         ? env.JAGENT_STATE_DIR
-          ? [join(state, 'data', 'user.env')]
-          : [resolve('data/user.env'), join(state, 'data', 'user.env')]
+          ? [join(state, 'data', 'go-user.env'), join(state, 'data', 'user.env')]
+          : [resolve('data/go-user.env'), resolve('data/user.env'), join(state, 'data', 'go-user.env'), join(state, 'data', 'user.env')]
         : []
     for (const path of paths) {
       const file = await readFile(path, 'utf8').catch((e) => {

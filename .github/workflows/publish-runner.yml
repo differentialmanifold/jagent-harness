@@ -14,19 +14,24 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: '8'
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Check package version against tag
         run: node -e "require('node:assert/strict').equal(process.env.GITHUB_REF_NAME,'runner-v'+require('./sdk/node/package.json').version)"
-      - run: mvn -B -pl server -am -DskipTests package
+      - name: Build and test Go Harness
+        working-directory: server
+        run: |
+          go generate ./internal/source
+          go test -race ./...
+          go vet ./...
+          go build -trimpath -o bin/jagent-server ./cmd/jagent-server
       - run: npm ci --prefix sdk/node
       - name: Verify and stage the packed CLI
         working-directory: sdk/node
         run: |
-          server=(../../server/target/jagent-server-*.jar)
-          JAGENT_TEST_SERVER_JAR="$(realpath "${server[0]}")" npm test
+          JAGENT_TEST_SERVER_BINARY="$GITHUB_WORKSPACE/server/bin/jagent-server" npm test
           npm pack --pack-destination "$RUNNER_TEMP"
           npm install --global --offline --no-audit --prefix "$RUNNER_TEMP/client" "$RUNNER_TEMP"/jagent-*.tgz
           test "$("$RUNNER_TEMP/client/bin/jagent" version)" = "${GITHUB_REF_NAME#runner-v}"

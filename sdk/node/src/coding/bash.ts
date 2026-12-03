@@ -25,6 +25,19 @@ function gitBash() {
   if (!exe) throw new Error('Install Git for Windows to run the bash tool')
   return exe
 }
+// Keep stdin open as a cancellation channel. Git Bash owns the MSYS process
+// group and can terminate its descendants even when Windows parent PIDs differ.
+const windowsCommand = [
+  "IFS= read -r -d '' command || exit 1",
+  'exec 3>&2 2>/dev/null',
+  'set -m',
+  `trap 'wait "$!"; exit $?' USR1`,
+  '(set +m; (eval "$command") </dev/null 2>&3 3>&-; status=$?; kill -USR1 "$$"; exit "$status") &',
+  'read -r',
+  'kill -KILL -- "-$!"',
+  'wait "$!"',
+].join('\n')
+
 export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResult> {
   ctx.signal.throwIfAborted()
   const command = text(args, 'command'),
@@ -35,7 +48,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
     2147483,
   )
   const windows = process.platform === 'win32'
-  const child = spawn(windows ? gitBash() : '/bin/sh', windows ? ['-l', '-s'] : ['-lc', command], {
+  const child = spawn(windows ? gitBash() : '/bin/sh', windows ? ['-l', '-c', windowsCommand] : ['-lc', command], {
     cwd,
     windowsHide: true,
     detached: !windows,
@@ -54,14 +67,11 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
     child.once('close', done)
   })
   child.stdin.on('error', () => {})
-  child.stdin.end(windows ? command + '\n' : undefined)
+  if (windows) child.stdin.write(command + '\0')
+  else child.stdin.end()
   function stop() {
     if (!child.pid) return
-    if (windows)
-      spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
-        stdio: 'ignore',
-        windowsHide: true,
-      }).on('error', () => child.kill())
+    if (windows) child.stdin.end()
     else
       try {
         process.kill(-child.pid, 'SIGKILL')

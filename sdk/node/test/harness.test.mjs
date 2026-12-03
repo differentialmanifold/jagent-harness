@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const sshd = process.env.JAGENT_TEST_SSHD
+const binary = process.env.JAGENT_TEST_SERVER_BINARY
 const jar = process.env.JAGENT_TEST_SERVER_JAR
 const cli = process.env.JAGENT_TEST_RUNNER_CLI || fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 async function until(check) {
@@ -24,14 +25,14 @@ async function until(check) {
   assert.fail('Timed out waiting for Harness or Runner')
 }
 test(
-  'packaged Java Harness accepts Node registration, browser tickets, parallel sessions, SSE tool results and cancellation',
-  { skip: !jar, timeout: 60000 },
+  'packaged Harness accepts Node registration, browser tickets, parallel sessions, SSE tool results and cancellation',
+  { skip: !jar && !binary, timeout: 60000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'jagent-node-e2e-'))
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
-      const { messages } = JSON.parse(Buffer.concat(chunks))
+      const { messages, tools = [] } = JSON.parse(Buffer.concat(chunks))
       const last = messages.at(-1),
         slow = JSON.stringify(last.content).includes('slow run')
       const device = messages.some((m) => m.role === 'user' && m.content === 'device clock')
@@ -60,13 +61,28 @@ test(
                 },
               ],
             }
+      let reply = message
+      if (tools.some(t => t.function.name === 'projects') && messages.some(m => m.content === 'verify delegated file')) {
+        const call = (id, args) => ({ role: 'assistant', content: null, tool_calls: [
+          { id, type: 'function', function: { name: 'projects', arguments: JSON.stringify(args) } }
+        ] })
+        const opened = messages.find(m => m.role === 'tool' && m.tool_call_id === 'open_workspace')
+        const sent = messages.find(m => m.role === 'tool' && m.tool_call_id === 'send_workspace')
+        if (messages.some(m => m.role === 'user' && String(m.content).includes('verified local tool')))
+          reply = { role: 'assistant', content: 'Confirmed the delegated Runner read verified local tool.' }
+        else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'Mainbot check' })
+        else if (!sent) {
+          const sessionId = JSON.parse(opened.content).sessionId
+          reply = call('send_workspace', { action: 'send', sessionId, text: 'read the delegated file' })
+        } else reply = { role: 'assistant', content: 'The Runner is checking the file.' }
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
           id: 'chat',
           object: 'chat.completion',
           model: 'fixture',
-          choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }],
+          choices: [{ index: 0, message: reply, finish_reason: reply.tool_calls ? 'tool_calls' : 'stop' }],
           usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
         }),
       )
@@ -84,7 +100,7 @@ test(
       JAGENT_OPENAI_BASE_URL: 'http://127.0.0.1:' + model.address().port + '/v1',
       JAGENT_LOCAL_TOKEN_FILE: credential,
       JAGENT_STATE_DIR: dir,
-      JAGENT_DATASOURCE_URL: 'jdbc:sqlite:' + join(dir, 'harness.db'),
+      JAGENT_DATASOURCE_URL: process.env.JAGENT_TEST_DATASOURCE_URL || (binary ? 'sqlite:' : 'jdbc:sqlite:') + join(dir, 'harness.db'),
       AGENT_SERVER_PORT: '0',
     }
     for (const key of [
@@ -130,8 +146,9 @@ test(
       await new Promise((done) => model.close(done))
       await rm(dir, { recursive: true, force: true })
     })
-    const serverLog = start('java', ['-Duser.home=' + dir, '-jar', resolve(jar)])
-    const port = await until(() => serverLog().match(/Tomcat started on port\(s\): (\d+)/)?.[1])
+    const serverLog = binary ? start(resolve(binary), []) : start('java', ['-Duser.home=' + dir, '-jar', resolve(jar)])
+    const portPattern = binary ? /Harness listening on .+:(\d+)/ : /Tomcat started on port\(s\): (\d+)/
+    const port = await until(() => serverLog().match(portPattern)?.[1])
     const server = 'http://127.0.0.1:' + port
     const token = (await readFile(credential, 'utf8')).match(/^JAGENT_USER_TOKEN=(.+)$/m)[1].trim()
     async function api(path, body) {
@@ -144,6 +161,9 @@ test(
         },
         body: body && JSON.stringify(body),
         signal: AbortSignal.timeout(20000),
+      }).catch(error => {
+        const input = body?.messages?.[0]?.content
+        throw new Error(`Request failed: ${path}${input ? ' (' + input + ')' : ''}: ${error.name} ${error.message}`, { cause: error })
       })
       assert.ok(res.ok, path + ' returned ' + res.status + (res.ok ? '' : ' ' + (await res.text())))
       return res.json()
@@ -252,7 +272,7 @@ test(
     assert.equal(environment.sourceVersion, harnessVersion)
     assert.equal(environment.runnerVersion, runner.version)
     assert.ok(environment.sourceWorkspace.startsWith(await realpath(join(dir, 'runner'))))
-    for (const path of ['console/src/App.vue', 'server/pom.xml', 'QUICK_START.md', 'sdk/node/src/cli.ts'])
+    for (const path of ['console/src/App.vue', binary ? 'server/go.mod' : 'server/pom.xml', 'QUICK_START.md', 'sdk/node/src/cli.ts'])
       await access(join(environment.sourceWorkspace, path))
     await access(join(environment.runnerSourceWorkspace, 'cli.ts'))
     if (sshd) {
@@ -306,6 +326,16 @@ test(
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
     assert.ok(ctx.skills.some((s) => s.name === 'browser-research' && s.scope === 'builtin'))
     await writeFile(join(dir, 'example.txt'), 'verified local tool')
+    if (binary) {
+      const chats = await api('personal/agents/agent_mainbot/conversations')
+      const thread = 'personal/agents/agent_mainbot/conversations/' + chats[0].sessionId
+      await api(thread, { text: 'verify delegated file', messageId: 'check_delegation' })
+      await until(async () => {
+        const inbox = await api(thread)
+        for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
+        return inbox.messages.some(row => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
+      })
+    }
     const submit = (sessionId, content, stream) =>
       api('chat', { sessionId, messages: [{ role: 'user', content }], stream })
     const sourceProject = await api('sessions', {

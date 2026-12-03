@@ -4,7 +4,7 @@
 
 Use this protocol to connect a custom application or language SDK to JAgentHarness. The server exposes JSON APIs and server-sent events. The [Node.js SDK](../sdk/node/README.md) implements the Runner side.
 
-Java tool contracts and protocol DTOs are provided by `io.github.differentialmanifold:jagent-api`. The JSON protocol remains independent of Java.
+The Go Harness and Node Runner exchange the JSON types specified in this directory.
 
 Reference materials: [OpenAPI](openapi.json), [JSON Schema](schema.json), and [fixtures](fixtures/). The API prefix is `/api/v1`. The standard server requires `Authorization: Bearer <user-token>` for API clients. Browsers use individually revocable session cookies; business APIs return `503 MAINBOT_OFFLINE` while the user's mainbot Runner is offline, without signing the browser out; see [personal access](../docs/guides/access.md).
 

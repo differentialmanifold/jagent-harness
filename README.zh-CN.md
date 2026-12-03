@@ -4,6 +4,8 @@
 
 JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话的个人 Agent，能记住之前的工作，在多次对话之间持续推进同一个目标。你可以在网页或飞书里直接告诉它想完成什么。需要读文件、改代码或运行命令时，mainbot 会创建或复用 Project，检查执行结果，再回到原对话向你汇报。
 
+导出模型环境变量后，运行 `make run` 可构建并启动 Go Harness。需要同时运行 Console 和 Runner 时，使用 `node scripts/start.mjs local`。[Go 服务端](server/README.md)
+
 ## 整体架构
 
 ![服务端 Harness 运行 mainbot 和 Project 会话。mainbot 负责规划与检查，Project 通过目标机器主动连接的 Runner 调用本地工具。](assets/architecture.zh-CN.svg)
@@ -63,4 +65,4 @@ sequenceDiagram
 
 </details>
 
-[服务端库](jagent-harness-sdk/README.md) · [Node.js Runner](sdk/node/README.zh-CN.md) · [HTTP 协议](protocol/README.md) · [开发指南](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+[Go 服务端](server/README.md) · [Node.js Runner](sdk/node/README.zh-CN.md) · [HTTP 协议](protocol/README.md) · [开发指南](CONTRIBUTING.md) · [MIT 许可证](LICENSE)

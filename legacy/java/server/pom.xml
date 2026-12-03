@@ -65,12 +65,12 @@
                 <property name="source.dir" location="${project.build.outputDirectory}/META-INF/jagent"/>
                 <mkdir dir="${source.dir}"/>
                 <exec executable="node" dir="${project.basedir}/.." failonerror="true">
-                  <arg value="scripts/source-files.mjs"/>
+                  <arg value="source-files.mjs"/>
                   <arg value="${project.build.directory}"/>
                 </exec>
                 <delete file="${source.dir}/source.zip"/>
                 <zip destfile="${source.dir}/source.zip" filesonly="true" modificationtime="946684800000">
-                  <fileset dir="${project.basedir}/.." includesfile="${project.build.directory}/source-files.txt" followsymlinks="false" defaultexcludes="false"/>
+                  <fileset dir="${project.build.directory}/source-tree" includesfile="${project.build.directory}/source-files.txt" followsymlinks="false" defaultexcludes="false"/>
                 </zip>
                 <checksum file="${source.dir}/source.zip" algorithm="SHA-256" property="source.sha256"/>
                 <loadfile property="source.revision" srcfile="${project.build.directory}/source-revision.txt"/>

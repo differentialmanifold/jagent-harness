@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildRevision, harnessVersion } from './lib/build-info.mjs'
 import { parseEnv } from 'node:util'
 import { createServer, createConnection } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -40,7 +39,7 @@ async function launch() {
   const consoleUrl = env.JAGENT_CONSOLE_URL || 'http://127.0.0.1:' + frontendPort
   const credentials = resolve(
     state,
-    env.JAGENT_USER_CREDENTIALS || env.JAGENT_LOCAL_TOKEN_FILE || 'data/user.env',
+    env.JAGENT_USER_CREDENTIALS || env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env',
   )
   const runnerHome = resolve(state, env.JAGENT_RUNNER_HOME || 'data/coding-runner')
   const toolsEnv = { ...env, JAGENT_SERVER_URL: serverUrl, JAGENT_CONSOLE_PORT: String(frontendPort) }
@@ -69,7 +68,7 @@ async function launch() {
   function command(name, args, cwd = root, commandEnv = env) {
     return new Promise((resolveDone, reject) => {
       const child = start(
-        win && ['mvn', 'npm'].includes(name) ? `${name}.cmd` : name,
+        win && name === 'npm' ? `${name}.cmd` : name,
         args,
         cwd,
         commandEnv,
@@ -180,16 +179,13 @@ async function launch() {
     if (harness) await available(serverPort)
     if (frontend) await available(frontendPort)
     const build = !options.includes('--skip-build')
-    if (build && harness)
-      await command('mvn', [
-        '-q',
-        '-pl',
-        'server',
-        '-am',
-        '-DskipTests',
-        '-Dharness.source.revision=' + buildRevision(root),
-        'package',
-      ])
+    const module = resolve(root, 'server')
+    const binary = resolve(module, 'bin', win ? 'jagent-server.exe' : 'jagent-server')
+    if (build && harness) {
+      mkdirSync(dirname(binary), { recursive: true })
+      await command('go', ['generate', './internal/source'], module)
+      await command('go', ['build', '-trimpath', '-o', binary, './cmd/jagent-server'], module)
+    }
     if (build && frontend && !existsSync(resolve(root, 'console/node_modules')))
       await command('npm', ['ci'], resolve(root, 'console'), toolsEnv)
     if (build && local) {
@@ -199,12 +195,11 @@ async function launch() {
     }
     if (harness) {
       mkdirSync(resolve(state, 'data'), { recursive: true })
-      const jar = 'server/target/jagent-server-' + harnessVersion(root) + '.jar'
-      service('Harness', 'java', ['-jar', resolve(root, jar)], {
+      service('Harness', binary, [], {
         ...env,
         AGENT_SERVER_PORT: String(serverPort),
-        JAGENT_DATASOURCE_URL: env.JAGENT_DATASOURCE_URL || 'jdbc:sqlite:data/agent-server.db',
-        JAGENT_LOCAL_TOKEN_FILE: resolve(state, env.JAGENT_LOCAL_TOKEN_FILE || 'data/user.env'),
+        JAGENT_DATASOURCE_URL: env.JAGENT_DATASOURCE_URL || 'sqlite:data/jagent-go.db',
+        JAGENT_LOCAL_TOKEN_FILE: resolve(state, env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env'),
       })
       if (local) await ready(localServerUrl)
       console.log('Harness: ' + localServerUrl)

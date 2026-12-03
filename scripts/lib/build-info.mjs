@@ -3,10 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export function harnessVersion(directory) {
-  const pom = readFileSync(resolve(directory, 'pom.xml'), 'utf8')
-  const version = pom.match(/<version>([^<]+)<\/version>/)?.[1]
-  if (!version) throw new Error('Missing Harness version in pom.xml')
-  return version
+  return readFileSync(resolve(directory, 'server/internal/source/assets/VERSION'), 'utf8').trim()
 }
 
 export function buildRevision(directory) {

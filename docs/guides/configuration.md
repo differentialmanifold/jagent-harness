@@ -18,7 +18,7 @@ Project and Agent defaults are separate. An Agent's private knowledge does not a
 
 ## Models and execution environments
 
-In **System Settings → Models**, configure **Model**, **Base URL** and **API key**, matching the environment setup in Quick start. The initial model displays the values from `harness.model.*` and is editable like any other entry. Saving stores the configuration in the database; saved settings take priority on restart without rewriting environment variables. Keys are masked; leave the key blank to retain it. Save, then use **Test connection** to check connectivity.
+In **System Settings → Models**, configure **Model**, **Base URL** and **API key**, matching the environment setup in Quick start. The initial model displays the values from `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and `JAGENT_OPENAI_API_KEY` and is editable like any other entry. Saving stores the configuration in the database; saved settings take priority on restart without rewriting environment variables. Keys are masked; leave the key blank to retain it. Save, then use **Test connection** to check connectivity.
 
 **Image input** is visible with the main settings. **More options** contains provider settings, context size and an optional capability description. These describe the model for people configuring and selecting it; the connection test checks text connectivity, not image support.
 
@@ -96,7 +96,7 @@ Agent memory and current tasks are supplied as runtime context during its decisi
 
 There is no fixed limit on conversation turns. Within recent tool history, if three consecutive completed tool batches all fail with identical tools, arguments and errors, the Harness asks the model to change approach. If the next batch repeats that failure, the run ends with `NO_PROGRESS` and saves the error in the conversation. Fix the blocker or send new instructions in the same conversation to continue.
 
-This check covers both server tools and Runner results across requests. Successful calls, changed arguments or results, and new user instructions reset the streak. It does not stop successful polling or detect every possible cycle. JDBC storage retains the full history while loading recent messages for this check and messages after the compaction cursor for model context.
+This check covers both server tools and Runner results across requests. Successful calls, changed arguments or results, and new user instructions reset the streak. It does not stop successful polling or detect every possible cycle. SQL storage retains the full history while loading recent messages for this check and messages after the compaction cursor for model context.
 
 ## mainbot’s Runner
 

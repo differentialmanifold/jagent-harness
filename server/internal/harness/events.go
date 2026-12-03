@@ -1,0 +1,244 @@
+package harness
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+)
+
+type streamEvent struct {
+	ID      string `json:"eventId"`
+	Session string `json:"sessionId"`
+	Run     string `json:"runId"`
+	Turn    string `json:"turnId,omitempty"`
+	Created string `json:"createdAt"`
+	Type    string `json:"type"`
+	Payload obj    `json:"payload"`
+}
+
+func addEvent(ctx context.Context, tx *sql.Tx, owner, session, run, turn, kind string, payload obj) error {
+	ev := streamEvent{store.Secret("event_"), session, run, turn, stamp(now()), kind, payload}
+	// A session row serializes concurrent model deltas and Runner callbacks on both databases.
+	if _, err := tx.ExecContext(ctx, "UPDATE harness_sessions SET updated_at=$1 WHERE owner=$2 AND id=$3", now(), owner, session); err != nil {
+		return err
+	}
+	var seq int64
+	if err := tx.QueryRowContext(ctx, `INSERT INTO harness_events(owner,session,seq,run,body) SELECT $1,$2,COALESCE(MAX(seq),0)+1,$3,$4 FROM harness_events WHERE owner=$1 AND session=$2 RETURNING seq`, owner, session, run, jsonString(ev)).Scan(&seq); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO harness_event_cursor(owner,session,id,seq) VALUES($1,$2,$3,$4)", owner, session, ev.ID, seq)
+	return err
+}
+func (s *Server) event(ctx context.Context, owner string, j job, turn, kind string, payload obj) error {
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, kind, payload)
+	})
+	if err == nil {
+		s.signal(key(owner, "session", j.Request.Session))
+	}
+	return err
+}
+func (s *Server) events(ctx context.Context, user, session, run string, after int64) ([]streamEvent, int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT seq,body FROM harness_events WHERE owner=$1 AND session=$2 AND ($3='' OR run=$3) AND seq>$4 ORDER BY seq", user, session, run, after)
+	if err != nil {
+		return nil, after, err
+	}
+	defer rows.Close()
+	out := []streamEvent{}
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&after, &raw); err != nil {
+			return nil, after, err
+		}
+		var ev streamEvent
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			return nil, after, err
+		}
+		out = append(out, ev)
+	}
+	return out, after, rows.Err()
+}
+func startStream(c *request) {
+	c.w.Header().Set("Content-Type", "text/event-stream")
+	c.w.Header().Set("X-Accel-Buffering", "no")
+	c.w.WriteHeader(200)
+	http.NewResponseController(c.w).Flush()
+}
+func send(c *request, name string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if _, err = fmt.Fprintf(c.w, "event: %s\ndata: %s\n\n", name, b); err != nil {
+		return err
+	}
+	return http.NewResponseController(c.w).Flush()
+}
+func (s *Server) waitEvent(c *request, wake <-chan struct{}, tick <-chan time.Time, stream bool) error {
+	select {
+	case <-c.Context().Done():
+		return c.Context().Err()
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	case <-wake:
+		return nil
+	case <-tick:
+		if stream {
+			if _, err := fmt.Fprint(c.w, ": keepalive\n\n"); err != nil {
+				return err
+			}
+			return http.NewResponseController(c.w).Flush()
+		}
+		return nil
+	}
+}
+func (s *Server) observe(c *request, j job, stream bool) (any, error) {
+	owner := c.id()
+	if stream {
+		startStream(c)
+	}
+	last := int64(0)
+	timer := time.NewTicker(15 * time.Second)
+	defer timer.Stop()
+	for {
+		wake := s.listen(key(owner, "session", j.Request.Session))
+		if err := s.authorize(c, business); err != nil {
+			if stream {
+				return served, err
+			}
+			return nil, err
+		}
+		// Read completion before the event page so the final event is delivered first.
+		current, err := getJob(c.Context(), s.db, owner, j.Request.Run)
+		if err != nil {
+			return nil, err
+		}
+		if stream {
+			events, next, err := s.events(c.Context(), owner, j.Request.Session, j.Request.Run, last)
+			if err != nil {
+				return served, err
+			}
+			last = next
+			for _, ev := range events {
+				if err = send(c, ev.Type, ev); err != nil {
+					return served, err
+				}
+			}
+		}
+		if current.Response != nil {
+			if stream {
+				return served, send(c, "response", current.Response)
+			}
+			return current.Response, nil
+		}
+		if err = s.waitEvent(c, wake, timer.C, stream); err != nil {
+			return served, err
+		}
+	}
+}
+func (s *Server) before(c *request) (any, error) {
+	ss, err := getSession(c.Context(), s.db, c.id(), c.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	result, _, err := s.eventPage(c.Context(), c.id(), ss, c.URL.Query().Get("before"))
+	return result, err
+}
+func (s *Server) eventPage(ctx context.Context, owner string, ss session, before string) (obj, int64, error) {
+	query := "SELECT seq,body FROM harness_events WHERE owner=$1 AND session=$2"
+	args := []any{owner, ss.ID}
+	if before != "" {
+		query += " AND seq < (SELECT seq FROM harness_event_cursor WHERE owner=$1 AND session=$2 AND id=$3)"
+		args = append(args, before)
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY seq DESC LIMIT 41", args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var last int64
+	events := []streamEvent{}
+	for rows.Next() {
+		var seq int64
+		var raw string
+		var ev streamEvent
+		if err := rows.Scan(&seq, &raw); err != nil {
+			return nil, 0, err
+		}
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			return nil, 0, err
+		}
+		last = max(last, seq)
+		events = append(events, ev)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	var next any
+	if len(events) > 40 {
+		events = events[:40]
+		next = events[39].ID
+	}
+	slices.Reverse(events)
+	return obj{"session": ss, "events": events, "nextBefore": next}, last, nil
+}
+func (s *Server) sessionEvents(c *request) (any, error) {
+	id := c.PathValue("id")
+	ss, err := getSession(c.Context(), s.db, c.id(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		startStream(c)
+		return served, send(c, "session_missing", obj{"sessionId": id})
+	}
+	if err != nil {
+		return nil, err
+	}
+	startStream(c)
+	var last int64
+	first := true
+	timer := time.NewTicker(15 * time.Second)
+	defer timer.Stop()
+	for {
+		wake := s.listen(key(c.id(), "session", id))
+		if err = s.authorize(c, business); err != nil {
+			return served, err
+		}
+		if first && c.URL.Query().Get("recent") == "true" {
+			snap, next, err := s.eventPage(c.Context(), c.id(), ss, "")
+			if err != nil {
+				return served, err
+			}
+			last = next
+			if err = send(c, "snapshot", snap); err != nil {
+				return served, err
+			}
+		} else {
+			events, next, err := s.events(c.Context(), c.id(), id, "", last)
+			if err != nil {
+				return served, err
+			}
+			last = next
+			if first {
+				if err = send(c, "snapshot", obj{"session": ss, "events": events}); err != nil {
+					return served, err
+				}
+			} else {
+				for _, ev := range events {
+					if err = send(c, "event", ev); err != nil {
+						return served, err
+					}
+				}
+			}
+		}
+		first = false
+		if err = s.waitEvent(c, wake, timer.C, true); err != nil {
+			return served, err
+		}
+	}
+}

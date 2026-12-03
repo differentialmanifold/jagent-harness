@@ -20,11 +20,10 @@ jobs:
         options: --health-cmd "pg_isready -U jagent" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: '8'
-          cache: maven
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '20.19.0'
@@ -35,11 +34,17 @@ jobs:
             sdk/node/package-lock.json
       - run: node --test scripts/lib/*.test.mjs && node scripts/start.mjs --help
       - run: node --test skills/tests/*.test.mjs
-      - run: mvn -B install
+      - name: Build and test Go Harness
+        working-directory: server
+        run: |
+          go generate ./internal/source
+          go test -race ./...
+          go vet ./...
+          go build -trimpath -o bin/jagent-server ./cmd/jagent-server
       - run: npm ci --prefix sdk/node && npm test --prefix sdk/node
       - name: Verify packaged host with PostgreSQL on Linux
         env:
-          JAGENT_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jagent
+          JAGENT_DATASOURCE_URL: postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/jagent?sslmode=disable
           JAGENT_DATASOURCE_USERNAME: jagent
           JAGENT_DATASOURCE_PASSWORD: ci-only
           JAGENT_MODEL: ci
@@ -50,31 +55,47 @@ jobs:
           launcher=$!
           trap 'kill "$launcher" 2>/dev/null || true; wait "$launcher" || true' EXIT
           curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:18181/api/v1/health
-          test -s "$JAGENT_STATE_DIR/data/user.env"
-          server=(server/target/jagent-server-*.jar)
-          java -jar "${server[0]}" users create --name pg-ci --output "$RUNNER_TEMP/pg-user.env"
-          java -jar "${server[0]}" users list | grep -F pg-ci
-          test ! -e "$JAGENT_STATE_DIR/data/agent-server.db"
+          test -s "$JAGENT_STATE_DIR/data/go-user.env"
+          server/bin/jagent-server users create --name pg-ci --output "$RUNNER_TEMP/pg-user.env"
+          server/bin/jagent-server users list | grep -F pg-ci
+          test ! -e "$JAGENT_STATE_DIR/data/jagent-go.db"
+      - name: Exercise Runner protocol on PostgreSQL
+        env:
+          JAGENT_TEST_DATASOURCE_URL: postgresql://jagent:ci-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/runner_test?sslmode=disable
+        run: |
+          PGPASSWORD=ci-only createdb -h 127.0.0.1 -p ${{ job.services.postgres.ports['5432'] }} -U jagent runner_test
+          JAGENT_TEST_SERVER_BINARY="$PWD/server/bin/jagent-server" node --test sdk/node/test/harness.test.mjs
       - name: Install the packed npm CLI with an empty offline cache
         working-directory: sdk/node
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           npm install --global --prefix "$RUNNER_TEMP/client" --cache "$RUNNER_TEMP/empty-cache" --offline --no-audit "$RUNNER_TEMP"/jagent-*.tgz
           "$RUNNER_TEMP/client/bin/jagent" --help
-          server=(../../server/target/jagent-server-*.jar)
           JAGENT_TEST_RUNNER_CLI="$RUNNER_TEMP/client/lib/node_modules/jagent/dist/cli.js" \
-          JAGENT_TEST_SERVER_JAR="$(realpath "${server[0]}")" node --test test/harness.test.mjs
+          JAGENT_TEST_SERVER_BINARY="$GITHUB_WORKSPACE/server/bin/jagent-server" node --test test/harness.test.mjs
       - run: npm ci --prefix protocol && npm test --prefix protocol
       - run: npm ci --prefix console && npm test --prefix console && npm run build --prefix console
   coding-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Build native Windows Harness
+        working-directory: server
+        run: |
+          go generate ./internal/source
+          go test ./...
+          go build -trimpath -o bin/jagent-server.exe ./cmd/jagent-server
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci --prefix sdk/node
       - run: npm test --prefix sdk/node
+        env:
+          JAGENT_TEST_SERVER_BINARY: ${{ github.workspace }}/server/bin/jagent-server.exe
       - run: node --test scripts/lib/local-shortcut.test.mjs
       - name: Install the Windows npm command
         working-directory: sdk/node

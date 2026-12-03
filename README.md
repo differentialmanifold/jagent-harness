@@ -4,6 +4,8 @@
 
 JAgentHarness gives each user **mainbot**, a personal Agent that remembers previous work and can see a goal through across conversations. Tell it what you want in the web Console or through Feishu. When a task needs files or commands, mainbot creates or reuses a Project, reviews the result and reports back in your chat.
 
+Build and start the native Go Harness with `make run` after exporting your model settings. For the Harness, Console and Runner together, use `node scripts/start.mjs local`. [Go host](server/README.md)
+
 ## Architecture
 
 ![The Harness runs mainbot and its Project sessions. mainbot plans and reviews work. A Runner connects from the target machine to execute the Project’s local tool calls.](assets/architecture.svg)
@@ -63,4 +65,4 @@ sequenceDiagram
 
 </details>
 
-[Server libraries](jagent-harness-sdk/README.md) · [Node.js Runner](sdk/node/README.md) · [HTTP protocol](protocol/README.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Go Harness](server/README.md) · [Node.js Runner](sdk/node/README.md) · [HTTP protocol](protocol/README.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)

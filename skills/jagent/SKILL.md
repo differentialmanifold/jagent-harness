@@ -17,10 +17,10 @@ Use the intended user's existing `JAGENT_USER_TOKEN` with the Harness that issue
 node "<skill-dir>/scripts/jagent.mjs" conversations
 ```
 
-**Local Harness.** The launcher writes the local user's credential to `data/user.env` in the checkout, extracted application or configured `JAGENT_STATE_DIR`. Use the operator-issued file for this Harness. From its state directory, run:
+**Local Harness.** The launcher writes the local user's credential to `data/go-user.env` in the checkout, extracted application or configured `JAGENT_STATE_DIR`. Use the operator-issued file for this Harness. From its state directory, run:
 
 ```sh
-node --env-file=data/user.env "<skill-dir>/scripts/jagent.mjs" conversations
+node --env-file=data/go-user.env "<skill-dir>/scripts/jagent.mjs" conversations
 ```
 
 

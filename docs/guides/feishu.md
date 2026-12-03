@@ -16,7 +16,7 @@ Feishu is an optional channel for the same Agent you use in the Console. Try mai
 
 Expand **Use an existing app** and enter its App ID and App Secret. Enable bot capability and long-connection delivery for `im.message.receive_v1`. Grant `im:message:send_as_bot` and `im:message.p2p_msg:readonly` for messaging, and `im:message.reactions:write_only` for the processing indicator. Publish the app, then send the Console's pairing code to the bot. Other senders and group chats are ignored.
 
-No public webhook URL is required. The server uses the official Java SDK's outbound WebSocket connection. The [server host settings](../../jagent-harness-sdk/README.md#personal-agent-settings) describe the optional dependency.
+No public webhook URL is required. The server uses the official Go SDK's outbound WebSocket connection. The [server host settings](../../server/README.md) describe deployment.
 
 ## Messages and background work
 

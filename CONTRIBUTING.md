@@ -9,7 +9,8 @@ Use the tools and model configuration described in [Quick start](QUICK_START.md)
 Run from the repository root:
 
 ```sh
-mvn clean install
+(cd server && go generate ./internal/source && go test -race ./... && go vet ./... && go build -o bin/jagent-server ./cmd/jagent-server)
+export JAGENT_TEST_SERVER_BINARY="$PWD/server/bin/jagent-server"
 npm ci --prefix sdk/node
 npm test --prefix sdk/node
 node --test scripts/lib/*.test.mjs skills/tests/*.test.mjs
@@ -26,10 +27,9 @@ Run the checks relevant to a change during development; CI runs the full build o
 
 | Directory | Responsibility |
 | --- | --- |
-| `jagent-api/` | Shared tool contracts and wire types |
-| `jagent-harness-sdk/` | Server core, persistence, Spring configuration and Web/channel adapters |
+| `legacy/java/` | Removable Java comparison baseline and its original tests |
 | `sdk/node/` | npm CLI, Runner SDK and native coding tools |
-| `server/` | Runnable server host |
+| `server/` | Go HTTP server, model runtime, orchestration and persistence |
 | `console/` | Web frontend |
 | `protocol/` | HTTP/JSON contract, schemas and conformance tests |
 | `skills/jagent/` | Distributable external Agent Skill and client |

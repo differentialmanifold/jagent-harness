@@ -13,3 +13,8 @@ dist/
 *.sqlite3
 .DS_Store
 *.tgz
+
+/server/internal/source/assets/source.zip
+/server/internal/source/assets/revision.txt
+/server/internal/source/assets/.archive-*
+/server/bin/

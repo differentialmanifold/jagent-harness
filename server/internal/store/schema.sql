@@ -1,0 +1,105 @@
+CREATE TABLE IF NOT EXISTS harness_users (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, active BOOLEAN NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_access (
+    secret_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL,
+    credential_hash TEXT, expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_access_user ON harness_access(user_id,kind);
+CREATE TABLE IF NOT EXISTS harness_pairs (
+    code TEXT PRIMARY KEY, claim_hash TEXT UNIQUE NOT NULL, browser TEXT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_runners (
+    owner TEXT NOT NULL, id TEXT NOT NULL, secret_hash TEXT NOT NULL, descriptor TEXT NOT NULL,
+    last_seen BIGINT NOT NULL, hidden BOOLEAN NOT NULL, PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS harness_mainbot (
+    owner TEXT PRIMARY KEY, runner_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_projects (
+    owner TEXT NOT NULL, id TEXT NOT NULL, agent TEXT NOT NULL, name TEXT NOT NULL,
+    runner TEXT NOT NULL, workspace TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS harness_sessions (
+    owner TEXT NOT NULL, id TEXT NOT NULL, project TEXT NOT NULL, title TEXT NOT NULL,
+    created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY(owner,id)
+);
+CREATE INDEX IF NOT EXISTS harness_session_project ON harness_sessions(owner,project);
+CREATE TABLE IF NOT EXISTS harness_runs (
+    owner TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, runner TEXT NOT NULL,
+    phase TEXT NOT NULL, cancelled BOOLEAN NOT NULL, job TEXT NOT NULL, response TEXT NOT NULL,
+    pending TEXT NOT NULL, started_at BIGINT NOT NULL, PRIMARY KEY(owner,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS harness_active_session ON harness_runs(owner,session)
+    WHERE phase IN ('QUEUED','CLAIMED','RUNNING');
+CREATE INDEX IF NOT EXISTS harness_runner_jobs ON harness_runs(owner,runner,phase,started_at);
+CREATE TABLE IF NOT EXISTS harness_messages (
+    owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, id TEXT NOT NULL,
+    run TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(owner,session,seq)
+);
+CREATE TABLE IF NOT EXISTS harness_events (
+    owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, run TEXT NOT NULL,
+    body TEXT NOT NULL, PRIMARY KEY(owner,session,seq)
+);
+CREATE TABLE IF NOT EXISTS harness_inputs (
+    owner TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL,
+    created_at BIGINT NOT NULL, applied BOOLEAN NOT NULL, PRIMARY KEY(owner,run,id)
+);
+
+CREATE TABLE IF NOT EXISTS harness_models (owner TEXT PRIMARY KEY,revision BIGINT NOT NULL,content TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS harness_knowledge (owner TEXT NOT NULL,scope TEXT NOT NULL,path TEXT NOT NULL,content TEXT NOT NULL,media TEXT NOT NULL,created BIGINT NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(owner,scope,path));
+
+CREATE TABLE IF NOT EXISTS harness_agents (
+    owner TEXT NOT NULL,id TEXT NOT NULL,revision BIGINT NOT NULL,profile TEXT NOT NULL,enabled BOOLEAN NOT NULL,PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS harness_conversations (
+    owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,created BIGINT NOT NULL,PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS harness_inbox (
+    owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,session TEXT NOT NULL,source TEXT NOT NULL,body TEXT NOT NULL,
+    status TEXT NOT NULL,answer TEXT NOT NULL,error TEXT NOT NULL,created BIGINT NOT NULL,run TEXT NOT NULL,PRIMARY KEY(owner,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS harness_agent_decision ON harness_inbox(owner,agent) WHERE status='RUNNING';
+CREATE INDEX IF NOT EXISTS harness_inbox_session ON harness_inbox(owner,session,created,id);
+CREATE TABLE IF NOT EXISTS harness_delegations (
+    owner TEXT NOT NULL,run TEXT NOT NULL,agent TEXT NOT NULL,conversation TEXT NOT NULL,task TEXT NOT NULL,read_only BOOLEAN NOT NULL,PRIMARY KEY(owner,run)
+);
+CREATE TABLE IF NOT EXISTS harness_tasks (
+    owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,conversation TEXT NOT NULL,revision BIGINT NOT NULL,due BIGINT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,id)
+);
+CREATE TABLE IF NOT EXISTS harness_changes (
+    owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,revision BIGINT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,id)
+);
+
+CREATE TABLE IF NOT EXISTS harness_mcp (owner TEXT NOT NULL,scope TEXT NOT NULL,content TEXT NOT NULL,PRIMARY KEY(owner,scope));
+CREATE TABLE IF NOT EXISTS harness_skills (owner TEXT NOT NULL,session TEXT NOT NULL,path TEXT NOT NULL,digest TEXT NOT NULL,bindings TEXT NOT NULL,PRIMARY KEY(owner,session,path));
+
+CREATE TABLE IF NOT EXISTS harness_feishu (
+    owner TEXT NOT NULL, agent TEXT NOT NULL, app TEXT NOT NULL, secret TEXT NOT NULL,
+    brand TEXT NOT NULL, recipient TEXT NOT NULL, session TEXT NOT NULL, enabled BOOLEAN NOT NULL,
+    PRIMARY KEY(owner,agent)
+);
+CREATE TABLE IF NOT EXISTS harness_reply_target (
+    owner TEXT NOT NULL, id TEXT NOT NULL, app TEXT NOT NULL, recipient TEXT NOT NULL,
+    delivered BOOLEAN NOT NULL DEFAULT false, attempts INTEGER NOT NULL DEFAULT 0,
+    next_at BIGINT NOT NULL DEFAULT 0, problem TEXT NOT NULL DEFAULT '', PRIMARY KEY(owner,id)
+);
+
+CREATE TABLE IF NOT EXISTS harness_tool_settings(owner TEXT PRIMARY KEY, skill BOOLEAN NOT NULL);
+CREATE TABLE IF NOT EXISTS harness_run_models(owner TEXT NOT NULL, id TEXT NOT NULL, config TEXT NOT NULL,timeout BIGINT NOT NULL,PRIMARY KEY(owner,id));
+CREATE TABLE IF NOT EXISTS harness_compactions(owner TEXT NOT NULL,session TEXT NOT NULL,seq BIGINT NOT NULL,summary TEXT NOT NULL,PRIMARY KEY(owner,session));
+
+CREATE TABLE IF NOT EXISTS harness_message_meta(owner TEXT NOT NULL,id TEXT NOT NULL,turn TEXT NOT NULL,role TEXT NOT NULL,outcome TEXT NOT NULL,visible BOOLEAN NOT NULL,PRIMARY KEY(owner,id));
+CREATE INDEX IF NOT EXISTS harness_message_turn ON harness_message_meta(owner,turn);
+
+CREATE TABLE IF NOT EXISTS harness_message_images(owner TEXT NOT NULL,session TEXT NOT NULL,id TEXT NOT NULL,images TEXT NOT NULL,PRIMARY KEY(owner,session,id));
+CREATE TABLE IF NOT EXISTS harness_selected_images(owner TEXT NOT NULL,run TEXT NOT NULL,images TEXT NOT NULL,PRIMARY KEY(owner,run));
+
+CREATE TABLE IF NOT EXISTS harness_transcripts(owner TEXT NOT NULL,session TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,session,id));
+
+CREATE TABLE IF NOT EXISTS harness_chat_origins(owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,session TEXT NOT NULL,task TEXT NOT NULL,model TEXT NOT NULL,chain TEXT NOT NULL,PRIMARY KEY(owner,id));
+
+CREATE TABLE IF NOT EXISTS harness_closed_inputs(owner TEXT NOT NULL,run TEXT NOT NULL,PRIMARY KEY(owner,run));
+
+CREATE TABLE IF NOT EXISTS harness_event_cursor(owner TEXT NOT NULL,session TEXT NOT NULL,id TEXT NOT NULL,seq BIGINT NOT NULL,PRIMARY KEY(owner,session,id));
