@@ -14,7 +14,8 @@ function gitBash() {
   ]
   const candidates = [
     ...dirs.flatMap((d) =>
-      d ? [join(d, 'Git', 'bin', 'bash.exe'), join(d, 'Git', 'usr', 'bin', 'bash.exe')] : [],
+      // Launch the shell directly so cancellation targets its process tree.
+      d ? [join(d, 'Git', 'usr', 'bin', 'bash.exe'), join(d, 'Git', 'bin', 'bash.exe')] : [],
     ),
     ...(process.env.PATH ?? '')
       .split(delimiter)
@@ -58,7 +59,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
   function stop() {
     if (!child.pid) return
     if (windows)
-      spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+      spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], {
         stdio: 'ignore',
         windowsHide: true,
       }).on('error', () => child.kill())
