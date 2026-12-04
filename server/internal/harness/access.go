@@ -17,7 +17,7 @@ func (s *Server) accessRoutes() {
 	s.route("GET /access/identity", bearerOnly, func(c *request) (any, error) { return c.user, nil })
 	s.route("GET /access/status", public, func(c *request) (any, error) {
 		user, err := store.ByCookie(c.Context(), s.db, c.cookie)
-		result := obj{"authenticated": false, "mainbotOnline": false, "insecure": s.requestScheme(c.Request) != "https"}
+		result := obj{"authenticated": false, "mainbotOnline": false, "insecure": requestScheme(c.Request) != "https"}
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		}
@@ -75,7 +75,7 @@ func (s *Server) accessRoutes() {
 		id := c.PathValue("id")
 		_, err := s.db.ExecContext(c.Context(), "DELETE FROM harness_access WHERE secret_hash=$1 AND user_id=$2 AND kind='browser'", id, c.id())
 		if err == nil && id == store.Hash(c.cookie) {
-			s.setSessionCookie(c, "", -1)
+			setSessionCookie(c, "", -1)
 		}
 		return obj{"revoked": true}, err
 	})
@@ -116,8 +116,8 @@ func consoleHeader(c *request) error {
 	return nil
 }
 func pairExpired() error { return fail(410, "PAIR_EXPIRED", "Pairing code expired or already used") }
-func (s *Server) setSessionCookie(c *request, value string, age int) {
-	http.SetCookie(c.w, &http.Cookie{Name: "jagent_session", Path: "/", Value: value, HttpOnly: true, Secure: s.requestScheme(c.Request) == "https", SameSite: http.SameSiteStrictMode, MaxAge: age})
+func setSessionCookie(c *request, value string, age int) {
+	http.SetCookie(c.w, &http.Cookie{Name: "jagent_session", Path: "/", Value: value, HttpOnly: true, Secure: requestScheme(c.Request) == "https", SameSite: http.SameSiteStrictMode, MaxAge: age})
 }
 func (s *Server) ticket(c *request, hash any) (any, error) {
 	ticket := store.Secret("jht_")
@@ -153,7 +153,7 @@ func (s *Server) exchange(c *request, ticket string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.setSessionCookie(c, secret, int(browserTTL.Seconds()))
+	setSessionCookie(c, secret, int(browserTTL.Seconds()))
 	return obj{"accepted": true}, nil
 }
 func (s *Server) startPair(c *request) (any, error) {

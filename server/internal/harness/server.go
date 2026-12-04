@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/netip"
 	"os"
 	"reflect"
 	"strconv"
@@ -22,22 +21,21 @@ import (
 )
 
 type Server struct {
-	trustedProxy netip.Prefix
-	bodyLimit    int64
-	cors         map[string]bool
-	compaction   contextPolicy
-	mcp          map[string]cachedMCP
-	runnerMux    *http.ServeMux
-	db           *sql.DB
-	model        model.Client
-	mux          *http.ServeMux
-	ctx          context.Context
-	mu           sync.Mutex
-	waiting      map[string]chan struct{}
-	lookups      map[string]*lookup
-	running      map[string]context.CancelFunc
-	wg           sync.WaitGroup
-	Source       Source
+	bodyLimit  int64
+	cors       map[string]bool
+	compaction contextPolicy
+	mcp        map[string]cachedMCP
+	runnerMux  *http.ServeMux
+	db         *sql.DB
+	model      model.Client
+	mux        *http.ServeMux
+	ctx        context.Context
+	mu         sync.Mutex
+	waiting    map[string]chan struct{}
+	lookups    map[string]*lookup
+	running    map[string]context.CancelFunc
+	wg         sync.WaitGroup
+	Source     Source
 }
 type Source struct {
 	Archive                   []byte
@@ -62,12 +60,6 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		origins[origin] = true
 	}
 	s := &Server{bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), runnerMux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
-	if cidr := os.Getenv("JAGENT_TRUSTED_PROXY_CIDR"); cidr != "" {
-		s.trustedProxy, err = netip.ParsePrefix(cidr)
-		if err != nil {
-			return nil, fmt.Errorf("JAGENT_TRUSTED_PROXY_CIDR: %w", err)
-		}
-	}
 	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
 	if err := s.interruptAbandoned(ctx); err != nil {
 		return nil, err
@@ -218,17 +210,12 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	})
 }
 
-// The trusted proxy overwrites X-Forwarded-Proto with one external scheme.
-func (s *Server) requestScheme(r *http.Request) string {
-	if proto := r.Header.Values("X-Forwarded-Proto"); s.trustedProxy.IsValid() && len(proto) == 1 {
-		peer, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err == nil && s.trustedProxy.Contains(peer.Addr().Unmap()) {
-			switch strings.ToLower(strings.TrimSpace(proto[0])) {
-			case "https":
-				return "https"
-			case "http":
-				return "http"
-			}
+// The ingress proxy overwrites X-Forwarded-Proto with the browser-facing scheme.
+func requestScheme(r *http.Request) string {
+	if values := r.Header.Values("X-Forwarded-Proto"); len(values) == 1 {
+		switch proto := strings.ToLower(strings.TrimSpace(values[0])); proto {
+		case "http", "https":
+			return proto
 		}
 	}
 	if r.TLS != nil {
@@ -244,7 +231,7 @@ func (s *Server) authorize(c *request, mode access) error {
 	c.bearer, _ = strings.CutPrefix(c.Header.Get("Authorization"), "Bearer ")
 	mutation := c.Method != "GET" && c.Method != "HEAD" && c.Method != "OPTIONS"
 	if mutation && (mode == public || c.cookie != "" && c.bearer == "") {
-		scheme := s.requestScheme(c.Request)
+		scheme := requestScheme(c.Request)
 		origin := c.Header.Get("Origin")
 		if c.Header.Get("Sec-Fetch-Site") == "cross-site" || origin != "" && !strings.EqualFold(origin, scheme+"://"+c.Host) {
 			return fail(403, "CSRF", "Cross-origin access is not allowed")
