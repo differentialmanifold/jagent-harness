@@ -16,7 +16,7 @@ Export `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and, if required by the provider
 
 ## Storage and credentials
 
-Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. Go initializes its schema. Start the Go installation with fresh credentials and storage. Existing Java installations can be retained separately for comparison.
+Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup.
 
 Use the executable with `users create`, `list`, `reset`, `revoke` or `link` against the same database. [Access guide](../docs/guides/access.md)
 
@@ -24,6 +24,7 @@ Use the executable with `users create`, `list`, `reset`, `revoke` or `link` agai
 
 The first model configuration uses the service environment. The Console stores later edits in the database. `JAGENT_MODEL_TIMEOUT_SECONDS`, `JAGENT_MODEL_STREAM_ENABLED`, `JAGENT_MODEL_INCLUDE_USAGE`, `JAGENT_MODEL_RETRY_ENABLED` and `JAGENT_CONTEXT_WINDOW_TOKENS` control the initial model. Model credentials are used only by the Harness.
 
+- Tool output snapshots are stored in `data/tool-outputs` under the state directory. Set `JAGENT_OUTPUT_DIR` to choose a persistent volume. Back up this volume together with the database.
 - Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
 - Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews. `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` defaults to 30000.
 - `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.

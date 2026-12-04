@@ -43,7 +43,7 @@
       "properties" : {
         "pattern" : {
           "type" : "string",
-          "description" : "Glob pattern relative to path, such as *.java, **/*.json, or src/**/*.spec.ts. A pattern without / matches file names at any depth. Use /."
+          "description" : "Glob pattern relative to path, such as *.go, **/*.json, or src/**/*.spec.ts. A pattern without / matches file names at any depth. Use /."
         },
         "path" : {
           "type" : "string",
@@ -78,7 +78,7 @@
         },
         "glob" : {
           "type" : "string",
-          "description" : "Optional include glob relative to path when searching a directory, such as *.java or **/*.spec.ts. A glob without / matches file names at any depth."
+          "description" : "Optional include glob relative to path when searching a directory, such as *.go or **/*.spec.ts. A glob without / matches file names at any depth."
         },
         "ignoreCase" : {
           "type" : "boolean",

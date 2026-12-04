@@ -14,7 +14,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const sshd = process.env.JAGENT_TEST_SSHD
 const binary = process.env.JAGENT_TEST_SERVER_BINARY
-const jar = process.env.JAGENT_TEST_SERVER_JAR
 const cli = process.env.JAGENT_TEST_RUNNER_CLI || fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 async function until(check) {
   for (let i = 0; i < 150; i++) {
@@ -26,9 +25,13 @@ async function until(check) {
 }
 test(
   'packaged Harness accepts Node registration, browser tickets, parallel sessions, SSE tool results and cancellation',
-  { skip: !jar && !binary, timeout: 60000 },
+  { skip: !binary, timeout: 60000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'jagent-node-e2e-'))
+    const firstChat = deferred()
+    const personalCalls = []
+    let fullReads = 0
+    let contextRejections = 0
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
@@ -76,6 +79,75 @@ test(
           reply = call('send_workspace', { action: 'send', sessionId, text: 'read the delegated file' })
         } else reply = { role: 'assistant', content: 'The Runner is checking the file.' }
       }
+      function toolCall(id, name, args) {
+        return {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+        }
+      }
+      if (messages.some((m) => m.role === 'user' && m.content === 'find the snapshot marker')) {
+        if (last.tool_call_id === 'search_snapshot') {
+          const found = JSON.parse(last.content)
+          reply = {
+            role: 'assistant',
+            content: found.content.includes('MIDDLE-OF-FILE') ? 'middle found' : 'missing',
+          }
+        } else if (last.tool_call_id === 'read_snapshot') {
+          const ref = JSON.parse(last.content).content
+          reply = toolCall('search_snapshot', 'tool_output', {
+            outputId: ref.outputId,
+            query: 'MIDDLE-OF-FILE',
+            limit: 128,
+          })
+        } else reply = toolCall('read_snapshot', 'read', { path: 'large.min.js' })
+      }
+      if (messages.some((m) => m.content === 'verify project recovery')) {
+        if (last.role !== 'tool') {
+          fullReads++
+          reply = toolCall('normal_read', 'read', { path: 'normal.txt' })
+        } else if (!last.content.includes('Original output:')) {
+          const file = JSON.parse(last.content)
+          assert.equal(file.content.length, 131072)
+          contextRejections++
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: { code: 'context_length_exceeded' } }))
+          return
+        } else reply = { role: 'assistant', content: 'resumed original project' }
+      } else if (String(messages[0]?.content).includes('repairing a paused conversation')) {
+        const sessionId = messages
+          .find((m) => m.role === 'user')
+          .content.match(/Recover session ([^,]+)/)[1]
+        if (last.role !== 'tool')
+          reply = toolCall('inspect_repair', 'harness', {
+            action: 'execute',
+            operation: 'projects.repairSession',
+            arguments: { sessionId },
+          })
+        else if (last.tool_call_id === 'inspect_repair') {
+          const row = JSON.parse(last.content).find((m) => m.role === 'tool' && m.characters > 40000)
+          reply = toolCall('apply_repair', 'harness', {
+            action: 'execute',
+            operation: 'projects.repairSession',
+            arguments: {
+              sessionId,
+              messageId: row.messageId,
+              reason: 'Keep the file snapshot',
+              content: 'Read normal.txt successfully.',
+            },
+          })
+        } else reply = { role: 'assistant', content: 'Ready to resume.' }
+      }
+      if (last.role === 'user' && /^parallel-test-[AB][123]$/.test(last.content)) {
+        personalCalls.push(last.content)
+        if (last.content === 'parallel-test-A1') await firstChat.promise
+        reply = { role: 'assistant', content: last.content + ' completed' }
+      }
+      if (last.role === 'user' && /^pause-test-[AB]$/.test(last.content)) {
+        personalCalls.push(last.content)
+        await once(res, 'close')
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -100,7 +172,7 @@ test(
       JAGENT_OPENAI_BASE_URL: 'http://127.0.0.1:' + model.address().port + '/v1',
       JAGENT_LOCAL_TOKEN_FILE: credential,
       JAGENT_STATE_DIR: dir,
-      JAGENT_DATASOURCE_URL: process.env.JAGENT_TEST_DATASOURCE_URL || (binary ? 'sqlite:' : 'jdbc:sqlite:') + join(dir, 'harness.db'),
+      JAGENT_DATASOURCE_URL: process.env.JAGENT_TEST_DATASOURCE_URL || 'sqlite:' + join(dir, 'harness.db'),
       AGENT_SERVER_PORT: '0',
     }
     for (const key of [
@@ -146,17 +218,17 @@ test(
       await new Promise((done) => model.close(done))
       await rm(dir, { recursive: true, force: true })
     })
-    const serverLog = binary ? start(resolve(binary), []) : start('java', ['-Duser.home=' + dir, '-jar', resolve(jar)])
-    const portPattern = binary ? /Harness listening on .+:(\d+)/ : /Tomcat started on port\(s\): (\d+)/
+    const serverLog = start(resolve(binary), [])
+    const portPattern = /Harness listening on .+:(\d+)/
     const port = await until(() => serverLog().match(portPattern)?.[1])
     const server = 'http://127.0.0.1:' + port
     const token = (await readFile(credential, 'utf8')).match(/^JAGENT_USER_TOKEN=(.+)$/m)[1].trim()
-    async function api(path, body) {
+    async function api(path, body, auth = { Authorization: 'Bearer ' + token }) {
       const res = await fetch(server + '/api/v1/' + path, {
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           Accept: 'application/json',
-          Authorization: 'Bearer ' + token,
+          ...auth,
           'Content-Type': 'application/json',
         },
         body: body && JSON.stringify(body),
@@ -272,7 +344,7 @@ test(
     assert.equal(environment.sourceVersion, harnessVersion)
     assert.equal(environment.runnerVersion, runner.version)
     assert.ok(environment.sourceWorkspace.startsWith(await realpath(join(dir, 'runner'))))
-    for (const path of ['console/src/App.vue', binary ? 'server/go.mod' : 'server/pom.xml', 'QUICK_START.md', 'sdk/node/src/cli.ts'])
+    for (const path of ['console/src/App.vue', 'server/go.mod', 'QUICK_START.md', 'sdk/node/src/cli.ts'])
       await access(join(environment.sourceWorkspace, path))
     await access(join(environment.runnerSourceWorkspace, 'cli.ts'))
     if (sshd) {
@@ -326,16 +398,80 @@ test(
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
     assert.ok(ctx.skills.some((s) => s.name === 'browser-research' && s.scope === 'builtin'))
     await writeFile(join(dir, 'example.txt'), 'verified local tool')
-    if (binary) {
-      const chats = await api('personal/agents/agent_mainbot/conversations')
-      const thread = 'personal/agents/agent_mainbot/conversations/' + chats[0].sessionId
-      await api(thread, { text: 'verify delegated file', messageId: 'check_delegation' })
-      await until(async () => {
-        const inbox = await api(thread)
-        for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
-        return inbox.messages.some(row => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
-      })
+    const snapshotSession = await api('sessions', {
+      title: 'Snapshot',
+      projectName: 'Snapshot',
+      runnerId: runner.runnerId,
+      workspacePath: dir,
+    })
+    const side = Buffer.alloc(20 * 1024 * 1024, 97)
+    await writeFile(
+      join(dir, 'large.min.js'),
+      Buffer.concat([side, Buffer.from('MIDDLE-OF-FILE'), side]),
+    )
+    const snapshot = await api('chat', {
+      sessionId: snapshotSession.sessionId,
+      messages: [{ role: 'user', content: 'find the snapshot marker' }],
+    })
+    assert.equal(snapshot.answer, 'middle found')
+    await writeFile(join(dir, 'normal.txt'), 'x'.repeat(131072))
+    const repaired = await api('chat', {
+      sessionId: snapshotSession.sessionId,
+      messages: [{ role: 'user', content: 'verify project recovery' }],
+    })
+    assert.equal(repaired.answer, 'resumed original project')
+    assert.equal(fullReads, 1)
+    assert.equal(contextRejections, 1)
+    const chats = await api('personal/agents/agent_mainbot/conversations')
+    const thread =
+      'personal/agents/agent_mainbot/conversations/' +
+      chats.find((c) => c.title === 'Chat 1').sessionId
+    await api(thread, { text: 'verify delegated file', messageId: 'check_delegation' })
+    await until(async () => {
+      const inbox = await api(thread)
+      for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
+      return inbox.messages.some(row => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
+    })
+    const chatBase = 'personal/agents/agent_mainbot/conversations'
+    const chatA = chatBase + '/' + (await api(chatBase, { title: 'Parallel A' })).sessionId
+    const chatB = chatBase + '/' + (await api(chatBase, { title: 'Parallel B' })).sessionId
+    const send = (chat, text) => api(chat, { text, messageId: text })
+    const receiptState = async (chat, id) =>
+      (await api(chat)).messages.find((message) => message.id === id)?.status
+    try {
+      await send(chatA, 'parallel-test-A1')
+      await until(() => personalCalls.includes('parallel-test-A1'))
+      await send(chatA, 'parallel-test-A2')
+      await send(chatA, 'parallel-test-A3')
+      await send(chatB, 'parallel-test-B1')
+      await until(async () => (await receiptState(chatB, 'parallel-test-B1')) === 'DONE')
+      assert.equal(await receiptState(chatA, 'parallel-test-A2'), 'PENDING')
+      assert.equal(await receiptState(chatA, 'parallel-test-A3'), 'PENDING')
+    } finally {
+      firstChat.resolve()
     }
+    await until(async () => (await receiptState(chatA, 'parallel-test-A3')) === 'DONE')
+    assert.deepEqual(personalCalls, [
+      'parallel-test-A1',
+      'parallel-test-B1',
+      'parallel-test-A2',
+      'parallel-test-A3',
+    ])
+    await Promise.all([send(chatA, 'pause-test-A'), send(chatB, 'pause-test-B')])
+    await until(
+      () => personalCalls.includes('pause-test-A') && personalCalls.includes('pause-test-B'),
+    )
+    const browserAuth = { Cookie: cookie.headers.get('set-cookie').split(';')[0] }
+    const profile = (await api('personal/agents', undefined, browserAuth)).find(
+      (agent) => agent.id === 'agent_mainbot',
+    )
+    const paused = await api('personal/agents', { ...profile, enabled: false }, browserAuth)
+    await until(
+      async () =>
+        (await receiptState(chatA, 'pause-test-A')) === 'FAILED' &&
+        (await receiptState(chatB, 'pause-test-B')) === 'FAILED',
+    )
+    await api('personal/agents', { ...paused, enabled: true }, browserAuth)
     const submit = (sessionId, content, stream) =>
       api('chat', { sessionId, messages: [{ role: 'user', content }], stream })
     const sourceProject = await api('sessions', {

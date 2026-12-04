@@ -118,6 +118,11 @@
           "oneOf": [
             {
               "type": "array",
+              "maxItems": 0,
+              "description": "Only accepted for the assigned Runner when the job advertises resumeContext."
+            },
+            {
+              "type": "array",
               "minItems": 1,
               "maxItems": 1,
               "items": {
@@ -441,6 +446,14 @@
     "RunnerJob": {
       "type": "object",
       "properties": {
+        "outputLimitBytes": {
+          "type": "integer",
+          "description": "Inline UTF-8 tool result budget for this run. Hosts advertising this field accept immutable output uploads."
+        },
+        "resumeContext": {
+          "type": "boolean",
+          "description": "Resume the saved model exchange with an empty messages array."
+        },
         "runnerId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"

@@ -52,6 +52,9 @@ type response struct {
 	Attachments []string `json:"attachmentIds,omitempty"`
 }
 type job struct {
+	RepairTarget      string     `json:"repairTarget,omitempty"`
+	ResumeContext     bool       `json:"resumeContext,omitempty"`
+	OutputLimit       int        `json:"outputLimitBytes,omitempty"`
 	KnowledgeRevision int        `json:"knowledgeRevision,omitempty"`
 	Agent             string     `json:"personalAgentId,omitempty"`
 	Runner            string     `json:"runnerId,omitempty"`
@@ -66,13 +69,15 @@ func getJob(ctx context.Context, db reader, owner, id string) (job, error) {
 	var j job
 	var raw, result, status string
 	var stopped bool
-	err := db.QueryRowContext(ctx, "SELECT job,phase,cancelled,response FROM harness_runs WHERE owner=$1 AND id=$2", owner, id).Scan(&raw, &status, &stopped, &result)
+	var resume bool
+	err := db.QueryRowContext(ctx, "SELECT job,phase,cancelled,response,EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND run=$2) FROM harness_runs WHERE owner=$1 AND id=$2", owner, id).Scan(&raw, &status, &stopped, &result, &resume)
 	if err != nil {
 		return j, err
 	}
 	if err = json.Unmarshal([]byte(raw), &j); err != nil {
 		return j, err
 	}
+	j.ResumeContext = resume
 	j.Status = status
 	j.Cancelled = stopped
 	if result != "" {
@@ -84,6 +89,7 @@ func initial(j job, status string) response {
 	return response{Session: j.Request.Session, Run: j.Request.Run, Status: status, Tools: []call{}}
 }
 func (s *Server) runRoutes() {
+	s.route("POST /runners/{id}/runs/{run}/outputs/{digest}", bearerOnly, s.uploadOutput)
 	s.route("POST /chat", business, s.submit)
 	s.route("POST /runners/chat", bearerOnly, s.runnerChat)
 	s.route("POST /runners/{id}/events", bearerOnly, s.runnerEvent)
@@ -157,6 +163,22 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			return invalid("Use the personal conversation endpoint for Agent messages")
 		}
 		j = job{Agent: agent, Runner: p.Runner, Workspace: p.Workspace, Status: "RUNNING", Request: req}
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT bytes FROM harness_project_output_limits WHERE owner=$1 AND project=$2),$3)", owner, p.ID, defaultOutputLimit).Scan(&j.OutputLimit); err != nil {
+			return err
+		}
+		if agent == mainbot {
+			var raw string
+			err := tx.QueryRowContext(ctx, "SELECT body FROM harness_inbox WHERE owner=$1 AND run=$2 AND session=$3 AND source='CONTEXT_REPAIR'", owner, req.Run, req.Session).Scan(&raw)
+			if err == nil {
+				var r receipt
+				if err = json.Unmarshal([]byte(raw), &r); err != nil {
+					return err
+				}
+				j.RepairTarget = r.Sender
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		if agent != "" {
 			a, err := getAgent(ctx, tx, owner, agent)
 			if err != nil {
@@ -215,7 +237,14 @@ func (s *Server) startJob(owner string, j job) {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			res, err := s.advance(owner, j, j.Request.Messages)
+			in := j.Request.Messages
+			if j.ResumeContext {
+				in = nil
+			}
+			res, err := s.advance(owner, j, in)
+			if s.ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				res = initial(j, "INTERRUPTED")
 				res.Answer = problemFor(err).Message
@@ -304,10 +333,10 @@ func (s *Server) runnerChat(c *request) (any, error) {
 	if j.Status != "CLAIMED" {
 		return nil, fail(409, "JOB_NOT_CLAIMED", "Job is not claimed")
 	}
-	if len(req.Messages) == 0 || len(req.Messages) > 128 {
+	if len(req.Messages) == 0 && !j.ResumeContext || len(req.Messages) > 128 {
 		return nil, invalid("Messages are required")
 	}
-	if req.Messages[0].Role == "user" && !reflect.DeepEqual(req.Messages, j.Request.Messages) {
+	if len(req.Messages) > 0 && req.Messages[0].Role == "user" && !reflect.DeepEqual(req.Messages, j.Request.Messages) {
 		return nil, invalid("Initial message differs from claimed job")
 	}
 	if !strings.Contains(c.Header.Get("Accept"), "text/event-stream") {
@@ -397,6 +426,12 @@ func (s *Server) finish(ctx context.Context, owner string, j job, res response) 
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE harness_runs SET phase=$1,response=$2 WHERE owner=$3 AND id=$4", res.Status, jsonString(res), owner, res.Run)
 		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Originating run stopped before recovery' WHERE owner=$1 AND status='PENDING' AND id IN (SELECT receipt FROM harness_context_recoveries WHERE owner=$1 AND run=$2)", owner, j.Request.Run); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2", owner, j.Request.Run); err != nil {
 			return err
 		}
 		event := "agent_end"
@@ -554,7 +589,7 @@ func (s *Server) runnerEvent(c *request) (any, error) {
 
 func (s *Server) interruptAbandoned(ctx context.Context) error {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE phase='RUNNING' AND runner=''")
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE phase='RUNNING' AND runner='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)")
 		if err != nil {
 			return err
 		}

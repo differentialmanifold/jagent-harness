@@ -120,6 +120,47 @@ func saveAgent(ctx context.Context, tx *sql.Tx, owner string, p *agentProfile) e
 	}
 	return err
 }
+
+// Pausing the profile blocks future claims and stops active personal conversations.
+// Delegated project runs belong to their own sessions.
+func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile) error {
+	var runs []string
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := saveAgent(ctx, tx, owner, p); err != nil || p.Enabled {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status IN ('RUNNING','WAITING_REPAIR')", owner, p.ID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			runs = append(runs, id)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE harness_runs SET cancelled=true WHERE owner=$1 AND phase='RUNNING' AND id IN (SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status IN ('RUNNING','WAITING_REPAIR'))", owner, p.ID)
+		return err
+	})
+	if err == nil {
+		s.mu.Lock()
+		for _, run := range runs {
+			if cancel := s.running[key(owner, "run", run)]; cancel != nil {
+				cancel()
+			}
+		}
+		s.mu.Unlock()
+		s.signal("personal-work")
+	}
+	return err
+}
+
 func newConversation(ctx context.Context, tx *sql.Tx, owner, agent, title string) (conversation, error) {
 	if title == "" {
 		title = "New chat"
@@ -138,7 +179,7 @@ func newConversation(ctx context.Context, tx *sql.Tx, owner, agent, title string
 }
 
 const conversationsSQL = `SELECT c.id,c.agent,s.title,c.created,
- EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.status='RUNNING'),
+ EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.status IN ('RUNNING','WAITING_REPAIR')),
  COALESCE((SELECT i.status='FAILED' FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source!='LEARNING' AND i.status IN ('FAILED','DONE') ORDER BY i.created DESC,i.id DESC LIMIT 1),false)
  , o.agent,o.session,NULLIF(o.task,''),NULLIF(o.model,''),COALESCE(o.chain,'[]') FROM harness_conversations c LEFT JOIN harness_chat_origins o ON o.owner=c.owner AND o.id=c.id JOIN harness_sessions s ON s.owner=c.owner AND s.id=c.id WHERE c.owner=$1 AND c.agent=$2`
 
@@ -175,7 +216,15 @@ func enqueue(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 		r.Run = store.Secret("run_")
 	}
 	if r.Created == 0 {
-		r.Created = now()
+		// Preserve arrival order even when two inputs arrive in the same millisecond.
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_sessions SET updated_at=updated_at WHERE owner=$1 AND id=$2", owner, r.Session); err != nil {
+			return err
+		}
+		var last int64
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(created),0) FROM harness_inbox WHERE owner=$1 AND session=$2", owner, r.Session).Scan(&last); err != nil {
+			return err
+		}
+		r.Created = max(now(), last+1)
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,$5,$6,'PENDING','','',$7,$8) ON CONFLICT DO NOTHING`, owner, r.ID, r.Agent, r.Session, r.Source, jsonString(r), r.Created, r.Run)
 	if err != nil || r.Parent == "" {
@@ -237,7 +286,7 @@ func (s *Server) personalRoutes() {
 		}
 		p.Source, p.Version, p.RevisionID = old.Source, old.Version, old.RevisionID
 		p.Workspace = ""
-		err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error { return saveAgent(c.Context(), tx, c.id(), &p) })
+		err = s.updateAgent(c.Context(), c.id(), &p)
 		return p, err
 	})
 	s.personalRoute("POST /personal/mainbot/setup", func(c *request, p agentProfile) (any, error) {
@@ -455,7 +504,7 @@ func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := map[string]string{"PENDING": "queuedMessages", "RUNNING": "runningMessages", "DONE": "completedMessages", "FAILED": "failedMessages"}
+	fields := map[string]string{"PENDING": "queuedMessages", "RUNNING": "runningMessages", "WAITING_REPAIR": "runningMessages", "DONE": "completedMessages", "FAILED": "failedMessages"}
 	for rows.Next() {
 		var status string
 		var n int
@@ -463,7 +512,7 @@ func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
 			break
 		}
 		if k := fields[status]; k != "" {
-			out[k] = n
+			out[k] = int(asInt(out[k])) + n
 		}
 	}
 	rows.Close()

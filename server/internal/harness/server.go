@@ -92,6 +92,9 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	if err := s.startPersonal(); err != nil {
 		return nil, err
 	}
+	if err = s.restartContextWaits(ctx); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 func (s *Server) Wait() { s.wg.Wait() }
@@ -182,7 +185,9 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	}
 	mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
+		if path != "/runners/{id}/runs/{run}/outputs/{digest}" {
+			r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
+		}
 		c := &request{Request: r, w: w}
 		err := s.authorize(c, mode)
 		var out any

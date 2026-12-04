@@ -28,7 +28,7 @@ func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
 	}))
 	defer provider.Close()
 	s := &Server{ctx: ctx, db: db, waiting: map[string]chan struct{}{}, compaction: contextPolicy{true, .8, 2, 100}}
-	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 100, Attempts: 1}, HTTP: &http.Client{Timeout: 3 * time.Second}}
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 1800, Attempts: 1}, HTTP: &http.Client{Timeout: 3 * time.Second}}
 	owner := "u"
 	j := job{Request: submission{Session: "s", Run: "r"}}
 	if _, err = db.Exec("INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES('u','s','p','test',0,0)"); err != nil {

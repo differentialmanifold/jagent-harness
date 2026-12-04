@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { renderMarkdown } from './markdown.js'
 
 test('renders headings, emphasis, lists, links, tables and fenced code', () => {
-  const rendered = renderMarkdown('# Result\n\n**Passed** and `code`\n\n- one\n- two\n\n[docs](https://example.com)\n\n| Check | Result |\n| --- | --- |\n| add | pass |\n\n```java\nSystem.out.println("ok");\n```')
-  for (const tag of ['<h1>', '<strong>', '<code>', '<ul>', '<table>', '<a href="https://example.com"', 'language-java']) assert.ok(rendered.includes(tag), tag)
+  const rendered = renderMarkdown('# Result\n\n**Passed** and `code`\n\n- one\n- two\n\n[docs](https://example.com)\n\n| Check | Result |\n| --- | --- |\n| add | pass |\n\n```go\nfmt.Println("ok")\n```')
+  for (const tag of ['<h1>', '<strong>', '<code>', '<ul>', '<table>', '<a href="https://example.com"', 'language-go']) assert.ok(rendered.includes(tag), tag)
 })
 
 test('escapes untrusted HTML and rejects executable link protocols', () => {

@@ -34,7 +34,7 @@ Open **mainbot → Projects** to see the tool calls and results. Follow up in th
 
 On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
 
-On the frontend host, extract `jagent-console-3.0.0.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mjs`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
+On the frontend host, extract `jagent-console-3.0.1.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mjs`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
 
 On the execution machine, install the Runner once. Run:
 
@@ -47,7 +47,7 @@ If only SSH is exposed, use `jagent runner --ssh deploy@harness.example.com --cr
 
 Use the public Console origin for `--server` if it proxies `/api/`. If the Runner connects directly to the Harness, add `--console <browser-facing-url>`. Have the operator issue the credential on the Harness host. Only the execution machine needs the Runner. [Credentials and remote deployment](docs/guides/access.md)
 
-For offline installation, install the built tarball with `npm install --global /path/to/jagent-0.2.0.tgz`. To produce it from a checkout:
+For offline installation, install the built tarball with `npm install --global /path/to/jagent-0.2.1.tgz`. To produce it from a checkout:
 
 ```sh
 cd sdk/node
@@ -61,7 +61,7 @@ Run `jagent version` to check the installed Runner version. The global `jagent` 
 
 Standalone Runners start headless. Project browser automation is configured by the Harness Skills. Run the Runner service under the OS account that owns the workspace. Use the absolute path from `command -v jagent` and include Node on the service's PATH. Open the Console remotely and approve the pairing code on the Runner machine. [Pairing with a service Runner](docs/guides/access.md#pair-with-a-linux-service-runner)
 
-For the first Go installation, start with a fresh state directory and register the Runner using the newly issued credential. Go initializes SQLite or PostgreSQL directly. Prior Java data and credentials are outside the Go data model.
+For a new installation, start with an empty state directory and register the Runner with the generated credential. The Harness initializes SQLite or PostgreSQL on startup.
 
 ## Choose a database
 

@@ -90,6 +90,17 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 	}
 	if str(action, "action") == "describe" {
 		resource := str(action, "resource")
+		if j.RepairTarget != "" {
+			matches := []operation{}
+			for _, kind := range []string{"agents", "projects"} {
+				for _, op := range operations[kind] {
+					if (resource == "" || resource == kind) && (op.Name == "projects.repairSession" || op.Name == "agents.repairConversation") {
+						matches = append(matches, op)
+					}
+				}
+			}
+			return matches, nil
+		}
 		if resource == "" {
 			return obj{"resources": slices.Sorted(maps.Keys(operations))}, nil
 		}
@@ -100,6 +111,9 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return ops, nil
 	}
 	name := str(action, "operation")
+	if j.RepairTarget != "" && name != "agents.repairConversation" && name != "projects.repairSession" {
+		return nil, invalid("Only session repair is available in recovery")
+	}
 	resource, _, _ := strings.Cut(name, ".")
 	ops := operations[resource]
 	i := slices.IndexFunc(ops, func(op operation) bool { return op.Name == name })
@@ -193,7 +207,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err = json.Unmarshal([]byte(jsonString(args["changes"])), &p); err != nil {
 			return nil, invalid("Invalid profile changes")
 		}
-		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error { return saveAgent(ctx, tx, owner, &p) })
+		err = s.updateAgent(ctx, owner, &p)
 		return p, err
 	case "agents.tools":
 		p, err := getAgent(ctx, s.db, owner, agent)
@@ -262,6 +276,10 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			return nil, err
 		}
 		return getSession(ctx, s.db, owner, id)
+	case "agents.repairConversation", "projects.repairSession":
+		return s.repairHistory(ctx, owner, j, name, args)
+	case "projects.outputLimit":
+		return s.projectOutputSettings(ctx, owner, id, args)
 	case "projects.list":
 		return s.ownedProjects(ctx, owner, str(args, "ownerAgentId"))
 	case "projects.inspect":

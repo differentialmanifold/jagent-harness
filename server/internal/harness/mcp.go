@@ -85,6 +85,9 @@ func (s *Server) mcpConfig(ctx context.Context, owner, scope string) (*string, m
 	return raw, out, nil
 }
 func (s *Server) mcpCatalog(ctx context.Context, owner string, j job, all bool) (map[string]remoteTool, error) {
+	if j.RepairTarget != "" {
+		return nil, nil
+	}
 	scope := "global"
 	if j.Agent != "" {
 		scope = "agent-global"

@@ -7,8 +7,9 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { digest, Journal, lease, load, save, type Identity } from './files.js'
+import { Capture, defaultOutputLimit, inlineNativeResult, outputDirectory } from './capture.js'
 import { MAX_RESULT_BYTES, preview } from './output.js'
-import { Harness, HttpError, origin } from './http.js'
+import { ChatRejected, Harness, HttpError, origin } from './http.js'
 import {
   errorText,
   unknown,
@@ -45,6 +46,8 @@ export interface RunnerOptions {
   onEvent?: (event: object) => void
   onRegistered?: (runner: AgentRunner) => void | Promise<void>
 }
+class ExchangeDisconnected extends Error {}
+
 type Receipt = ChatResponse | { started: true }
 const terminal = new Set(['COMPLETED', 'CANCELLED', 'INTERRUPTED'])
 const descriptor = ({ name, description, parameters }: ToolDescriptor) => ({
@@ -52,12 +55,6 @@ const descriptor = ({ name, description, parameters }: ToolDescriptor) => ({
   description,
   parameters,
 })
-function toolMessage(call: ToolCall, result: ToolResult) {
-  const text = typeof result.content === 'string' ? result.content : JSON.stringify(result.content)
-  const content =
-    text && Buffer.byteLength(text) > MAX_RESULT_BYTES ? preview(text, MAX_RESULT_BYTES) : result.content
-  return { role: 'tool', toolCallId: call.toolCallId, ...result, content }
-}
 export async function connection(
   server: string,
   token: string,
@@ -173,7 +170,8 @@ export class AgentRunner {
       } catch (error) {
         if (this.stopped.signal.aborted) throw error
         // Older Harness versions can still run jobs. Check again on reconnect.
-        this.retrySourceAt = error instanceof HttpError && error.status === 404 ? Infinity : Date.now() + 60000
+        this.retrySourceAt =
+          error instanceof HttpError && error.status === 404 ? Infinity : Date.now() + 60000
         o.onStatus?.('Harness source unavailable: ' + errorText(error))
       }
     }
@@ -226,16 +224,47 @@ export class AgentRunner {
       this.options.onStatus?.('Event listener failed: ' + errorText(e))
     }
   }
+  private async toolMessage(job: Job, call: ToolCall, result: ToolResult) {
+    const { outputFiles, ...message } = result
+    const { runId, sessionId } = job.request
+    for (const id of new Set(outputFiles)) {
+      if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid output reference in Runner journal')
+      const dir = outputDirectory({ sessionId, outputDirectory: join(this.journal.dir, 'outputs') })
+      await this.http.upload(
+        this.endpoint + '/runs/' + runId + '/outputs/' + id,
+        join(dir, id),
+        this.stopped.signal,
+      )
+    }
+    if (!job.outputLimitBytes) {
+      const text =
+        typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
+      if (text && Buffer.byteLength(text) > MAX_RESULT_BYTES)
+        message.content = preview(text, MAX_RESULT_BYTES)
+    }
+    return { role: 'tool', toolCallId: call.toolCallId, ...message }
+  }
   private async converse(job: Job, request: ChatRequest, signal: AbortSignal): Promise<ChatResponse> {
     const { runId, sessionId } = request
     try {
       const allowed = this.validate(job)
       const workspace = await this.options.workspaces?.resolve(job.workspace)
-      if (!request.messages?.length) throw new Error('Messages are required')
-      if (signal.aborted && (request.messages[0] as { role?: string }).role !== 'tool')
+      if (!request.messages?.length && !job.resumeContext) throw new Error('Messages are required')
+      if (signal.aborted && (request.messages[0] as { role?: string } | undefined)?.role !== 'tool')
         signal.throwIfAborted()
       for (;;) {
-        const response = await this.http.chat(request, this.stopped.signal, (e) => this.notify(e))
+        const response = await this.http
+          .chat(request, this.stopped.signal, (e) => this.notify(e))
+          .catch((error) => {
+            if (
+              job.outputLimitBytes &&
+              !signal.aborted &&
+              (!(error instanceof ChatRejected || error instanceof HttpError) ||
+                (job.resumeContext && error instanceof ChatRejected && error.code === 'RUN_ACTIVE'))
+            )
+              throw new ExchangeDisconnected(errorText(error))
+            throw error
+          })
         if (response.sessionId !== sessionId || response.runId !== runId)
           throw new Error('Mismatched chat response')
         if (terminal.has(response.status)) return response
@@ -272,7 +301,12 @@ export class AgentRunner {
             .catch(() => this.options.onStatus?.('Tool progress event could not be delivered'))
           const result = await this.journal.execute(sessionId, call, async () => {
             if (signal.aborted) return { status: 'FAILED', content: 'Cancelled before execution' }
-            return await allowed.get(call.name)!.execute(call.arguments, {
+            const outputFiles: string[] = []
+            const context = {
+              outputDirectory: join(this.journal.dir, 'outputs'),
+              outputLimitBytes: job.outputLimitBytes ?? defaultOutputLimit,
+              legacyPreview: !job.outputLimitBytes,
+              savedOutput: (id: string) => outputFiles.push(id),
               sessionId,
               runId,
               workspace,
@@ -280,13 +314,32 @@ export class AgentRunner {
               turnId: call.turnId,
               toolCallId: call.toolCallId,
               toolName: call.name,
-            })
+            }
+            const value = await allowed.get(call.name)!.execute(call.arguments, context)
+            if (!job.outputLimitBytes) return value
+            const text =
+              typeof value.content === 'string' ? value.content : JSON.stringify(value.content)
+            if (
+              text &&
+              Buffer.byteLength(text) > context.outputLimitBytes &&
+              !inlineNativeResult(call.name, value.content, context.outputLimitBytes)
+            ) {
+              const capture = new Capture(context)
+              try {
+                capture.append(Buffer.from(text))
+                return { ...value, content: capture.finish(), outputFiles }
+              } finally {
+                capture.close()
+              }
+            }
+            return { ...value, outputFiles }
           })
-          messages.push(toolMessage(call, result))
+          messages.push(await this.toolMessage(job, call, result))
         }
         request = { ...request, messages }
       }
     } catch (e) {
+      if (e instanceof ExchangeDisconnected) throw e
       return {
         runId,
         sessionId,
@@ -306,7 +359,8 @@ export class AgentRunner {
       (await load<Receipt>(file)) ??
       (await load<Receipt>(join(this.journal.dir, 'jobs', digest(runId) + '.json')))
     let response: ChatResponse
-    if (!receipt) {
+    if (job.resumeContext) response = await this.converse(job, { ...job.request, messages: [] }, signal)
+    else if (!receipt) {
       await save(file, { started: true })
       response = await this.converse(job, job.request, signal)
     } else if ('status' in receipt) response = receipt
@@ -420,7 +474,8 @@ export class AgentRunner {
       const messages = []
       for (const call of pending.toolCalls)
         messages.push(
-          toolMessage(
+          await this.toolMessage(
+            job,
             call,
             (await this.journal.recorded(session, call)) ??
               unknown('No saved result; inspect the actual effects'),

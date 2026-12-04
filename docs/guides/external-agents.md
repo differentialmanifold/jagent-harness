@@ -11,7 +11,7 @@ Let an external assistant delegate a goal to JAgent without operating the Consol
 3. Make Node.js 20 (20.19 or later) or Node.js 22.12+ available to that assistant. Set `JAGENT_SERVER_URL` to the Harness address and export the intended user’s Harness-issued `JAGENT_USER_TOKEN` in the assistant’s environment. The local URL defaults to `http://127.0.0.1:18181`. [Personal access](access.md)
 4. Ask the external assistant to use the JAgent Skill. For example:
 
-> Use JAgent to build and test a tiny Java TODO program. Ask mainbot to use my coding Runner. Follow its progress and report the verified result.
+> Use JAgent to build and test a tiny Go TODO program. Ask mainbot to use my coding Runner. Follow its progress and report the verified result.
 
 The Skill connects directly to your mainbot. You can use its first chat or start a new one. For work on a particular Runner or with a specialist, include that requirement in the message. mainbot handles Agent discovery, creation and delegation, and reports back in the same chat. You can follow the conversation under **Agents → mainbot → Chat**.
 

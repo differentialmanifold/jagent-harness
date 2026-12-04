@@ -77,6 +77,12 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		if err := tx.QueryRowContext(s.ctx, "SELECT pending,cancelled FROM harness_runs WHERE owner=$1 AND id=$2", owner, j.Request.Run).Scan(&raw, &stopped); err != nil {
 			return err
 		}
+		if len(in) == 0 && j.ResumeContext {
+			if stopped {
+				result.Status = "CANCELLED"
+			}
+			return nil
+		}
 		if err := json.Unmarshal([]byte(raw), &pending); err != nil {
 			return err
 		}
@@ -105,6 +111,11 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 					return invalid("Invalid or duplicate tool result")
 				}
 				used := pending[i]
+				content, err := boundedOutput(owner, j, used.Name, m.Content)
+				if err != nil {
+					return err
+				}
+				m.Content = content
 				pending = slices.Delete(pending, i, i+1)
 				if err := recordInput(s.ctx, tx, owner, j, used.Turn, m); err != nil {
 					return err
@@ -140,11 +151,20 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 	if err != nil {
 		return result, err
 	}
-	for {
+	if j.ResumeContext {
+		if err = s.waitRepair(ctx, owner, j); err != nil {
+			return result, err
+		}
+	}
+	for step := 0; ; step++ {
+		if j.RepairTarget != "" && step >= 16 {
+			return result, fail(409, "CONTEXT_RECOVERY_FAILED", "Recovery exceeded 16 diagnostic turns")
+		}
 		tools, system, err := s.projectPrompt(ctx, owner, j)
 		if err != nil {
 			return result, err
 		}
+		tools = append(tools, outputTool)
 		remote, err := s.mcpCatalog(ctx, owner, j, false)
 		if err != nil {
 			return result, err
@@ -154,10 +174,6 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				return result, invalid("Tool name collision")
 			}
 			tools = append(tools, remote[n].tool)
-		}
-		messages, err := s.preparedContext(ctx, owner, j, turn, system, tools, client)
-		if err != nil {
-			return result, err
 		}
 		repeats, err := s.failureStreak(ctx, owner, j.Request.Session)
 		if err != nil {
@@ -170,6 +186,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 			return result, fail(409, "NO_PROGRESS", message)
 		}
+		messages, prepareErr := s.preparedContext(ctx, owner, j, turn, system, tools, client)
 		if repeats == 3 {
 			messages = append(messages, model.Message{Role: "system", Content: "Three consecutive tool batches produced the same failure. Change your approach or explain the blocker."})
 		}
@@ -180,14 +197,18 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, err
 		}
 		var streamErr error
-		reply, err := client.Complete(ctx, messages, tools, func(kind, delta string) {
-			if streamErr == nil {
-				streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
-				if streamErr != nil {
-					cancel()
+		var reply model.Reply
+		err = prepareErr
+		if err == nil {
+			reply, err = client.Complete(ctx, messages, tools, func(kind, delta string) {
+				if streamErr == nil {
+					streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
+					if streamErr != nil {
+						cancel()
+					}
 				}
-			}
-		})
+			})
+		}
 		if streamErr != nil && !errors.Is(streamErr, context.Canceled) {
 			return result, streamErr
 		}
@@ -196,6 +217,14 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, nil
 		}
 		if err != nil {
+			if errors.Is(err, model.ErrContextLimit) || errors.Is(err, errCompaction) {
+				if err = s.beginRepair(ctx, owner, j, turn, err); err == nil {
+					err = s.waitRepair(ctx, owner, j)
+					if err == nil {
+						continue
+					}
+				}
+			}
 			if saved := s.recordFailure(ctx, owner, j, turn, err.Error()); saved != nil {
 				return result, saved
 			}
@@ -210,6 +239,9 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				return result, fail(502, "MODEL_ERROR", "Invalid tool call ID")
 			}
 			ids[raw.ID] = true
+			if !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == raw.Function.Name }) {
+				return result, fail(502, "MODEL_ERROR", "Model requested an unavailable tool")
+			}
 			item := call{ID: raw.ID, Turn: turn, Name: raw.Function.Name}
 			if err := json.Unmarshal([]byte(raw.Function.Arguments), &item.Arguments); err != nil || item.Arguments == nil {
 				return result, fail(502, "MODEL_ERROR", "Invalid tool arguments")
@@ -236,6 +268,15 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 		}
 		if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+			var chat string
+			e := tx.QueryRowContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2 RETURNING chat", owner, j.Request.Run).Scan(&chat)
+			if e == nil {
+				if err := addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "context_recovery_end", obj{"recoverySessionId": chat}); err != nil {
+					return err
+				}
+			} else if !errors.Is(e, sql.ErrNoRows) {
+				return e
+			}
 			if err := record(ctx, tx, owner, j, turn, reply.Message, details); err != nil {
 				return err
 			}
@@ -268,6 +309,10 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			if toolErr != nil {
 				status = "FAILED"
 				value = toolErr.Error()
+			}
+			value, err = boundedOutput(owner, j, sc.Name, value)
+			if err != nil {
+				return result, err
 			}
 			err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 				if err := record(ctx, tx, owner, j, turn, model.Message{Role: "tool", CallID: sc.ID, Content: textOf(value)}, obj{"status": status, "toolName": sc.Name}); err != nil {

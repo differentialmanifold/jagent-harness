@@ -5,6 +5,10 @@ export interface ToolDescriptor {
   parameters: object
 }
 export interface ToolContext {
+  legacyPreview?: boolean
+  savedOutput?: (id: string) => void
+  outputDirectory?: string
+  outputLimitBytes?: number
   sessionId: string
   runId: string
   signal: AbortSignal
@@ -14,6 +18,8 @@ export interface ToolContext {
   workspace?: string
 }
 export interface ToolResult {
+  /** Runner journal references, never included in chat messages. */
+  outputFiles?: string[]
   status: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN'
   content: unknown
   images?: { name: string; mediaType: string; url: string }[]
@@ -45,6 +51,8 @@ export interface ChatResponse {
   attachmentIds?: string[]
 }
 export interface Job {
+  resumeContext?: boolean
+  outputLimitBytes?: number
   runnerId: string
   workspace?: string
   request: ChatRequest

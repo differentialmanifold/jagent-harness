@@ -90,7 +90,7 @@ export class SshTunnel {
   exchange(
     path: string,
     headers: Record<string, string>,
-    body: string | undefined,
+    body: string | Readable | undefined,
     signal: AbortSignal,
   ) {
     if (this.closed) throw new Error('SSH tunnel is closed')
@@ -115,7 +115,8 @@ export class SshTunnel {
         },
       )
       req.on('error', reject)
-      req.end(body)
+      if (body instanceof Readable) body.on('error', (e) => req.destroy(e)).pipe(req)
+      else req.end(body)
     })
   }
 

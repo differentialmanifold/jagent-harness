@@ -97,7 +97,7 @@ function regex(pattern: string, literal: boolean, insensitive: boolean) {
   if (!literal && /\\(?:[0-9ceGhHnQERvVXZ]|k<)|\(\?(?:[=!>]|<[=!])/.test(pattern))
     throw new Error('Unsupported feature in portable regular expression')
   if (literal) return new RegExp(pattern.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), insensitive ? 'iu' : 'u')
-  // Java and ripgrep use Unicode character classes. JavaScript defaults \d and \w to ASCII.
+  // ripgrep uses Unicode character classes. JavaScript defaults \d and \w to ASCII.
   const word = '\\p{Alphabetic}\\p{Mark}\\p{Decimal_Number}\\p{Connector_Punctuation}\\p{Join_Control}'
   let inside = false
   const expanded = pattern.replace(/\\[\s\S]|[\[\]]/g, (token) => {

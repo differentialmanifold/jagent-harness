@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
@@ -233,7 +234,7 @@ func (s *Server) newProjectSession(ctx context.Context, owner, agent string, b s
 }
 
 func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgent string) error {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := getSession(ctx, tx, owner, session); err != nil {
 			return err
 		}
@@ -247,7 +248,7 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 				return invalid("Use the owning Agent conversation endpoint")
 			}
 			var busy bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status='RUNNING')", owner, agent).Scan(&busy); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND session=$2 AND status IN ('RUNNING','WAITING_REPAIR'))", owner, session).Scan(&busy); err != nil {
 				return err
 			}
 			if busy {
@@ -257,6 +258,13 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 			return sql.ErrNoRows
 		}
 		var active bool
+		var repairing bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND chat=$2)", owner, session).Scan(&repairing); err != nil {
+			return err
+		}
+		if repairing {
+			return fail(409, "RUN_ACTIVE", "Session is handling a context recovery")
+		}
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_runs WHERE owner=$1 AND session=$2 AND phase IN ('QUEUED','CLAIMED','RUNNING'))", owner, session).Scan(&active); err != nil {
 			return err
 		}
@@ -294,4 +302,8 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 		_, err = tx.ExecContext(ctx, "DELETE FROM harness_sessions WHERE owner=$1 AND id=$2", owner, session)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(outputDir(owner, session))
 }

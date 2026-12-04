@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { preview } from '../output.js'
+import { Capture } from '../capture.js'
 import { missing } from '../files.js'
 import { success, type Arguments, type ToolContext } from '../types.js'
 
@@ -81,39 +81,56 @@ export async function read(args: Arguments, ctx: ToolContext) {
       limit = integer(args.limit, 2000, 2000)
     const hash = createHash('sha256'),
       decoder = new TextDecoder('utf-8', { fatal: true })
-    const lines: string[] = []
-    let totalLines = 0,
-      remainder = '',
-      priorCR = false
+    const capture = new Capture(ctx)
+    let line = 1,
+      lines = 0,
+      endedCR = false,
+      hasText = false
     function consume(chunk: string) {
       if (!chunk) return
       if (chunk.includes('\0')) throw new Error('Expected a UTF-8 text file')
-      if (priorCR && chunk.startsWith('\n')) chunk = chunk.slice(1)
-      priorCR = chunk.endsWith('\r')
+      if (endedCR && chunk.startsWith('\n')) chunk = chunk.slice(1)
+      if (!chunk) {
+        endedCR = false
+        return
+      }
+      endedCR = chunk.endsWith('\r')
       const parts = chunk.split(/\r\n|\r|\n/)
-      parts[0] = remainder + parts[0]
-      remainder = parts.pop()!
-      for (const line of parts) if (++totalLines >= offset && lines.length < limit) lines.push(line)
+      for (const [i, part] of parts.entries()) {
+        const selected = line >= offset && line - offset < limit
+        if (selected && !hasText && (part || i < parts.length - 1)) {
+          if (lines > 0) capture.append(Buffer.from('\n'))
+          lines++
+        }
+        if (selected && part) capture.append(Buffer.from(part))
+        hasText ||= !!part
+        if (i < parts.length - 1) {
+          line++
+          hasText = false
+        }
+      }
     }
-    for await (const buffer of file.createReadStream({ autoClose: false, signal: ctx.signal })) {
-      hash.update(buffer)
-      consume(decoder.decode(buffer, { stream: true }))
+    try {
+      for await (const buffer of file.createReadStream({ autoClose: false, signal: ctx.signal })) {
+        hash.update(buffer)
+        consume(decoder.decode(buffer, { stream: true }))
+      }
+      consume(decoder.decode())
+      const totalLines = line - (hasText ? 0 : 1)
+      return success({
+        path: name,
+        type: 'text',
+        offset,
+        limit,
+        lines,
+        totalLines,
+        truncated: offset - 1 + lines < totalLines,
+        contentHash: hash.digest('hex'),
+        content: capture.finish(),
+      })
+    } finally {
+      capture.close()
     }
-    consume(decoder.decode())
-    if (remainder && ++totalLines >= offset && lines.length < limit) lines.push(remainder)
-    const selected = lines.join('\n')
-    const content = preview(selected, 8 * 1024)
-    return success({
-      path: name,
-      type: 'text',
-      offset,
-      limit,
-      lines: lines.length,
-      totalLines,
-      truncated: content !== selected || offset - 1 + lines.length < totalLines,
-      contentHash: hash.digest('hex'),
-      content,
-    })
   } finally {
     await file.close()
   }
