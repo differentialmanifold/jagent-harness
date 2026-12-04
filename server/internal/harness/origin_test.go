@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,29 +14,22 @@ import (
 )
 
 func TestRequestScheme(t *testing.T) {
-	proxy := netip.MustParsePrefix("192.0.2.10/32")
 	for _, tc := range []struct {
-		name                  string
-		trusted               netip.Prefix
-		peer, transport, want string
+		name, transport, want string
 		header                []string
 	}{
-		{"unconfigured", netip.Prefix{}, "192.0.2.10:80", "http", "http", []string{"https"}},
-		{"direct TLS", proxy, "192.0.2.11:80", "https", "https", []string{"http"}},
-		{"trusted HTTPS", proxy, "192.0.2.10:80", "http", "https", []string{"HTTPS"}},
-		{"trusted HTTP", proxy, "192.0.2.10:80", "https", "http", []string{"http"}},
-		{"absent", proxy, "192.0.2.10:80", "https", "https", nil},
-		{"invalid", proxy, "192.0.2.10:80", "http", "http", []string{"unknown"}},
-		{"list", proxy, "192.0.2.10:80", "http", "http", []string{"https, http"}},
-		{"repeated", proxy, "192.0.2.10:80", "http", "http", []string{"https", "http"}},
-		{"IPv6", netip.MustParsePrefix("::1/128"), "[::1]:80", "http", "https", []string{"https"}},
+		{"direct HTTP", "http", "http", nil},
+		{"direct HTTPS", "https", "https", nil},
+		{"forwarded HTTPS", "http", "https", []string{"HTTPS"}},
+		{"forwarded HTTP", "https", "http", []string{"http"}},
+		{"invalid", "https", "https", []string{"unknown"}},
+		{"list", "http", "http", []string{"https, http"}},
+		{"repeated", "http", "http", []string{"https", "http"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := Server{trustedProxy: tc.trusted}
 			r := httptest.NewRequest("GET", tc.transport+"://console.example/", nil)
-			r.RemoteAddr = tc.peer
 			r.Header["X-Forwarded-Proto"] = tc.header
-			if got := s.requestScheme(r); got != tc.want {
+			if got := requestScheme(r); got != tc.want {
 				t.Fatalf("scheme = %q, want %q", got, tc.want)
 			}
 		})
@@ -45,7 +37,6 @@ func TestRequestScheme(t *testing.T) {
 }
 
 func TestAccessBehindTLSProxy(t *testing.T) {
-	t.Setenv("JAGENT_TRUSTED_PROXY_CIDR", "192.0.2.10/32")
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +52,6 @@ func TestAccessBehindTLSProxy(t *testing.T) {
 	call := func(method, path, body, origin, site string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://console.example/api/v1/access/"+path, strings.NewReader(body))
-		r.RemoteAddr = "192.0.2.10:1234"
 		r.Header.Set("X-Forwarded-Proto", "https")
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Sec-Fetch-Site", site)
