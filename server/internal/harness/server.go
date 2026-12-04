@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"reflect"
 	"strconv"
@@ -21,21 +22,22 @@ import (
 )
 
 type Server struct {
-	bodyLimit  int64
-	cors       map[string]bool
-	compaction contextPolicy
-	mcp        map[string]cachedMCP
-	runnerMux  *http.ServeMux
-	db         *sql.DB
-	model      model.Client
-	mux        *http.ServeMux
-	ctx        context.Context
-	mu         sync.Mutex
-	waiting    map[string]chan struct{}
-	lookups    map[string]*lookup
-	running    map[string]context.CancelFunc
-	wg         sync.WaitGroup
-	Source     Source
+	trustedProxy netip.Prefix
+	bodyLimit    int64
+	cors         map[string]bool
+	compaction   contextPolicy
+	mcp          map[string]cachedMCP
+	runnerMux    *http.ServeMux
+	db           *sql.DB
+	model        model.Client
+	mux          *http.ServeMux
+	ctx          context.Context
+	mu           sync.Mutex
+	waiting      map[string]chan struct{}
+	lookups      map[string]*lookup
+	running      map[string]context.CancelFunc
+	wg           sync.WaitGroup
+	Source       Source
 }
 type Source struct {
 	Archive                   []byte
@@ -60,6 +62,12 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		origins[origin] = true
 	}
 	s := &Server{bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), runnerMux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
+	if cidr := os.Getenv("JAGENT_TRUSTED_PROXY_CIDR"); cidr != "" {
+		s.trustedProxy, err = netip.ParsePrefix(cidr)
+		if err != nil {
+			return nil, fmt.Errorf("JAGENT_TRUSTED_PROXY_CIDR: %w", err)
+		}
+	}
 	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
 	if err := s.interruptAbandoned(ctx); err != nil {
 		return nil, err
@@ -210,45 +218,23 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	})
 }
 
-// requestScheme reports the URL scheme the browser used to reach the Harness.
-// When TLS terminates at a reverse proxy, the backend receives plain HTTP, so
-// r.TLS is nil even though the browser used HTTPS. Proxies report the original
-// scheme in X-Forwarded-Proto (or X-Forwarded-Ssl); honor those when present,
-// otherwise fall back to the connection itself. Only http/https are accepted.
-func requestScheme(r *http.Request) string {
-	if r == nil {
-		return "http"
-	}
-	if proto := forwardedScheme(r.Header); proto != "" {
-		return proto
+// The trusted proxy overwrites X-Forwarded-Proto with one external scheme.
+func (s *Server) requestScheme(r *http.Request) string {
+	if proto := r.Header.Values("X-Forwarded-Proto"); s.trustedProxy.IsValid() && len(proto) == 1 {
+		peer, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err == nil && s.trustedProxy.Contains(peer.Addr().Unmap()) {
+			switch strings.ToLower(strings.TrimSpace(proto[0])) {
+			case "https":
+				return "https"
+			case "http":
+				return "http"
+			}
+		}
 	}
 	if r.TLS != nil {
 		return "https"
 	}
 	return "http"
-}
-
-func forwardedScheme(h http.Header) string {
-	if v := firstHeaderToken(h, "X-Forwarded-Proto"); v != "" {
-		switch strings.ToLower(v) {
-		case "http", "https":
-			return strings.ToLower(v)
-		}
-		return "" // malformed value: ignore, do not guess
-	}
-	switch strings.ToLower(strings.TrimSpace(h.Get("X-Forwarded-Ssl"))) {
-	case "on", "1", "https":
-		return "https"
-	}
-	return ""
-}
-
-func firstHeaderToken(h http.Header, key string) string {
-	v := h.Get(key)
-	if i := strings.IndexByte(v, ','); i >= 0 {
-		v = v[:i]
-	}
-	return strings.TrimSpace(v)
 }
 
 func (s *Server) authorize(c *request, mode access) error {
@@ -258,7 +244,7 @@ func (s *Server) authorize(c *request, mode access) error {
 	c.bearer, _ = strings.CutPrefix(c.Header.Get("Authorization"), "Bearer ")
 	mutation := c.Method != "GET" && c.Method != "HEAD" && c.Method != "OPTIONS"
 	if mutation && (mode == public || c.cookie != "" && c.bearer == "") {
-		scheme := requestScheme(c.Request)
+		scheme := s.requestScheme(c.Request)
 		origin := c.Header.Get("Origin")
 		if c.Header.Get("Sec-Fetch-Site") == "cross-site" || origin != "" && !strings.EqualFold(origin, scheme+"://"+c.Host) {
 			return fail(403, "CSRF", "Cross-origin access is not allowed")
