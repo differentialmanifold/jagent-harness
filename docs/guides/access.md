@@ -25,7 +25,9 @@ The output file contains `JAGENT_USER_TOKEN`. Its permissions are restricted to 
 
 ## Remote Harness and frontend, local Runner
 
-Host the Console and `/api/` under one public origin. Forward `/api/` to the Harness without injecting a shared Authorization header. Preserve the browser's Cookie, original Host and request scheme; configure trusted reverse-proxy forwarding if TLS terminates at a proxy. Disable SSE buffering. See [Console hosting](../../console/README.md).
+Host the Console and `/api/` under one public origin. Preserve cookies and the original Host, disable SSE buffering, and forward each user's own credentials. See [Console hosting](../../console/README.md).
+
+When a proxy terminates TLS, set `JAGENT_TRUSTED_PROXY_CIDR` on the Harness to the immediate proxy's source address range (e.g. `127.0.0.1/32` for a local IPv4 proxy). The public-facing proxy must overwrite `X-Forwarded-Proto` with a single `http` or `https` value from the browser connection. If the Console server relays requests between that proxy and the Harness, restrict access to the relay to the trusted proxy. By default the Harness uses its own connection's TLS state.
 
 On the user's computer, [install the npm CLI](../../QUICK_START.md#use-a-remote-harness), then run:
 
