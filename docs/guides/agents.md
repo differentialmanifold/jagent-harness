@@ -16,9 +16,9 @@ The Console opens mainbot by default. Tell it your goal, including any need for 
 
 In the Agent's **Chat**, send:
 
-> Build a tiny Java TODO program that can add a task, list tasks, and mark a task complete. Keep tasks in memory; no UI or dependencies. Run a small test covering those three operations, fix any failures, and tell me where the files are and whether the test passed.
+> Build a tiny Go TODO program that can add a task, list tasks, and mark a task complete. Keep tasks in memory; no UI or dependencies. Run a small test covering those three operations, fix any failures, and tell me where the files are and whether the test passed.
 
-The Runner needs `java` and `javac` on its PATH, as in the quick start.
+The Runner needs `go` on its PATH, as in the quick start.
 
 The Agent chooses how to solve the request. Open its **Projects** tab to see the project and tool execution. Return to the Agent's **Chat** for the result. A “started” update is followed by the result once the project finishes.
 
@@ -119,7 +119,7 @@ Replies from other Agents and background project events appear as expandable pro
 - **Configuration → Tools** selects this Agent's own server-side operations. The **Bound Runner** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
 - **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
-**Pause Agent** prevents new decisions and stops its current turn. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each Agent runs one decision at a time; independent project work can proceed concurrently. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
+**Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
 
 Every Agent has six work tools, with operations described directly in their schemas:
 
@@ -145,3 +145,9 @@ Core planning rules are always present; no Skill must be read to enable these to
 See [Memory and learning](knowledge.md) for reviews and undo, or [External Agent access](external-agents.md) to submit goals from another assistant.
 
 If work does not start, check that the model supports tool calls and the selected Runner is online. If a command fails, open the project chat for its error and ask the Agent to resolve it.
+
+## Tool output and conversation recovery
+
+Agent and Project conversations keep up to 128 KiB (131,072 bytes) of text from a single tool call inline. Larger results are saved as immutable snapshots. Use `tool_output` to search a snapshot or read a byte range. Mainbot can change the limit for new runs in a Project with `projects.outputLimit`.
+
+When ordinary compaction cannot fit a request or the provider rejects its context length, mainbot opens a recovery chat for that session. It can shorten selected message text while preserving the originals by reference. The paused session resumes at its model call. Other chats can continue throughout recovery.

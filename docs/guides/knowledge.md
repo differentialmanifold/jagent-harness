@@ -6,7 +6,7 @@ An Agent keeps knowledge across conversations. Use memory for stable preferences
 
 ## Try it
 
-1. In Agent Chat, say: “Remember that I prefer small Java examples without dependencies.” Open **Knowledge → Memory** to inspect what was saved.
+1. In Agent Chat, say: “Remember that I prefer small Go examples without dependencies.” Open **Knowledge → Memory** to inspect what was saved.
 2. Complete and verify a task, then say: “Save the verified way you built and tested this example as a reusable Skill.” Open **Knowledge → Skills & learning** to read the method.
 3. Start another conversation and ask for a related task. Inspect the tool trace to see whether the Agent loads the Skill; listing a Skill does not mean it has been read.
 

@@ -64,6 +64,9 @@ type wireTool struct {
 
 func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, emit func(string, string)) (Reply, error) {
 	cfg := c.Config
+	if err := CheckBudget(messages, tools, cfg.Window); err != nil {
+		return Reply{}, err
+	}
 	request := map[string]any{"model": cfg.Model, "messages": messages, "stream": cfg.Stream}
 	if cfg.Temperature != nil {
 		request["temperature"] = *cfg.Temperature
@@ -121,7 +124,11 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 		}
 		retry := true
 		if err == nil {
+			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
+			if contextRejection(resp.StatusCode, detail) {
+				return Reply{}, fmt.Errorf("%w: provider returned HTTP %d", ErrContextLimit, resp.StatusCode)
+			}
 			err = fmt.Errorf("model returned HTTP %d", resp.StatusCode)
 			retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode >= 500
 		}
@@ -175,6 +182,9 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 			return reply, err
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+			if contextRejection(400, []byte(data)) {
+				return reply, ErrContextLimit
+			}
 			return reply, errors.New("provider reported a stream error")
 		}
 		if chunk.Usage != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
 type reviewEvidence struct {
@@ -155,18 +156,26 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 	return "Saved: " + str(op, "reason"), err
 }
 func (s *Server) startReview(ctx context.Context, owner string, r receipt) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, r.ID)
-	if err != nil {
-		return err
+	reviewCtx, cancel := context.WithCancel(ctx)
+	id := key(owner, "run", r.Run)
+	s.mu.Lock()
+	s.running[id] = cancel
+	s.mu.Unlock()
+	release := func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.running, id)
+		s.mu.Unlock()
 	}
-	n, err := res.RowsAffected()
-	if err != nil || n == 0 {
+	if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error { return claimDecision(ctx, tx, owner, r) }); err != nil {
+		release()
 		return err
 	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		answer, err := s.review(ctx, owner, r)
+		defer release()
+		answer, err := s.review(reviewCtx, owner, r)
 		status, problem := "DONE", ""
 		if err != nil {
 			status, problem, answer = "FAILED", err.Error(), ""

@@ -218,6 +218,9 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	return tools, strings.Join(instructions, "\n\n"), nil
 }
 func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (any, error) {
+	if sc.Name == outputTool.Name {
+		return readOutput(ctx, owner, j, sc.Arguments)
+	}
 	if j.Agent != "" {
 		return s.personalTool(ctx, owner, j, sc)
 	}

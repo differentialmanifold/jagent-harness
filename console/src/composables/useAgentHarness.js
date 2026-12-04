@@ -798,7 +798,7 @@ export function useAgentHarness({ autoStart = true, onSessionMissing = () => {},
       if (!options.replay) {
         appendStreamingReasoning(event, payload, state)
       }
-    } else if (type === 'message_end') {
+    } else if (type === 'message_end' || type === 'context_message_repaired') {
       mergeMessage(payload.message && { ...payload.message }, state)
     } else if (type === 'tool_execution_start') {
       startToolExecution(event, payload, state)

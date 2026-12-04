@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, delimiter } from 'node:path'
-import { OutputTail } from '../output.js'
+import { Capture } from '../capture.js'
 import { digest } from '../files.js'
 import type { Arguments, ToolContext, ToolResult } from '../types.js'
 import { display, integer, location, text } from './files.js'
@@ -48,20 +48,34 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
     2147483,
   )
   const windows = process.platform === 'win32'
-  const child = spawn(windows ? gitBash() : '/bin/sh', windows ? ['-l', '-c', windowsCommand] : ['-lc', command], {
-    cwd,
-    windowsHide: true,
-    detached: !windows,
-    env: {
-      ...process.env,
-      ...(windows ? { CHERE_INVOKING: '1' } : {}),
-      PLAYWRIGHT_CLI_SESSION: 'ja-' + digest(ctx.sessionId).slice(0, 20),
+  const child = spawn(
+    windows ? gitBash() : '/bin/sh',
+    windows ? ['-l', '-c', windowsCommand] : ['-lc', command],
+    {
+      cwd,
+      windowsHide: true,
+      detached: !windows,
+      env: {
+        ...process.env,
+        ...(windows ? { CHERE_INVOKING: '1' } : {}),
+        PLAYWRIGHT_CLI_SESSION: 'ja-' + digest(ctx.sessionId).slice(0, 20),
+      },
     },
-  })
-  const stdout = new OutputTail(6 * 1024)
-  const stderr = new OutputTail(6 * 1024)
-  child.stdout.on('data', (chunk: Buffer) => stdout.append(chunk))
-  child.stderr.on('data', (chunk: Buffer) => stderr.append(chunk))
+  )
+  const stdout = new Capture(ctx)
+  const stderr = new Capture(ctx)
+  let captureError: unknown
+  function capture(output: Capture, chunk: Buffer) {
+    if (captureError) return
+    try {
+      output.append(chunk)
+    } catch (error) {
+      captureError = error
+      stop()
+    }
+  }
+  child.stdout.on('data', (chunk: Buffer) => capture(stdout, chunk))
+  child.stderr.on('data', (chunk: Buffer) => capture(stderr, chunk))
   const closed = new Promise<number | null>((done, fail) => {
     child.once('error', fail)
     child.once('close', done)
@@ -87,6 +101,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
   ctx.signal.addEventListener('abort', stop, { once: true })
   try {
     const exitCode = (await closed) ?? -1
+    if (captureError) throw captureError
     return {
       status: ctx.signal.aborted || timedOut ? 'UNKNOWN' : exitCode === 0 ? 'SUCCEEDED' : 'FAILED',
       content: {
@@ -94,11 +109,13 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
         cwd: display(ctx, cwd),
         timedOut,
         exitCode,
-        stdout: stdout.text(),
-        stderr: stderr.text(),
+        stdout: stdout.finish(),
+        stderr: stderr.finish(),
       },
     }
   } finally {
+    stdout.close()
+    stderr.close()
     clearTimeout(timer)
     ctx.signal.removeEventListener('abort', stop)
   }

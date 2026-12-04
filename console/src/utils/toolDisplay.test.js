@@ -13,9 +13,9 @@ test('summarizes the clean find and grep schemas', () => {
   assert.equal(
     summarizeToolArguments({
       name: 'find',
-      argumentsJson: JSON.stringify({ pattern: '**/*.java', path: 'src' })
+      argumentsJson: JSON.stringify({ pattern: '**/*.go', path: 'src' })
     }),
-    '**/*.java in src'
+    '**/*.go in src'
   )
   assert.equal(
     summarizeToolArguments({
@@ -23,12 +23,12 @@ test('summarizes the clean find and grep schemas', () => {
       argumentsJson: JSON.stringify({
         pattern: 'a+b',
         path: '.',
-        glob: '*.java',
+        glob: '*.go',
         literal: true,
         ignoreCase: true
       })
     }),
-    '"a+b" in . · *.java · literal · ignore case'
+    '"a+b" in . · *.go · literal · ignore case'
   )
 })
 
@@ -37,35 +37,35 @@ test('shows truncation and the selected search backend', () => {
     toolMessageSubtitle({
       toolName: 'find',
       content: JSON.stringify({
-        pattern: '*.java',
+        pattern: '*.go',
         path: '.',
-        files: ['App.java'],
+        files: ['app.go'],
         truncated: true,
         engine: 'ripgrep'
       })
     }),
-    '*.java in . | 1+ files | rg'
+    '*.go in . | 1+ files | rg'
   )
   assert.equal(
     toolMessageSubtitle({
       toolName: 'grep',
       argumentsJson: JSON.stringify({
-        pattern: 'class',
+        pattern: 'func',
         path: 'src',
-        glob: '*.java',
+        glob: '*.go',
         literal: true,
         ignoreCase: true
       }),
       content: JSON.stringify({
-        pattern: 'class',
+        pattern: 'func',
         path: 'src',
-        glob: '*.java',
+        glob: '*.go',
         matches: [],
         truncated: false,
         engine: 'node'
       })
     }),
-    '"class" in src · *.java · literal · ignore case | 0 matches | Node.js fallback'
+    '"func" in src · *.go · literal · ignore case | 0 matches | Node.js fallback'
   )
 })
 
@@ -82,19 +82,19 @@ test('renders compact string file results', () => {
   const items = toolResultItems({
     toolName: 'find',
     content: JSON.stringify({
-      files: ['src/App.java', 'src/AppTest.java']
+      files: ['src/app.go', 'src/app_test.go']
     })
   })
 
   assert.deepEqual(items, [
     {
-      key: '0:src/App.java:',
-      title: 'src/App.java',
+      key: '0:src/app.go:',
+      title: 'src/app.go',
       detail: ''
     },
     {
-      key: '1:src/AppTest.java:',
-      title: 'src/AppTest.java',
+      key: '1:src/app_test.go:',
+      title: 'src/app_test.go',
       detail: ''
     }
   ])

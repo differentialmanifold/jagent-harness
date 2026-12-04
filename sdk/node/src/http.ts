@@ -1,7 +1,16 @@
+import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
 import type { ChatRequest, ChatResponse } from './types.js'
 import type { SshTunnel } from './ssh.js'
+export class ChatRejected extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -53,6 +62,34 @@ export class Harness {
     if (!res.ok) throw new HttpError(res.status, (await res.text()).slice(0, 1500))
     return res
   }
+  async upload(path: string, file: string, signal: AbortSignal) {
+    if (!this.identity) throw new Error('Runner identity required')
+    const route = '/api/v1/' + path
+    const headers = {
+      Authorization: 'Bearer ' + this.token,
+      'X-Runner-Id': this.identity.runnerId,
+      'X-Runner-Secret': this.identity.secret,
+      'Content-Type': 'application/octet-stream',
+    }
+    const stream = createReadStream(file)
+    try {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      const response = this.tunnel
+        ? await this.tunnel.exchange(route, headers, stream, deadline)
+        : await fetch(this.server + route, {
+            method: 'POST',
+            headers,
+            signal: deadline,
+            body: Readable.toWeb(stream),
+            duplex: 'half',
+            redirect: 'error',
+          } as RequestInit)
+      if (!response.ok) throw new HttpError(response.status, (await response.text()).slice(0, 1500))
+      await response.text()
+    } finally {
+      stream.destroy()
+    }
+  }
   async download(path: string, limit: number, signal: AbortSignal) {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(30000)])
     const res = await this.exchange(path, undefined, 'application/zip', timeout)
@@ -101,7 +138,8 @@ export class Harness {
           if (data.length) {
             const event = JSON.parse(data.join('\n'))
             if (type === 'response') return event as ChatResponse
-            if (type === 'error') throw new Error(event.message ?? 'Harness stream failed')
+            if (type === 'error')
+              throw new ChatRejected(event.code, event.message ?? 'Harness stream failed')
             onEvent?.(event)
           }
           type = ''

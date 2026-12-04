@@ -5,12 +5,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, readFile, writeFile, mkdir, link, realpath } from 'node:fs/promises'
 import { codingEnvironment, LocalWorkspaces } from '../dist/index.js'
+import { outputDirectory } from '../dist/capture.js'
 import { search, ripgrep } from '../dist/coding/search.js'
 async function fixture(t) {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), 'jagent-node-tools-')))
   t.after(() => rm(workspace, { recursive: true, force: true }))
   const ctx = {
     workspace,
+    outputDirectory: join(workspace, '.test-outputs'),
     sessionId: 'ses_fixture',
     runId: 'run_fixture',
     signal: new AbortController().signal,
@@ -140,8 +142,8 @@ test('bash exposes isolated browser session, errors, timeout and cancellation', 
   assert.equal(timeout.content.timedOut, true)
 })
 
-test('million-character shell results drain to bounded UTF-8 tails on both pipes', async (t) => {
-  const { call } = await fixture(t)
+test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) => {
+  const { call, ctx } = await fixture(t)
   const command =
     "node -e \"const s='界😀'.repeat(350000);process.stdout.write(s+'STDOUT-END');process.stderr.write(s+'STDERR-END');process.exitCode=7\""
   const result = await call('bash', { command })
@@ -151,11 +153,10 @@ test('million-character shell results drain to bounded UTF-8 tails on both pipes
     ['stdout', 'STDOUT-END'],
     ['stderr', 'STDERR-END'],
   ]) {
-    const output = result.content[stream]
-    assert.ok(Buffer.byteLength(output) <= 6 * 1024)
-    assert.ok(output.startsWith('[output truncated'))
-    assert.ok(output.endsWith(end))
-    assert.ok(!output.includes('\uFFFD'))
+    const ref = result.content[stream]
+    const saved = await readFile(join(outputDirectory(ctx), ref.outputId), 'utf8')
+    assert.equal(saved, '界😀'.repeat(350000) + end)
+    assert.equal(ref.bytes, Buffer.byteLength(saved))
   }
 })
 
@@ -169,10 +170,11 @@ test('minified files produce bounded search pages and readable file metadata', a
   assert.equal(file.contentHash, createHash('sha256').update(content).digest('hex'))
   assert.equal(file.truncated, true)
   assert.equal(file.totalLines, 81)
-  assert.ok(Buffer.byteLength(file.content) <= 8192)
+  assert.equal(await readFile(join(outputDirectory(ctx), file.content.outputId), 'utf8'), large)
   for (const engine of new Set([undefined, ripgrep()])) {
-    const { matches, truncated, hint } = (await search('grep', engine, { pattern: 'ma[t]ch', ignoreCase: true, path }, ctx))
-      .content
+    const { matches, truncated, hint } = (
+      await search('grep', engine, { pattern: 'ma[t]ch', ignoreCase: true, path }, ctx)
+    ).content
     assert.equal(truncated, true)
     assert.equal(matches.length, 10)
     assert.match(hint, /narrow/i)
@@ -185,4 +187,19 @@ test('minified files produce bounded search pages and readable file metadata', a
       assert.ok(/match/i.test(preview) && !preview.includes('\uFFFD'))
     }
   }
+})
+
+test('read applies the inline byte limit to the requested range', async (t) => {
+  const { workspace, ctx, call } = await fixture(t)
+  const text = 'a'.repeat(131072)
+  await writeFile(join(workspace, 'large.txt'), text + '\n' + text + 'b\nshort')
+  const read = async (offset) =>
+    (await call('read', { path: 'large.txt', offset, limit: 1 })).content.content
+  assert.equal(await read(1), text)
+  const ref = await read(2)
+  assert.equal(ref.bytes, 131073)
+  assert.equal(await readFile(join(outputDirectory(ctx), ref.outputId), 'utf8'), text + 'b')
+  assert.equal(await read(3), 'short')
+  ctx.outputLimitBytes = 256 * 1024
+  assert.equal(await read(2), text + 'b')
 })

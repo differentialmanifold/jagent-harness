@@ -234,6 +234,33 @@
     }
   } ],
   "agents" : [ {
+  "operation": "agents.repairConversation",
+  "description": "Inspect repairable context. With messageId, read the original message text as a snapshot. Add shorter content and a reason to update its text in place.",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "beforeSeq": {
+        "type": "integer"
+      },
+      "messageId": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ],
+    "additionalProperties": false
+  }
+}, {
     "operation" : "agents.list",
     "description" : "List this user's Agents and defaults. Use the ordinary agents tool for delegation.",
     "argumentsSchema" : {
@@ -582,6 +609,51 @@
     }
   } ],
   "projects" : [ {
+  "operation": "projects.repairSession",
+  "description": "Inspect or repair Project session text. Omit messageId to list messages. Supply messageId for an immutable snapshot or add shorter content and a reason to update the message.",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "beforeSeq": {
+        "type": "integer"
+      },
+      "messageId": {
+        "type": "string"
+      },
+      "content": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ],
+    "additionalProperties": false
+  }
+}, {
+  "operation": "projects.outputLimit",
+  "description": "Inspect or set this Project\u2019s inline tool output limit in bytes (default 131072). Takes effect on subsequent runs.",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "bytes": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sessionId"
+    ],
+    "additionalProperties": false
+  }
+}, {
     "operation" : "projects.list",
     "description" : "List project sessions. Omit ownerAgentId for the user's own projects; supply an Agent ID for its projects. Sessions with the same projectId belong to one project.",
     "argumentsSchema" : {

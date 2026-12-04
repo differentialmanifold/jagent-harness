@@ -27,7 +27,6 @@ Run the checks relevant to a change during development; CI runs the full build o
 
 | Directory | Responsibility |
 | --- | --- |
-| `legacy/java/` | Removable Java comparison baseline and its original tests |
 | `sdk/node/` | npm CLI, Runner SDK and native coding tools |
 | `server/` | Go HTTP server, model runtime, orchestration and persistence |
 | `console/` | Web frontend |

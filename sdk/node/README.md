@@ -15,7 +15,7 @@ npm install --global jagent
 jagent runner --server https://harness.example.com --credentials /path/to/user.env
 ```
 
-Before publication or in an isolated network, install a supplied tarball with `npm install --global /path/to/jagent-0.2.0.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
+Before publication or in an isolated network, install a supplied tarball with `npm install --global /path/to/jagent-0.2.1.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
 
 ## Connect through SSH
 

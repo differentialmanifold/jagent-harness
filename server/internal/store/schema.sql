@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS harness_inbox (
     owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,session TEXT NOT NULL,source TEXT NOT NULL,body TEXT NOT NULL,
     status TEXT NOT NULL,answer TEXT NOT NULL,error TEXT NOT NULL,created BIGINT NOT NULL,run TEXT NOT NULL,PRIMARY KEY(owner,id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS harness_agent_decision ON harness_inbox(owner,agent) WHERE status='RUNNING';
+DROP INDEX IF EXISTS harness_agent_decision;
+CREATE UNIQUE INDEX IF NOT EXISTS harness_session_decision ON harness_inbox(owner,session) WHERE status IN ('RUNNING','WAITING_REPAIR');
 CREATE INDEX IF NOT EXISTS harness_inbox_session ON harness_inbox(owner,session,created,id);
 CREATE TABLE IF NOT EXISTS harness_delegations (
     owner TEXT NOT NULL,run TEXT NOT NULL,agent TEXT NOT NULL,conversation TEXT NOT NULL,task TEXT NOT NULL,read_only BOOLEAN NOT NULL,PRIMARY KEY(owner,run)
@@ -103,3 +104,13 @@ CREATE TABLE IF NOT EXISTS harness_chat_origins(owner TEXT NOT NULL,id TEXT NOT 
 CREATE TABLE IF NOT EXISTS harness_closed_inputs(owner TEXT NOT NULL,run TEXT NOT NULL,PRIMARY KEY(owner,run));
 
 CREATE TABLE IF NOT EXISTS harness_event_cursor(owner TEXT NOT NULL,session TEXT NOT NULL,id TEXT NOT NULL,seq BIGINT NOT NULL,PRIMARY KEY(owner,session,id));
+
+CREATE TABLE IF NOT EXISTS harness_project_output_limits (
+ owner TEXT NOT NULL, project TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(owner,project)
+);
+-- A recovery receipt is a normal visible mainbot conversation. This checkpoint
+-- identifies the model exchange that can resume without replaying tool input.
+CREATE TABLE IF NOT EXISTS harness_context_recoveries (
+ owner TEXT NOT NULL, run TEXT NOT NULL, session TEXT NOT NULL, turn TEXT NOT NULL,
+ receipt TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY(owner,run), UNIQUE(owner,chat)
+);
