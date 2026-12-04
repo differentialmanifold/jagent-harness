@@ -210,6 +210,47 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	})
 }
 
+// requestScheme reports the URL scheme the browser used to reach the Harness.
+// When TLS terminates at a reverse proxy, the backend receives plain HTTP, so
+// r.TLS is nil even though the browser used HTTPS. Proxies report the original
+// scheme in X-Forwarded-Proto (or X-Forwarded-Ssl); honor those when present,
+// otherwise fall back to the connection itself. Only http/https are accepted.
+func requestScheme(r *http.Request) string {
+	if r == nil {
+		return "http"
+	}
+	if proto := forwardedScheme(r.Header); proto != "" {
+		return proto
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+func forwardedScheme(h http.Header) string {
+	if v := firstHeaderToken(h, "X-Forwarded-Proto"); v != "" {
+		switch strings.ToLower(v) {
+		case "http", "https":
+			return strings.ToLower(v)
+		}
+		return "" // malformed value: ignore, do not guess
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("X-Forwarded-Ssl"))) {
+	case "on", "1", "https":
+		return "https"
+	}
+	return ""
+}
+
+func firstHeaderToken(h http.Header, key string) string {
+	v := h.Get(key)
+	if i := strings.IndexByte(v, ','); i >= 0 {
+		v = v[:i]
+	}
+	return strings.TrimSpace(v)
+}
+
 func (s *Server) authorize(c *request, mode access) error {
 	if k, err := c.Cookie("jagent_session"); err == nil {
 		c.cookie = k.Value
@@ -217,10 +258,7 @@ func (s *Server) authorize(c *request, mode access) error {
 	c.bearer, _ = strings.CutPrefix(c.Header.Get("Authorization"), "Bearer ")
 	mutation := c.Method != "GET" && c.Method != "HEAD" && c.Method != "OPTIONS"
 	if mutation && (mode == public || c.cookie != "" && c.bearer == "") {
-		scheme := "http"
-		if c.TLS != nil {
-			scheme = "https"
-		}
+		scheme := requestScheme(c.Request)
 		origin := c.Header.Get("Origin")
 		if c.Header.Get("Sec-Fetch-Site") == "cross-site" || origin != "" && !strings.EqualFold(origin, scheme+"://"+c.Host) {
 			return fail(403, "CSRF", "Cross-origin access is not allowed")

@@ -17,7 +17,7 @@ func (s *Server) accessRoutes() {
 	s.route("GET /access/identity", bearerOnly, func(c *request) (any, error) { return c.user, nil })
 	s.route("GET /access/status", public, func(c *request) (any, error) {
 		user, err := store.ByCookie(c.Context(), s.db, c.cookie)
-		result := obj{"authenticated": false, "mainbotOnline": false, "insecure": c.TLS == nil}
+		result := obj{"authenticated": false, "mainbotOnline": false, "insecure": requestScheme(c.Request) != "https"}
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		}
@@ -117,7 +117,7 @@ func consoleHeader(c *request) error {
 }
 func pairExpired() error { return fail(410, "PAIR_EXPIRED", "Pairing code expired or already used") }
 func cookie(c *request, value string, age int) {
-	http.SetCookie(c.w, &http.Cookie{Name: "jagent_session", Path: "/", Value: value, HttpOnly: true, Secure: c.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: age})
+	http.SetCookie(c.w, &http.Cookie{Name: "jagent_session", Path: "/", Value: value, HttpOnly: true, Secure: requestScheme(c.Request) == "https", SameSite: http.SameSiteStrictMode, MaxAge: age})
 }
 func (s *Server) ticket(c *request, hash any) (any, error) {
 	ticket := store.Secret("jht_")
