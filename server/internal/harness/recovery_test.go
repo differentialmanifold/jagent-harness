@@ -158,6 +158,137 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 	}
 }
 
+type recoveryTurnRig struct {
+	s      *Server
+	db     *sql.DB
+	j      job
+	target string
+	output string
+	calls  atomic.Int32
+}
+
+func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *recoveryTurnRig {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	t.Setenv("JAGENT_OUTPUT_DIR", filepath.Join(root, "outputs"))
+	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(root, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	r := &recoveryTurnRig{db: db}
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, httpReq *http.Request) {
+		var req struct{ Messages []model.Message }
+		if err := json.NewDecoder(httpReq.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply(r.calls.Add(1))}}})
+	}))
+	t.Cleanup(provider.Close)
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 128000, Attempts: 1}, HTTP: provider.Client()}
+	lifetime, cancel := context.WithCancel(ctx)
+	s, err := New(lifetime, db, client, Source{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); s.Wait() })
+	const owner = "local"
+	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','local',true,'test',0)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ensureMain(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", mainbot).Scan(&r.target); err != nil {
+		t.Fatal(err)
+	}
+	var work conversation
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		var err error
+		work, err = newConversation(ctx, tx, owner, mainbot, "Recovery run")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := writeOutput(owner, r.target, strings.NewReader("diagnostic snapshot"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.output = str(ref, "outputId")
+	const run = "run_recovery_turns"
+	r.j = job{Agent: mainbot, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
+	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,runner,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, run, jsonString(client.Config), int64(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	const inbox = "inbox_recovery_turns"
+	receiptBody := receipt{ID: inbox, Agent: mainbot, Session: work.ID, Source: "USER", Run: run, Text: "Continue the task"}
+	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6)", owner, inbox, mainbot, work.ID, jsonString(receiptBody), run); err != nil {
+		t.Fatal(err)
+	}
+	r.s = s
+	return r
+}
+
+func (r *recoveryTurnRig) diagnostic(call int32) model.Message {
+	return model.Message{Role: "assistant", Calls: []model.Call{{ID: fmt.Sprintf("call-%d", call), Type: "function", Function: model.Function{Name: outputTool.Name, Arguments: jsonString(obj{"sessionId": r.target, "outputId": r.output})}}}}
+}
+
+func TestRecoveryBoundaryAllowsFinalText(t *testing.T) {
+	var rig *recoveryTurnRig
+	rig = newRecoveryTurnRig(t, func(call int32) model.Message {
+		if call <= maxRepairTurns {
+			return rig.diagnostic(call)
+		}
+		return model.Message{Role: "assistant", Content: "recovered answer"}
+	})
+	res, err := rig.s.advance("local", rig.j, rig.j.Request.Messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "COMPLETED" || res.Answer != "recovered answer" {
+		t.Fatalf("status %s answer %q", res.Status, res.Answer)
+	}
+	if err = rig.s.finish(t.Context(), "local", rig.j, res); err != nil {
+		t.Fatal(err)
+	}
+	r, err := getReceipt(t.Context(), rig.db, "local", "inbox_recovery_turns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Status != "DONE" || r.Answer != "recovered answer" {
+		t.Fatalf("receipt %s answer %q", r.Status, r.Answer)
+	}
+	if got := rig.calls.Load(); got != maxRepairTurns+1 {
+		t.Fatalf("model calls %d, want %d", got, maxRepairTurns+1)
+	}
+}
+
+func TestRecoveryBoundaryRejectsToolReply(t *testing.T) {
+	var rig *recoveryTurnRig
+	rig = newRecoveryTurnRig(t, func(call int32) model.Message { return rig.diagnostic(call) })
+	_, err := rig.s.advance("local", rig.j, rig.j.Request.Messages)
+	p := problemFor(err)
+	if err == nil || p.Status != 409 || p.Code != "CONTEXT_RECOVERY_FAILED" || p.Message != "Recovery exceeded 16 diagnostic turns" {
+		t.Fatalf("got %v, want 409 CONTEXT_RECOVERY_FAILED", err)
+	}
+	if got := rig.calls.Load(); got != maxRepairTurns+1 {
+		t.Fatalf("model calls %d, want %d", got, maxRepairTurns+1)
+	}
+	var tools int
+	if err = rig.db.QueryRow("SELECT COUNT(*) FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.run=$2 AND x.role='tool'", "local", rig.j.Request.Run).Scan(&tools); err != nil {
+		t.Fatal(err)
+	}
+	if tools != maxRepairTurns {
+		t.Fatalf("executed %d diagnostic tools, want %d", tools, maxRepairTurns)
+	}
+}
+
 func TestProjectOutputSettingsAndIsolation(t *testing.T) {
 	ctx := t.Context()
 	db, err := store.Open(ctx, "sqlite::memory:")
