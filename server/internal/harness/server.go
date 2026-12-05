@@ -259,7 +259,7 @@ func (s *Server) authorize(c *request, mode access) error {
 	if err != nil {
 		return err
 	}
-	if c.bearer != "" && (c.URL.Path == "/api/v1/personal/agents" || strings.HasPrefix(c.URL.Path, "/api/v1/personal/agents/")) && c.PathValue("agent") != mainbot {
+	if c.bearer != "" && !bearerPersonalAllowed(c.Method, c.URL.Path) {
 		return fail(403, "MAINBOT_ONLY", "Send the request to mainbot")
 	}
 	if mode == business && c.bearer == "" {

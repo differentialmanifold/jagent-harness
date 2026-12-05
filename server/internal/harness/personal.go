@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,34 @@ import (
 )
 
 const mainbot = "agent_mainbot"
+
+// mainbotAlias is the friendly id the Console uses for mainbot.
+const mainbotAlias = "mainbot"
+
+// personalAgentID resolves the {agent} segment of a personal route. The
+// listing route has no segment, and the Console may use the mainbot alias.
+func personalAgentID(c *request) string {
+	id := c.PathValue("agent")
+	if id == "" || id == mainbotAlias {
+		return mainbot
+	}
+	return id
+}
+
+// bearerPersonalAllowed reports whether a Bearer request may reach a personal
+// agents route: the read-only listing, or any route scoped to the caller's mainbot.
+func bearerPersonalAllowed(method, path string) bool {
+	const base = "/api/v1/personal/agents"
+	if path == base {
+		return method == http.MethodGet || method == http.MethodHead
+	}
+	rest, ok := strings.CutPrefix(path, base+"/")
+	if !ok {
+		return true
+	}
+	agent, _, _ := strings.Cut(rest, "/")
+	return agent == mainbot || agent == mainbotAlias
+}
 
 type agentProfile struct {
 	ID           string   `json:"id"`
@@ -237,10 +266,7 @@ func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (
 		if err := s.ensureMain(c.Context(), c.id()); err != nil {
 			return nil, err
 		}
-		id := c.PathValue("agent")
-		if id == "" {
-			id = mainbot
-		}
+		id := personalAgentID(c)
 		p, err := getAgent(c.Context(), s.db, c.id(), id)
 		if err != nil {
 			return nil, err

@@ -361,7 +361,9 @@ func (s *Server) knowledgeRoutes() {
 	s.route("GET /agent/context", business, s.contextInfo)
 	s.route("POST /agent/context", business, s.contextInfo)
 	s.route("POST /agent/prompt-preview", business, s.contextInfo)
-	s.route("GET /personal/agents/{agent}/skill", business, s.personalSkill)
+	s.personalRoute("GET /personal/agents/{agent}/skill", func(c *request, p agentProfile) (any, error) {
+		return s.personalSkill(c, p)
+	})
 }
 func (s *Server) importSkills(c *request) (any, error) {
 	scope, err := s.scope(c)
@@ -477,34 +479,21 @@ func (s *Server) contextInfo(c *request) (any, error) {
 	}
 	return obj{"tools": tools, "skills": manifests(files), "promptFiles": prompts, "workspaceRoot": nullableString(j.Workspace), "configRoot": root}, nil
 }
-func (s *Server) personalSkill(c *request) (any, error) {
-	agent := c.PathValue("agent")
-	if _, err := getAgent(c.Context(), s.db, c.id(), agent); err != nil {
-		if agent != mainbot {
-			return nil, err
-		}
-		if err := s.ensureMain(c.Context(), c.id()); err != nil {
-			return nil, err
-		}
-	}
-	p, err := normalized(c.URL.Query().Get("path"))
+func (s *Server) personalSkill(c *request, p agentProfile) (any, error) {
+	path, err := normalized(c.URL.Query().Get("path"))
 	if err != nil {
 		return nil, err
 	}
-	files, err := s.agentFiles(c.Context(), c.id(), agent)
+	files, err := s.agentFiles(c.Context(), c.id(), p.ID)
 	if err != nil {
 		return nil, err
 	}
-	f, ok := files[p]
+	f, ok := files[path]
 	if !ok {
 		return nil, sql.ErrNoRows
 	}
-	profile, err := getAgent(c.Context(), s.db, c.id(), agent)
-	if err != nil {
-		return nil, err
-	}
 	out := agentSkillInfo(f)
 	out["content"] = f.Content
-	out["revision"] = profile.Revision
+	out["revision"] = p.Revision
 	return out, nil
 }

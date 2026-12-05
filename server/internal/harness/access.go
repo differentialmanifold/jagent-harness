@@ -16,8 +16,17 @@ const browserTTL = 30 * 24 * time.Hour
 func (s *Server) accessRoutes() {
 	s.route("GET /access/identity", bearerOnly, func(c *request) (any, error) { return c.user, nil })
 	s.route("GET /access/status", public, func(c *request) (any, error) {
-		user, err := store.ByCookie(c.Context(), s.db, c.cookie)
 		result := obj{"authenticated": false, "mainbotOnline": false, "insecure": requestScheme(c.Request) != "https"}
+		var user store.User
+		var err error
+		switch {
+		case c.cookie != "":
+			user, err = store.ByCookie(c.Context(), s.db, c.cookie)
+		case c.bearer != "":
+			user, err = store.ByToken(c.Context(), s.db, c.bearer)
+		default:
+			return result, nil
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		}
