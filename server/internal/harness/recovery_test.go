@@ -208,7 +208,7 @@ func TestProjectOutputSettingsAndIsolation(t *testing.T) {
 	if _, err = readOutput(ctx, "another-user", admin, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
 		t.Fatal("cross-user snapshot")
 	}
-	if _, err = readOutput(ctx, user, job{Request: submission{Session: other.ID}}, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
-		t.Fatal("cross-session snapshot")
+	if _, err = readOutput(ctx, user, job{Request: submission{Session: other.ID}}, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil || err.Error() != "Output belongs to another session" {
+		t.Fatalf("cross-session snapshot: %v", err)
 	}
 }

@@ -132,7 +132,8 @@ func boundedOutput(owner string, j job, name string, value any) (any, error) {
 }
 func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	session := str(a, "sessionId")
-	if session == "" {
+	sessionSupplied := session != ""
+	if !sessionSupplied {
 		session = j.Request.Session
 	}
 	if j.RepairTarget != "" && session != j.Request.Session && session != j.RepairTarget {
@@ -147,7 +148,10 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	}
 	f, err := os.Open(filepath.Join(outputDir(owner, session), id))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, invalid("Output unavailable in this session")
+		if !sessionSupplied {
+			return nil, invalid("Output not found in the current session; pass sessionId to read an output snapshot from another session")
+		}
+		return nil, invalid("Output snapshot not found in the specified session")
 	}
 	if err != nil {
 		return nil, err

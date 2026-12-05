@@ -11,25 +11,24 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-// TestToolOutputWithoutSessionID documents the current, misleading behavior.
-//
-// A snapshot is stored under the session that owns it (outputDir hashes the
-// owner and the session ID). When mainbot calls tool_output from its own
-// conversation with only an outputId, readOutput falls back to the caller's
-// session. The Project session's snapshot is never consulted, and the missing
-// file is reported as "Output unavailable in this session", which reads as if
-// the output itself were gone instead of saying that a sessionId is required to
-// read another session's output.
-//
-// This is a characterization test: it passes on the unmodified code and is
-// expected to be updated when the error is made explicit.
-func TestToolOutputWithoutSessionID(t *testing.T) {
+type outputFixture struct {
+	s        *Server
+	user     string
+	project  session
+	chat     conversation
+	outputID string
+}
+
+// newOutputFixture creates a Project session that owns a snapshot, plus a
+// separate mainbot conversation that can read it by sessionId.
+func newOutputFixture(t *testing.T) outputFixture {
+	t.Helper()
 	ctx := t.Context()
 	db, err := store.Open(ctx, "sqlite::memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 	s := &Server{db: db}
 	const user = "user"
 
@@ -60,15 +59,27 @@ func TestToolOutputWithoutSessionID(t *testing.T) {
 	if _, err = os.Stat(snapshot); err != nil {
 		t.Fatalf("snapshot missing before tool_output: %v", err)
 	}
-	mainbotJob := job{Agent: mainbot, Request: submission{Session: chat.ID}}
+	return outputFixture{s: s, user: user, project: project, chat: chat, outputID: outputID}
+}
 
-	// Without a sessionId the lookup is scoped to mainbot's own conversation.
-	_, err = s.serverTool(ctx, user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": outputID}})
+// TestToolOutputWithoutSessionID is a regression test for the misleading
+// session-scope error. A snapshot stored for a Project session must not be
+// reported as if the output itself were missing when mainbot reads it from its
+// own conversation without a sessionId.
+func TestToolOutputWithoutSessionID(t *testing.T) {
+	f := newOutputFixture(t)
+	mainbotJob := job{Agent: mainbot, Request: submission{Session: f.chat.ID}}
+
+	_, err := f.s.serverTool(t.Context(), f.user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": f.outputID}})
 	if err == nil {
 		t.Fatal("expected an error when sessionId is omitted")
 	}
-	if err.Error() != "Output unavailable in this session" {
+	const want = "Output not found in the current session; pass sessionId to read an output snapshot from another session"
+	if err.Error() != want {
 		t.Fatalf("unexpected error without sessionId: %q", err)
+	}
+	if strings.Contains(err.Error(), "Output unavailable in this session") {
+		t.Fatalf("old misleading error leaked: %q", err)
 	}
 	var p *problem
 	if !errors.As(err, &p) || p.Status != 400 || p.Code != "INVALID_REQUEST" {
@@ -76,11 +87,77 @@ func TestToolOutputWithoutSessionID(t *testing.T) {
 	}
 
 	// Control: naming the Project session makes the same output readable.
-	value, err := s.serverTool(ctx, user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": outputID, "sessionId": project.ID}})
+	value, err := f.s.serverTool(t.Context(), f.user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": f.outputID, "sessionId": f.project.ID}})
 	if err != nil {
 		t.Fatalf("tool_output with sessionId: %v", err)
 	}
 	if got := value.(obj)["content"]; got != "project tool output" {
 		t.Fatalf("unexpected content with sessionId: %v", got)
+	}
+}
+
+// TestToolOutputOwnSessionFallback keeps the normal Project-session path: when
+// no sessionId is supplied, the caller's own session is used and an existing
+// snapshot is still readable.
+func TestToolOutputOwnSessionFallback(t *testing.T) {
+	f := newOutputFixture(t)
+	projectJob := job{Request: submission{Session: f.project.ID}}
+
+	value, err := f.s.serverTool(t.Context(), f.user, projectJob, call{Name: outputTool.Name, Arguments: obj{"outputId": f.outputID}})
+	if err != nil {
+		t.Fatalf("tool_output in the owning session: %v", err)
+	}
+	if got := value.(obj)["content"]; got != "project tool output" {
+		t.Fatalf("unexpected content in the owning session: %v", got)
+	}
+}
+
+// TestToolOutputMissingSnapshotWithSessionID distinguishes a missing snapshot
+// from the missing-scope case: a valid-shaped outputId that does not exist in
+// the specified session reports a plain not-found error.
+func TestToolOutputMissingSnapshotWithSessionID(t *testing.T) {
+	f := newOutputFixture(t)
+	mainbotJob := job{Agent: mainbot, Request: submission{Session: f.chat.ID}}
+	missingID := strings.Repeat("ab", 32) // Valid shape, never written.
+
+	_, err := f.s.serverTool(t.Context(), f.user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": missingID, "sessionId": f.project.ID}})
+	if err == nil {
+		t.Fatal("expected an error for a missing snapshot")
+	}
+	if err.Error() != "Output snapshot not found in the specified session" {
+		t.Fatalf("unexpected error for a missing snapshot: %q", err)
+	}
+}
+
+// TestToolOutputBogusSessionIDYieldsNoContent verifies that an unknown session
+// cannot be used to read or infer another session's content.
+func TestToolOutputBogusSessionIDYieldsNoContent(t *testing.T) {
+	f := newOutputFixture(t)
+	mainbotJob := job{Agent: mainbot, Request: submission{Session: f.chat.ID}}
+
+	_, err := f.s.serverTool(t.Context(), f.user, mainbotJob, call{Name: outputTool.Name, Arguments: obj{"outputId": f.outputID, "sessionId": "ses_does_not_exist"}})
+	if err == nil {
+		t.Fatal("expected an error for an unknown session")
+	}
+	if err.Error() != "Output snapshot not found in the specified session" {
+		t.Fatalf("unexpected error for an unknown session: %q", err)
+	}
+}
+
+// TestToolOutputCrossSessionDeniedForProjectAgent keeps the mainbot-only
+// restriction: a Project agent naming any other session is rejected before any
+// lookup, so a foreign or bogus sessionId yields no content.
+func TestToolOutputCrossSessionDeniedForProjectAgent(t *testing.T) {
+	f := newOutputFixture(t)
+	projectJob := job{Request: submission{Session: f.project.ID}}
+
+	for _, session := range []string{f.chat.ID, "ses_does_not_exist"} {
+		_, err := f.s.serverTool(t.Context(), f.user, projectJob, call{Name: outputTool.Name, Arguments: obj{"outputId": f.outputID, "sessionId": session}})
+		if err == nil {
+			t.Fatalf("expected cross-session read to be denied for session %q", session)
+		}
+		if err.Error() != "Output belongs to another session" {
+			t.Fatalf("unexpected error for session %q: %q", session, err)
+		}
 	}
 }
