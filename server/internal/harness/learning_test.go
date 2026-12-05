@@ -1,0 +1,342 @@
+package harness
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/model"
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+)
+
+const (
+	reviewOwner   = "review-owner"
+	reviewAgent   = "review-agent"
+	reviewSession = "review-session"
+	reviewMessage = "review-message"
+	reviewSkill   = "skills/review-skill/SKILL.md"
+)
+
+func reviewReply(ops ...obj) string {
+	return jsonString(obj{"operations": ops})
+}
+
+type reviewFixture struct {
+	db     *sql.DB
+	server *Server
+}
+
+func newReviewFixture(t *testing.T, memory, skill, reply string) *reviewFixture {
+	t.Helper()
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	profile := agentProfile{ID: reviewAgent, Name: "Review Agent", Revision: 3, Enabled: true, Disabled: []string{}, Memory: memory}
+	if _, err = db.Exec("INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,$3,$4,true)", reviewOwner, reviewAgent, profile.Revision, jsonString(profile)); err != nil {
+		t.Fatal(err)
+	}
+	body := jsonString(model.Message{Role: "user", Content: "Deploy notes."})
+	if _, err = db.Exec("INSERT INTO harness_messages(owner,session,seq,id,run,body,created_at) VALUES($1,$2,1,$3,'run_1',$4,0)", reviewOwner, reviewSession, reviewMessage, body); err != nil {
+		t.Fatal(err)
+	}
+	if skill != "" {
+		if _, err = db.Exec("INSERT INTO harness_knowledge(owner,scope,path,content,media,created,updated) VALUES($1,$2,$3,$4,'text/markdown',0,0)", reviewOwner, "agent/"+reviewAgent, reviewSkill, skill); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: reply}}}})
+	}))
+	t.Cleanup(provider.Close)
+	server := &Server{db: db, model: model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()}}
+	return &reviewFixture{db: db, server: server}
+}
+
+func (f *reviewFixture) evidence(messages ...obj) string {
+	return jsonString(reviewEvidence{Revision: 3, Messages: messages})
+}
+
+func (f *reviewFixture) defaultEvidence() string {
+	return f.evidence(obj{"messageId": reviewMessage, "sessionId": reviewSession, "role": "user", "content": "Deploy notes."})
+}
+
+func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
+	t.Helper()
+	return f.server.review(t.Context(), reviewOwner, receipt{ID: "review_1", Session: reviewSession, Agent: reviewAgent, Source: "LEARNING", Sender: "AFTER_WORK", Text: text})
+}
+
+func (f *reviewFixture) profile(t *testing.T) agentProfile {
+	t.Helper()
+	p, err := getAgent(t.Context(), f.db, reviewOwner, reviewAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (f *reviewFixture) changes(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM harness_changes WHERE owner=$1", reviewOwner).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (f *reviewFixture) skill(t *testing.T, path string) string {
+	t.Helper()
+	var content string
+	if err := f.db.QueryRow("SELECT content FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", reviewOwner, "agent/"+reviewAgent, path).Scan(&content); err != nil {
+		if err == sql.ErrNoRows {
+			return ""
+		}
+		t.Fatal(err)
+	}
+	return content
+}
+
+func TestReviewAction(t *testing.T) {
+	cases := []struct {
+		name string
+		op   obj
+		want string
+		err  string
+	}{
+		{"memory.add", obj{"action": "memory.add"}, "memory.add", ""},
+		{"memory.patch", obj{"action": "memory.patch"}, "memory.patch", ""},
+		{"memory.edit with content", obj{"action": "memory.edit", "content": "replacement"}, "memory.edit", ""},
+		{"memory.edit with empty content", obj{"action": "memory.edit", "content": ""}, "memory.remove", ""},
+		{"memory.edit with whitespace content", obj{"action": "memory.edit", "content": "  \t "}, "memory.remove", ""},
+		{"memory.remove", obj{"action": "memory.remove"}, "memory.remove", ""},
+		{"skills.save", obj{"action": "skills.save"}, "skills.save", ""},
+		{"skills.patch", obj{"action": "skills.patch"}, "skills.patch", ""},
+		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill}, "", "Review cannot remove skills"},
+		{"internal memory.restore", obj{"action": "memory.restore"}, "", "Unsupported review operation"},
+		{"unknown memory action", obj{"action": "memory.unknown"}, "", "Unsupported review operation"},
+		{"missing action", obj{"path": reviewSkill}, "", "Unsupported review operation"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			action, err := reviewAction(tc.op)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("error = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if action != tc.want {
+				t.Fatalf("action = %q, want %q", action, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewAcceptsSupportedOperations(t *testing.T) {
+	baseMemory := "Keep this.\n\n[fact] old span"
+	baseSkill := "# Review skill\nold line\n"
+	cases := []struct {
+		name         string
+		memory       string
+		skill        string
+		op           obj
+		wantMemory   string
+		wantSkill    string
+		wantSkillNew string
+	}{
+		{
+			name:       "memory.add",
+			memory:     "Keep this.",
+			op:         obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantMemory: "Keep this.\n\n[fact] added fact",
+		},
+		{
+			name:       "memory.patch",
+			memory:     baseMemory,
+			op:         obj{"action": "memory.patch", "oldText": "old span", "content": "new span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantMemory: "Keep this.\n\n[fact] new span",
+		},
+		{
+			name:       "memory.edit",
+			memory:     baseMemory,
+			op:         obj{"action": "memory.edit", "oldText": "old span", "content": "new span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantMemory: "Keep this.\n\n[fact] new span",
+		},
+		{
+			name:       "memory.remove",
+			memory:     baseMemory,
+			op:         obj{"action": "memory.remove", "oldText": "old span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantMemory: "Keep this.\n\n[fact]",
+		},
+		{
+			name:         "skills.save",
+			op:           obj{"action": "skills.save", "path": "skills/new-skill/SKILL.md", "content": "# New skill\n", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantSkillNew: "skills/new-skill/SKILL.md",
+			wantSkill:    "# New skill\n",
+		},
+		{
+			name:      "skills.patch",
+			skill:     baseSkill,
+			op:        obj{"action": "skills.patch", "path": reviewSkill, "oldText": "old line", "content": "new line", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			wantSkill: "# Review skill\nnew line\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReviewFixture(t, tc.memory, tc.skill, reviewReply(tc.op))
+			answer, err := f.review(t, f.defaultEvidence())
+			if err != nil {
+				t.Fatalf("review returned error: %v", err)
+			}
+			if answer != "Saved: Supported by evidence" {
+				t.Fatalf("answer = %q", answer)
+			}
+			p := f.profile(t)
+			if p.Revision != 4 {
+				t.Errorf("revision = %d, want 4", p.Revision)
+			}
+			if p.Memory != tc.wantMemory {
+				t.Errorf("memory = %q, want %q", p.Memory, tc.wantMemory)
+			}
+			path := reviewSkill
+			if tc.wantSkillNew != "" {
+				path = tc.wantSkillNew
+			}
+			if tc.wantSkill != "" {
+				if got := f.skill(t, path); got != tc.wantSkill {
+					t.Errorf("skill %s = %q, want %q", path, got, tc.wantSkill)
+				}
+			}
+			if n := f.changes(t); n != 1 {
+				t.Errorf("changes = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestReviewEmptyMemoryEditRemovesSpan(t *testing.T) {
+	for _, content := range []string{"", "   "} {
+		f := newReviewFixture(t, "Keep this.\n\n[fact] old span", "", reviewReply(obj{"action": "memory.edit", "oldText": "old span", "content": content, "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage}))
+		if _, err := f.review(t, f.defaultEvidence()); err != nil {
+			t.Fatalf("content %q: %v", content, err)
+		}
+		if p := f.profile(t); p.Memory != "Keep this.\n\n[fact]" {
+			t.Fatalf("content %q: memory = %q, want %q", content, p.Memory, "Keep this.\n\n[fact]")
+		}
+	}
+}
+
+func TestReviewRejectsUnsupportedOperations(t *testing.T) {
+	baseMemory := "Keep this.\n\n[fact] old span"
+	cases := []struct {
+		name string
+		op   obj
+		want string
+	}{
+		{"internal memory.restore", obj{"action": "memory.restore", "oldText": "old span", "content": "restored", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
+		{"unknown memory action", obj{"action": "memory.unknown", "oldText": "old span", "content": "x", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
+		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill, "oldText": "old line", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Review cannot remove skills"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReviewFixture(t, baseMemory, "# Review skill\nold line\n", reviewReply(tc.op))
+			_, err := f.review(t, f.defaultEvidence())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if p := f.profile(t); p.Revision != 3 || p.Memory != baseMemory {
+				t.Fatalf("profile changed: revision %d memory %q", p.Revision, p.Memory)
+			}
+			if n := f.changes(t); n != 0 {
+				t.Fatalf("changes = %d, want 0", n)
+			}
+		})
+	}
+}
+
+func TestReviewRequiresEvidence(t *testing.T) {
+	baseMemory := "Keep this.\n\n[fact] old span"
+	cases := []struct {
+		name string
+		op   obj
+	}{
+		{"missing citation", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r"}},
+		{"unknown message", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": "other-message"}},
+		{"unknown session", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": "other-session", "messageId": reviewMessage}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReviewFixture(t, baseMemory, "", reviewReply(tc.op))
+			_, err := f.review(t, f.defaultEvidence())
+			if err == nil || !strings.Contains(err.Error(), "Review must cite its evidence") {
+				t.Fatalf("error = %v, want evidence error", err)
+			}
+			if p := f.profile(t); p.Revision != 3 || p.Memory != baseMemory {
+				t.Fatalf("profile changed: revision %d memory %q", p.Revision, p.Memory)
+			}
+			if n := f.changes(t); n != 0 {
+				t.Fatalf("changes = %d, want 0", n)
+			}
+		})
+	}
+}
+
+func TestReviewRequiresStoredEvidence(t *testing.T) {
+	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": "missing-message"}))
+	text := f.evidence(obj{"messageId": "missing-message", "sessionId": reviewSession, "role": "user", "content": "Deploy notes."})
+	_, err := f.review(t, text)
+	if err == nil || !strings.Contains(err.Error(), "Evidence must belong to this conversation") {
+		t.Fatalf("error = %v, want stored evidence error", err)
+	}
+	if p := f.profile(t); p.Memory != "Keep this." {
+		t.Fatalf("memory = %q, want %q", p.Memory, "Keep this.")
+	}
+}
+
+func TestReviewSkipsStaleRevision(t *testing.T) {
+	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
+	answer, err := f.review(t, jsonString(reviewEvidence{Revision: 2, Messages: []obj{{"messageId": reviewMessage, "sessionId": reviewSession, "role": "user", "content": "Deploy notes."}}}))
+	if err != nil {
+		t.Fatalf("stale review returned error: %v", err)
+	}
+	if answer != "Knowledge changed after this checkpoint; skipped stale evidence." {
+		t.Fatalf("answer = %q", answer)
+	}
+	if p := f.profile(t); p.Revision != 3 || p.Memory != "Keep this." {
+		t.Fatalf("profile changed: revision %d memory %q", p.Revision, p.Memory)
+	}
+}
+
+func TestReviewEnforcesSkillPaths(t *testing.T) {
+	longSkill := strings.Repeat("x", 15000)
+	cases := []struct {
+		name   string
+		skill  string
+		action string
+		path   string
+	}{
+		{"patch unreadable skill", longSkill, "skills.patch", reviewSkill},
+		{"save existing skill", "# Review skill\n", "skills.save", reviewSkill},
+		{"save non manifest path", "", "skills.save", "skills/review-skill/notes.md"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReviewFixture(t, "Keep this.", tc.skill, reviewReply(obj{"action": tc.action, "path": tc.path, "oldText": "old", "content": "new", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
+			_, err := f.review(t, f.defaultEvidence())
+			if err == nil || !strings.Contains(err.Error(), "Review may only patch a previously read skill or create a new manifest") {
+				t.Fatalf("error = %v, want path error", err)
+			}
+			if n := f.changes(t); n != 0 {
+				t.Fatalf("changes = %d, want 0", n)
+			}
+		})
+	}
+}
