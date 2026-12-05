@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -123,7 +124,33 @@ func providerConfig() (model.Client, error) {
 		}
 		cfg.Temperature = &t
 	}
-	return model.Client{Config: cfg, HTTP: &http.Client{Timeout: time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"]) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	var source *model.ExecCredentialSource
+	if path := os.Getenv("JAGENT_MODEL_AUTH_EXEC"); path != "" {
+		var args []string
+		if raw := os.Getenv("JAGENT_MODEL_AUTH_EXEC_ARGS"); raw != "" {
+			var values []*string
+			if err := json.Unmarshal([]byte(raw), &values); err != nil || values == nil {
+				return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_ARGS must be a JSON array of strings")
+			}
+			for _, value := range values {
+				if value == nil {
+					return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_ARGS must be a JSON array of strings")
+				}
+				args = append(args, *value)
+			}
+		}
+		timeout, err := time.ParseDuration(env("JAGENT_MODEL_AUTH_EXEC_TIMEOUT", "5m"))
+		if err != nil || timeout < 0 {
+			return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_TIMEOUT must be a non-negative duration")
+		}
+		source, err = model.NewExecCredentialSource(cfg.BaseURL, path, args, timeout)
+		if err != nil {
+			return model.Client{}, err
+		}
+		cfg.UseExecCredential = true
+		cfg.Key = ""
+	}
+	return model.Client{Config: cfg, ExecAuth: source, HTTP: &http.Client{Timeout: time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"]) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func users(ctx context.Context, db *sql.DB, args []string) error {
 	if len(args) == 0 {

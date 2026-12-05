@@ -38,6 +38,7 @@ type Message struct {
 }
 type Config struct {
 	BaseURL, Key, Model          string
+	UseExecCredential            bool `json:"useExecCredential,omitempty"`
 	Stream, IncludeUsage, Images bool
 	Temperature                  *float64
 	Window                       int
@@ -45,8 +46,9 @@ type Config struct {
 	InitialDelay, MaxDelay       time.Duration
 }
 type Client struct {
-	Config Config
-	HTTP   *http.Client
+	Config   Config
+	HTTP     *http.Client
+	ExecAuth *ExecCredentialSource
 }
 type Usage struct {
 	Prompt     int `json:"prompt_tokens"`
@@ -92,7 +94,17 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 			return Reply{}, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if cfg.Key != "" {
+		var execCred credential
+		if cfg.UseExecCredential {
+			if c.ExecAuth == nil {
+				return Reply{}, errors.New("model credential plugin is not configured")
+			}
+			execCred, err = c.ExecAuth.get(ctx, cfg.BaseURL)
+			if err != nil {
+				return Reply{}, err
+			}
+			req.Header.Set("Authorization", "Bearer "+execCred.BearerToken)
+		} else if cfg.Key != "" {
 			req.Header.Set("Authorization", "Bearer "+cfg.Key)
 		}
 		resp, err := c.HTTP.Do(req)
@@ -124,6 +136,9 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 		}
 		retry := true
 		if err == nil {
+			if cfg.UseExecCredential && resp.StatusCode == http.StatusUnauthorized {
+				c.ExecAuth.invalidate(execCred)
+			}
 			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
 			if contextRejection(resp.StatusCode, detail) {

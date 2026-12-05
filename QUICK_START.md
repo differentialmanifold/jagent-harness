@@ -24,6 +24,8 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.12+ or 20
 2. Run `node scripts/start.mjs local` from the project root, or double-click the macOS or Windows shortcut listed in the script guide. The launcher builds the Harness and Runner and installs Console dependencies on first use. [Script guide](scripts/README.md)
 3. The local launcher opens a signed-in Console. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
 
+For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).
+
 ## Give mainbot its first job
 
 > Make a release checklist in a new workspace. Write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read it back, and tell me its path and which item is still open.

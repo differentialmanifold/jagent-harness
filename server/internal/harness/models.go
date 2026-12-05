@@ -45,17 +45,22 @@ func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 	err := s.db.QueryRowContext(ctx, "SELECT content FROM harness_models WHERE owner=$1", owner).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		cfg := s.model.Config
-		return catalog{Source: "bootstrap", Default: "default", Models: []profile{{ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible", BaseURL: cfg.BaseURL, APIKey: cfg.Key, Window: cfg.Window, Temperature: cfg.Temperature, Timeout: int(s.model.HTTP.Timeout.Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage, Enabled: true, Configured: cfg.Key != "", Inputs: []string{"text"}, Capabilities: []string{}}}}, nil
+		return catalog{Source: "bootstrap", Default: "default", Models: []profile{{ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible", BaseURL: cfg.BaseURL, APIKey: cfg.Key, Window: cfg.Window, Temperature: cfg.Temperature, Timeout: int(s.model.HTTP.Timeout.Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage, Enabled: true, Configured: cfg.Key != "" || cfg.UseExecCredential, Inputs: []string{"text"}, Capabilities: []string{}}}}, nil
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &out)
 	}
 	return out, err
 }
-func safe(cat catalog) catalog {
+func (s *Server) usesExecCredential(p profile) bool {
+	return s.model.Config.UseExecCredential && p.APIKey == "" &&
+		(p.BaseURL == "" || p.BaseURL == s.model.Config.BaseURL)
+}
+
+func (s *Server) safeCatalog(cat catalog) catalog {
 	cat.Models = slices.Clone(cat.Models)
 	for i := range cat.Models {
-		cat.Models[i].Configured = cat.Models[i].APIKey != ""
+		cat.Models[i].Configured = cat.Models[i].APIKey != "" || s.usesExecCredential(cat.Models[i])
 		cat.Models[i].APIKey = ""
 	}
 	return cat
@@ -72,6 +77,7 @@ func (s *Server) selectedModel(ctx context.Context, owner, id string) (model.Cli
 		if p.ID == id && p.Enabled {
 			client := s.model
 			client.Config.Model = p.Model
+			client.Config.UseExecCredential = s.usesExecCredential(p)
 			client.Config.Window = p.Window
 			client.Config.Images = slices.Contains(p.Inputs, "image")
 			client.Config.Temperature = p.Temperature
@@ -93,9 +99,12 @@ func (s *Server) modelRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return obj{"providers": []string{"openai-compatible"}, "activeProvider": "openai-compatible", "model": client.Config.Model, "baseUrl": client.Config.BaseURL, "apiKeyConfigured": client.Config.Key != "", "contextWindowTokens": client.Config.Window}, nil
+		return obj{"providers": []string{"openai-compatible"}, "activeProvider": "openai-compatible", "model": client.Config.Model, "baseUrl": client.Config.BaseURL, "apiKeyConfigured": client.Config.Key != "" || client.Config.UseExecCredential, "contextWindowTokens": client.Config.Window}, nil
 	})
-	s.route("GET /models", business, func(c *request) (any, error) { cat, err := s.catalog(c.Context(), c.id()); return safe(cat), err })
+	s.route("GET /models", business, func(c *request) (any, error) {
+		cat, err := s.catalog(c.Context(), c.id())
+		return s.safeCatalog(cat), err
+	})
 	s.route("POST /models", business, func(c *request) (any, error) {
 		var cat catalog
 		if err := c.body(&cat); err != nil {
@@ -157,7 +166,7 @@ func (s *Server) saveCatalog(ctx context.Context, owner string, cat catalog) (an
 	if n == 0 {
 		return nil, invalid("Model settings changed; reload before saving")
 	}
-	return safe(cat), err
+	return s.safeCatalog(cat), err
 }
 func (s *Server) testModel(ctx context.Context, owner, id string) (any, error) {
 	m, err := s.selectedModel(ctx, owner, id)
@@ -183,6 +192,7 @@ func (s *Server) runModel(ctx context.Context, owner, run string) (model.Client,
 		return client, err
 	}
 	client.HTTP = &http.Client{Timeout: time.Duration(timeout), Transport: s.model.HTTP.Transport, CheckRedirect: s.model.HTTP.CheckRedirect}
+	client.Config = model.Config{}
 	err := json.Unmarshal([]byte(raw), &client.Config)
 	return client, err
 }
