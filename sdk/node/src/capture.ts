@@ -16,6 +16,7 @@ import type { ToolContext } from './types.js'
 
 export interface OutputRef {
   outputId: string
+  sessionId: string
   bytes: number
   hint: string
 }
@@ -87,8 +88,9 @@ export class Capture {
     this.ctx.savedOutput?.(id)
     return {
       outputId: id,
+      sessionId: this.ctx.sessionId,
       bytes: this.length,
-      hint: 'Use tool_output with outputId and query (literal search) or offset (UTF-8 bytes).',
+      hint: 'Use tool_output with sessionId, outputId and query (literal search) or offset (UTF-8 bytes).',
     }
   }
   close() {

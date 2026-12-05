@@ -154,6 +154,7 @@ test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) =
     ['stderr', 'STDERR-END'],
   ]) {
     const ref = result.content[stream]
+    assert.equal(ref.sessionId, ctx.sessionId)
     const saved = await readFile(join(outputDirectory(ctx), ref.outputId), 'utf8')
     assert.equal(saved, '界😀'.repeat(350000) + end)
     assert.equal(ref.bytes, Buffer.byteLength(saved))

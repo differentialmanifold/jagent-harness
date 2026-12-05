@@ -18,9 +18,9 @@ import (
 )
 
 const defaultOutputLimit = 128 << 10
-const outputHint = "Call tool_output with outputId and query for a literal search, or offset for a UTF-8 byte range."
+const outputHint = "Call tool_output with sessionId, outputId and query for a literal search, or offset for a UTF-8 byte range."
 
-var outputTool = model.Tool{Name: "tool_output", Description: "Read an immutable tool output by UTF-8 byte offset or find a literal and return nearby text. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Mainbot only, for a different session of this user."}}, "required": []string{"outputId"}}}
+var outputTool = model.Tool{Name: "tool_output", Description: "Read an immutable tool output by UTF-8 byte offset or find a literal and return nearby text. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only mainbot may read another session of this user."}}, "required": []string{"outputId"}}}
 
 func outputDir(owner, session string) string {
 	root := os.Getenv("JAGENT_OUTPUT_DIR")
@@ -60,7 +60,7 @@ func writeOutput(owner, session string, src io.Reader, expected string) (obj, er
 	if err = os.Rename(f.Name(), filepath.Join(dir, id)); err != nil {
 		return nil, err
 	}
-	return obj{"outputId": id, "bytes": size, "hint": outputHint}, nil
+	return obj{"outputId": id, "sessionId": session, "bytes": size, "hint": outputHint}, nil
 }
 func validOutputID(id string) bool {
 	b, err := hex.DecodeString(id)
@@ -132,7 +132,8 @@ func boundedOutput(owner string, j job, name string, value any) (any, error) {
 }
 func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	session := str(a, "sessionId")
-	if session == "" {
+	sessionSupplied := session != ""
+	if !sessionSupplied {
 		session = j.Request.Session
 	}
 	if j.RepairTarget != "" && session != j.Request.Session && session != j.RepairTarget {
@@ -147,7 +148,10 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	}
 	f, err := os.Open(filepath.Join(outputDir(owner, session), id))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, invalid("Output unavailable in this session")
+		if !sessionSupplied && j.Agent == mainbot {
+			return nil, invalid("Output not found in the current session. For a snapshot from another session, pass its sessionId.")
+		}
+		return nil, invalid("Output snapshot not found in this session")
 	}
 	if err != nil {
 		return nil, err
@@ -168,7 +172,7 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	if limit < 16 || limit > 32768 {
 		return nil, invalid("Read between 16 and 32768 bytes")
 	}
-	result := obj{"outputId": id, "bytes": info.Size()}
+	result := obj{"outputId": id, "sessionId": session, "bytes": info.Size()}
 	if q := str(a, "query"); q != "" {
 		if len(q) > 4096 {
 			return nil, invalid("Search literal exceeds 4096 bytes")
