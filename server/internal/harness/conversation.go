@@ -187,6 +187,11 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 			return result, fail(409, "NO_PROGRESS", message)
 		}
+		finalRepairReply := j.RepairTarget != "" && step >= maxRepairTurns
+		if finalRepairReply {
+			tools = nil
+			system += " The diagnostic turn limit has been reached. Summarize the repairs made and any remaining blocker in a final text reply."
+		}
 		messages, prepareErr := s.preparedContext(ctx, owner, j, turn, system, tools, client)
 		if repeats == 3 {
 			messages = append(messages, model.Message{Role: "system", Content: "Three consecutive tool batches produced the same failure. Change your approach or explain the blocker."})
@@ -231,9 +236,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 			return result, fail(502, "MODEL_ERROR", err.Error())
 		}
-		// The diagnostic budget only limits tool-bearing replies. Checking after
-		// the reply lets a text-only final answer at the boundary complete.
-		if j.RepairTarget != "" && step >= maxRepairTurns && len(reply.Message.Calls) > 0 {
+		if finalRepairReply && len(reply.Message.Calls) > 0 {
 			return result, fail(409, "CONTEXT_RECOVERY_FAILED", fmt.Sprintf("Recovery exceeded %d diagnostic turns", maxRepairTurns))
 		}
 		result.Answer, _ = reply.Message.Content.(string)

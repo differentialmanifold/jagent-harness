@@ -180,12 +180,16 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	t.Cleanup(func() { db.Close() })
 	r := &recoveryTurnRig{db: db}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, httpReq *http.Request) {
-		var req struct{ Messages []model.Message }
+		var req struct{ Tools []json.RawMessage }
 		if err := json.NewDecoder(httpReq.Body).Decode(&req); err != nil {
 			t.Error(err)
 			return
 		}
-		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply(r.calls.Add(1))}}})
+		call := r.calls.Add(1)
+		if (len(req.Tools) > 0) != (call <= maxRepairTurns) {
+			t.Errorf("model call %d received %d tool definitions", call, len(req.Tools))
+		}
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply(call)}}})
 	}))
 	t.Cleanup(provider.Close)
 	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 128000, Attempts: 1}, HTTP: provider.Client()}
