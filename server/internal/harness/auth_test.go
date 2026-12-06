@@ -209,6 +209,27 @@ func TestAccessStatusCredentials(t *testing.T) {
 		t.Fatalf("cookie status: %s", body)
 	}
 
+	// Explicit Bearer credentials select the same identity for status and business endpoints.
+	if _, err := f.db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('second','Second',true,$1,0)", store.Hash("second-token")); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Cookie": "jagent_session=" + secret, "Authorization": "Bearer second-token"}
+	status, body = f.call(t, "GET", "access/status", headers, "")
+	v := decodeStatus(t, body)
+	if status != http.StatusOK || v.User == nil || v.User.ID != "second" || v.MainbotOnline {
+		t.Fatalf("mixed credentials: %d %s", status, body)
+	}
+	headers["Authorization"] = "Bearer invalid-token"
+	status, body = f.call(t, "GET", "access/status", headers, "")
+	v = decodeStatus(t, body)
+	if status != http.StatusOK || v.Authenticated || v.User != nil {
+		t.Fatalf("invalid explicit token: %d %s", status, body)
+	}
+	status, body = f.call(t, "GET", "personal/agents", headers, "")
+	if status != http.StatusUnauthorized {
+		t.Fatalf("invalid explicit token on protected route: %d", status)
+	}
+
 	status, body = f.call(t, "GET", "access/status", nil, "")
 	if status != http.StatusOK || decodeStatus(t, body).Authenticated {
 		t.Fatalf("anonymous status: %d %s", status, body)

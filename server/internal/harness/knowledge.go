@@ -361,9 +361,7 @@ func (s *Server) knowledgeRoutes() {
 	s.route("GET /agent/context", business, s.contextInfo)
 	s.route("POST /agent/context", business, s.contextInfo)
 	s.route("POST /agent/prompt-preview", business, s.contextInfo)
-	s.personalRoute("GET /personal/agents/{agent}/skill", func(c *request, p agentProfile) (any, error) {
-		return s.personalSkill(c, p)
-	})
+	s.personalRoute("GET /personal/agents/{agent}/skill", s.personalSkill)
 }
 func (s *Server) importSkills(c *request) (any, error) {
 	scope, err := s.scope(c)

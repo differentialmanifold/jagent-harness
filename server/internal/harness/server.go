@@ -228,7 +228,9 @@ func (s *Server) authorize(c *request, mode access) error {
 	if k, err := c.Cookie("jagent_session"); err == nil {
 		c.cookie = k.Value
 	}
-	c.bearer, _ = strings.CutPrefix(c.Header.Get("Authorization"), "Bearer ")
+	if scheme, token, ok := strings.Cut(c.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+		c.bearer = token
+	}
 	mutation := c.Method != "GET" && c.Method != "HEAD" && c.Method != "OPTIONS"
 	if mutation && (mode == public || c.cookie != "" && c.bearer == "") {
 		scheme := requestScheme(c.Request)
@@ -240,28 +242,14 @@ func (s *Server) authorize(c *request, mode access) error {
 	if mode == public {
 		return nil
 	}
-	var err error
-	switch {
-	case mode == browserOnly && c.cookie != "":
-		c.user, err = store.ByCookie(c.Context(), s.db, c.cookie)
-	case mode == browserOnly:
-		return denied()
-	case c.bearer != "":
-		c.user, err = store.ByToken(c.Context(), s.db, c.bearer)
-	case mode != bearerOnly && c.cookie != "":
-		c.user, err = store.ByCookie(c.Context(), s.db, c.cookie)
-	default:
-		return denied()
-	}
+	user, err := s.requestUser(c, mode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return denied()
 	}
 	if err != nil {
 		return err
 	}
-	if c.bearer != "" && !bearerPersonalAllowed(c.Method, c.URL.Path) {
-		return fail(403, "MAINBOT_ONLY", "Send the request to mainbot")
-	}
+	c.user = user
 	if mode == business && c.bearer == "" {
 		online, err := s.mainbotOnline(c.Context(), c.id())
 		if err != nil {
@@ -273,6 +261,18 @@ func (s *Server) authorize(c *request, mode access) error {
 	}
 	return nil
 }
+
+func (s *Server) requestUser(c *request, mode access) (store.User, error) {
+	switch {
+	case mode != browserOnly && c.bearer != "":
+		return store.ByToken(c.Context(), s.db, c.bearer)
+	case mode != bearerOnly && c.cookie != "":
+		return store.ByCookie(c.Context(), s.db, c.cookie)
+	default:
+		return store.User{}, sql.ErrNoRows
+	}
+}
+
 func (s *Server) mainbotOnline(ctx context.Context, user string) (bool, error) {
 	var online bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_mainbot m JOIN harness_runners r ON r.owner=m.owner AND r.id=m.runner_id WHERE m.owner=$1 AND r.last_seen>$2)`, user, time.Now().Add(-65*time.Second).UnixMilli()).Scan(&online)
