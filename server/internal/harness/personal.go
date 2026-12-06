@@ -64,6 +64,9 @@ type receipt struct {
 	Created          int64      `json:"createdAt"`
 	ProjectRun       string     `json:"projectRunId,omitempty"`
 	Task             string     `json:"taskId,omitempty"`
+
+	// Present only for automatic repairs of a rejected local input estimate.
+	RepairBytesRemaining *int `json:"repairBytesRemaining,omitempty"`
 }
 
 func (s *Server) ensureMain(ctx context.Context, owner string) error {

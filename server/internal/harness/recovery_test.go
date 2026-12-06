@@ -18,7 +18,7 @@ import (
 )
 
 func TestMainbotRepairsItsOwnConversation(t *testing.T) {
-	for _, mode := range []string{"preflight", "provider", "restart", "user-text", "rejected-after-repair"} {
+	for _, mode := range []string{"preflight", "preflight-partial", "preflight-partial-restart", "provider", "restart", "user-text", "rejected-after-repair"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
@@ -30,7 +30,8 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 			defer db.Close()
 			const owner = "local"
 			const large = "blocker-"
-			var rejects, repairs, attempts atomic.Int32
+			var rejects, repairs, recoveryCalls atomic.Int32
+			partial := strings.HasPrefix(mode, "preflight-partial")
 			blocked := make(chan struct{})
 			var chat string
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,13 +42,30 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				}
 				var reply = model.Message{Role: "assistant", Content: "continued"}
 				recovery := strings.Contains(messageText(req.Messages[0]), "repairing a paused conversation")
-				if recovery && mode == "restart" && attempts.Add(1) == 1 {
+				if recovery {
+					recoveryCalls.Add(1)
+					if mode == "preflight" && !strings.Contains(messageText(req.Messages[1]), "large (") {
+						t.Error("recovery was not given the large tool result's message ID")
+					}
+				}
+				if recovery && (mode == "restart" && recoveryCalls.Load() == 1 || mode == "preflight-partial-restart" && recoveryCalls.Load() == 2) {
 					close(blocked)
 					<-r.Context().Done()
 					return
 				}
-				if recovery && req.Messages[len(req.Messages)-1].Role != "tool" {
-					args := obj{"action": "execute", "operation": "agents.repairConversation", "arguments": obj{"sessionId": chat, "messageId": "large", "content": "The check passed.", "reason": "Repeated diagnostic output"}}
+				if recovery && (req.Messages[len(req.Messages)-1].Role != "tool" || partial) {
+					editID := "large"
+					if partial && repairs.Load() == 0 {
+						editID = "small"
+					} else if partial && req.Messages[len(req.Messages)-1].Role == "tool" {
+						var progress struct {
+							Remaining int `json:"estimatedTokensStillToFree"`
+						}
+						if err := json.Unmarshal([]byte(messageText(req.Messages[len(req.Messages)-1])), &progress); err != nil || progress.Remaining <= 0 {
+							t.Error("expected a remaining input deficit after the first edit")
+						}
+					}
+					args := obj{"action": "execute", "operation": "agents.repairConversation", "arguments": obj{"sessionId": chat, "messageId": editID, "content": "The check passed.", "reason": "Repeated diagnostic output"}}
 					reply.Content = nil
 					reply.Calls = []model.Call{{ID: "repair", Type: "function", Function: model.Function{Name: "harness", Arguments: jsonString(args)}}}
 					repairs.Add(1)
@@ -65,7 +83,7 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 			}))
 			defer provider.Close()
 			window := 128000
-			if mode == "preflight" {
+			if strings.HasPrefix(mode, "preflight") {
 				window = 16000
 			}
 			client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: window, Attempts: 1}, HTTP: provider.Client()}
@@ -100,13 +118,22 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				if err := record(ctx, tx, owner, previous, "turn", m, obj{"messageId": "large", "status": "SUCCEEDED"}); err != nil {
 					return err
 				}
+				if partial {
+					call := model.Call{ID: "read_small", Type: "function", Function: model.Function{Name: "read", Arguments: "{}"}}
+					if err := record(ctx, tx, owner, previous, "turn", model.Message{Role: "assistant", Calls: []model.Call{call}}, nil); err != nil {
+						return err
+					}
+					if err := record(ctx, tx, owner, previous, "turn", model.Message{Role: "tool", CallID: call.ID, Content: strings.Repeat("small", 600)}, obj{"messageId": "small", "status": "SUCCEEDED"}); err != nil {
+						return err
+					}
+				}
 				return enqueue(ctx, tx, owner, receipt{ID: "u1", Run: "original", Source: "USER", Agent: mainbot, Session: chat, Text: "Continue the task"})
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			s.signal("personal-work")
-			if mode == "restart" {
+			if mode == "restart" || mode == "preflight-partial-restart" {
 				select {
 				case <-blocked:
 				case <-time.After(8 * time.Second):
@@ -137,12 +164,23 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				time.Sleep(15 * time.Millisecond)
 			}
 			expectedRejects := int32(1)
-			if mode == "preflight" {
+			expectedEdits := int32(1)
+			if partial {
+				expectedEdits = 2
+			}
+			if strings.HasPrefix(mode, "preflight") {
+				expectedCalls := expectedEdits
+				if mode == "preflight-partial-restart" {
+					expectedCalls++
+				}
+				if recoveryCalls.Load() != expectedCalls {
+					t.Fatalf("got %d diagnosis calls for %d necessary edits", recoveryCalls.Load(), expectedEdits)
+				}
 				expectedRejects = 0
 			} else if mode == "rejected-after-repair" {
 				expectedRejects = 2
 			}
-			if repairs.Load() != 1 || rejects.Load() != expectedRejects {
+			if repairs.Load() != expectedEdits || rejects.Load() != expectedRejects {
 				t.Fatalf("repairs=%d provider rejects=%d", repairs.Load(), rejects.Load())
 			}
 			var edited, shown string

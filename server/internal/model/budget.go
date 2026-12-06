@@ -9,12 +9,12 @@ import (
 
 var ErrContextLimit = errors.New("model context limit exceeded")
 
-// Count the same fields that Complete sends, including tool schemas and reasoning.
-// For providers without a tokenizer this is an estimate; their rejection is authoritative.
-func CheckBudget(messages []Message, tools []Tool, window int) error {
-	if window <= 0 {
-		return nil
-	}
+// EstimatedInputTokens estimates the serialized request, including reasoning, images and tools.
+func EstimatedInputTokens(messages []Message, tools []Tool) int {
+	return (inputBytes(messages, tools) + 2) / 3
+}
+
+func inputBytes(messages []Message, tools []Tool) int {
 	var size int
 	for _, m := range messages {
 		copy := m
@@ -44,10 +44,30 @@ func CheckBudget(messages []Message, tools []Tool, window int) error {
 		b, _ := json.Marshal(wireTool{"function", t})
 		size += len(b) + 8
 	}
-	tokens := (size + 2) / 3
-	reserve := min(8192, max(1, window/8))
-	if tokens > window-reserve {
-		return fmt.Errorf("%w: estimated %d input tokens, %d available", ErrContextLimit, tokens, window-reserve)
+	return size
+}
+
+// InputLimitError records a local preflight rejection in the same units used for compaction.
+type InputLimitError struct{ Estimated, Available, BytesToFree int }
+
+func (e *InputLimitError) Error() string {
+	return fmt.Sprintf("%s: estimated %d input tokens, %d available", ErrContextLimit, e.Estimated, e.Available)
+}
+
+func (e *InputLimitError) Unwrap() error { return ErrContextLimit }
+
+func AvailableInputTokens(window int) int {
+	return window - min(8192, max(1, window/8))
+}
+
+func CheckBudget(messages []Message, tools []Tool, window int) error {
+	if window <= 0 {
+		return nil
+	}
+	size := inputBytes(messages, tools)
+	available := AvailableInputTokens(window)
+	if tokens := (size + 2) / 3; tokens > available {
+		return &InputLimitError{Estimated: tokens, Available: available, BytesToFree: size - available*3}
 	}
 	return nil
 }

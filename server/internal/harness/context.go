@@ -101,7 +101,6 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		return nil, err
 	}
 	var recent []contextMessage
-	bytes := len(system) + len(summary) + len(jsonString(tools))
 	for rows.Next() {
 		var r contextMessage
 		var raw, img string
@@ -114,7 +113,6 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		if err = json.Unmarshal([]byte(img), &r.images); err != nil {
 			break
 		}
-		bytes += len(messageText(r.message)) + len(jsonString(r.message.Calls)) + 16
 		recent = append(recent, r)
 	}
 	rows.Close()
@@ -125,14 +123,18 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		return nil, err
 	}
 	p := s.compaction
-	estimate := (bytes + 2) / 3
-	threshold := int(float64(client.Config.Window) * p.threshold)
+	messages := contextMessages(system, summary, recent, client.Config.Images)
+	threshold := min(int(float64(client.Config.Window)*p.threshold), model.AvailableInputTokens(client.Config.Window))
 	cut := len(recent) - p.recent
 	// Retain the assistant call batch whenever the retained suffix begins with a tool result.
 	for cut > 0 && recent[cut].message.Role == "tool" {
 		cut--
 	}
-	if p.enabled && threshold > 0 && estimate >= threshold && cut > 0 {
+	if p.enabled && cut > 0 && threshold > 0 {
+		estimate := model.EstimatedInputTokens(messages, tools)
+		if estimate < threshold {
+			return messages, nil
+		}
 		if err := s.event(ctx, owner, j, turn, "compaction_start", obj{"estimatedTokens": estimate, "thresholdTokens": threshold, "compactedMessageCount": cut}); err != nil {
 			return nil, err
 		}
@@ -175,8 +177,12 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		if err != nil {
 			return nil, err
 		}
-		recent = recent[cut:]
+		return contextMessages(system, summary, recent[cut:], client.Config.Images), nil
 	}
+	return messages, nil
+}
+
+func contextMessages(system, summary string, recent []contextMessage, images bool) []model.Message {
 	if summary != "" {
 		system += "\n\n## Compacted Conversation Summary\n" + summary
 	}
@@ -199,7 +205,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 				text += "\nImage attachment " + id + ": " + r.images[i].Name
 			}
 			m.Content = text
-			if client.Config.Images {
+			if images {
 				if m.Role == "user" {
 					m = visualMessage(text, r.images)
 				} else {
@@ -210,7 +216,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		messages = append(messages, m)
 	}
 	flush()
-	return messages, nil
+	return messages
 }
 
 // Recognize entire, completed batches. Tool-call IDs change on each model turn.
