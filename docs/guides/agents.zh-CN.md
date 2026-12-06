@@ -158,6 +158,10 @@ JAgent 先发现已有的 Runner 和 Agent，再通过自己当前 Runner 上的
 
 打开 **System Settings → Models**，常用配置只有 **Model、Base URL、API key**，与环境变量启动方式一致。首次直接展示 `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` 和 `JAGENT_OPENAI_API_KEY` 的配置，和新增模型一样支持修改；保存到数据库后优先使用，不会修改环境变量。密钥不会明文返回，同一供应商和地址下留空保留原密钥。保存后可测试连接。**Image input** 直接展示在主要配置中，能力说明和其他参数收在 **More options** 中；连接测试只验证文本连接。也可以让 mainbot 按要求管理模型配置。
 
+需要自定义取 key 时，可以把插件以 `jagent-model-auth` 的名称安装到 Harness 服务进程的 `PATH` 中（Windows 用 `jagent-model-auth.exe`）。启动时，若未设置 `JAGENT_MODEL_AUTH_EXEC` 且环境中没有静态 API key，Harness 会按顺序在 `PATH` 的绝对目录中找到第一个可执行插件。也可以把 `JAGENT_MODEL_AUTH_EXEC` 设为插件的绝对路径，优先使用指定文件。显式设为空值可关闭自动查找。
+
+每次向匹配的模型地址发送请求前，Harness 都会执行一次 `插件 get`，包括自动重试和会话恢复后的新请求。插件从标准输入收到 `{"version":1}`，在标准输出返回 `{"version":1,"bearerToken":"..."}`。显式返回空字符串可访问免鉴权服务。可以用任意语言编写插件，凭证的来源、缓存和刷新都由插件决定。[配置与协议](../../server/README.md#model-credential-plugin)
+
 Agent 不固定绑定模型。发送按钮左侧直接显示默认模型名，点击可为下一轮选择其他模型。Agent 和 Project 都没有独立的 `models` 工具。你明确要求某个模型执行工作时，Agent 可以在 `projects send` 或 `agents send` 中传入该模型的完整名称或 ID；服务端仅匹配唯一名称，重名或不存在时要求澄清。未指定时普通任务使用系统默认模型；读图任务优先使用支持图片的默认模型，否则选择列表中第一个已启用且支持图片的模型。用户明确指定的模型不能读图时，会提示错误，不会擅自替换。
 
 图片原件保留在历史中，当前模型无法接收时获得附件提示，选择支持该输入的模型后再读取原件。协议目前支持文本和图片。
