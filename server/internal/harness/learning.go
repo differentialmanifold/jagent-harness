@@ -21,28 +21,24 @@ type reviewEvidence struct {
 	Messages []obj
 }
 
-// reviewOperations lists the knowledge operations a learning review may apply. It
-// follows the editing operations editKnowledge supports, including memory.remove,
-// which the personal Agent expresses as memory.edit with empty content.
-// skills.remove is deliberately excluded: a review may add or update durable
-// knowledge, but must never delete an existing skill on the model's initiative.
-var reviewOperations = []string{"memory.add", "memory.patch", "memory.edit", "memory.remove", "skills.save", "skills.patch"}
-
-// reviewAction validates an operation returned by a review and normalizes it for
-// editKnowledge. A memory.edit with empty content is normalized to memory.remove so
-// the operation passed to editKnowledge is explicit.
 func reviewAction(op obj) (string, error) {
 	action := str(op, "action")
-	switch {
-	case action == "skills.remove":
-		return "", invalid("Review cannot remove skills; use skills.save or skills.patch")
-	case !slices.Contains(reviewOperations, action):
-		return "", invalid("Unsupported review operation")
-	case action == "memory.edit" && strings.TrimSpace(str(op, "content")) == "":
-		return "memory.remove", nil
+	switch action {
+	case "memory.add", "memory.remove", "skills.save":
+	case "memory.edit", "memory.patch", "skills.patch":
+		content, ok := op["content"].(string)
+		if !ok {
+			return "", invalid("Review must supply replacement content as a string")
+		}
+		if action == "memory.edit" && content == "" {
+			return "memory.remove", nil
+		}
+	case "skills.remove":
+		return "", invalid("Review cannot remove skills")
 	default:
-		return action, nil
+		return "", invalid("Unsupported review operation")
 	}
+	return action, nil
 }
 
 func learningEnabled() bool {
@@ -170,12 +166,18 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 	if err != nil {
 		return "", err
 	}
-	path := str(op, "path")
 	if !slices.ContainsFunc(evidence.Messages, func(row obj) bool { return row["sessionId"] == op["sessionId"] && row["messageId"] == op["messageId"] }) {
 		return "", invalid("Review must cite its evidence")
 	}
-	if action == "skills.patch" && !readable[path] || action == "skills.save" && (files[path].Path != "" || !strings.HasSuffix(path, "/SKILL.md")) {
-		return "", invalid("Review may only patch a previously read skill or create a new manifest")
+	if action == "skills.patch" || action == "skills.save" {
+		path, err := normalized(str(op, "path"))
+		if err != nil {
+			return "", err
+		}
+		if action == "skills.patch" && !readable[path] || action == "skills.save" && (files[path].Path != "" || !strings.HasSuffix(path, "/SKILL.md")) {
+			return "", invalid("Review may only patch a previously read skill or create a new manifest")
+		}
+		op["path"] = path
 	}
 	op["revision"] = p.Revision
 	_, err = s.editKnowledge(ctx, owner, r.Agent, str(op, "sessionId"), action, "REVIEW", op)

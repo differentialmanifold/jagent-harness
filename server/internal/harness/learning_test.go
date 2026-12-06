@@ -109,13 +109,13 @@ func TestReviewAction(t *testing.T) {
 		err  string
 	}{
 		{"memory.add", obj{"action": "memory.add"}, "memory.add", ""},
-		{"memory.patch", obj{"action": "memory.patch"}, "memory.patch", ""},
+		{"memory.patch", obj{"action": "memory.patch", "content": "replacement"}, "memory.patch", ""},
 		{"memory.edit with content", obj{"action": "memory.edit", "content": "replacement"}, "memory.edit", ""},
 		{"memory.edit with empty content", obj{"action": "memory.edit", "content": ""}, "memory.remove", ""},
-		{"memory.edit with whitespace content", obj{"action": "memory.edit", "content": "  \t "}, "memory.remove", ""},
+		{"memory.edit with whitespace content", obj{"action": "memory.edit", "content": "  \t "}, "memory.edit", ""},
 		{"memory.remove", obj{"action": "memory.remove"}, "memory.remove", ""},
 		{"skills.save", obj{"action": "skills.save"}, "skills.save", ""},
-		{"skills.patch", obj{"action": "skills.patch"}, "skills.patch", ""},
+		{"skills.patch", obj{"action": "skills.patch", "content": "replacement"}, "skills.patch", ""},
 		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill}, "", "Review cannot remove skills"},
 		{"internal memory.restore", obj{"action": "memory.restore"}, "", "Unsupported review operation"},
 		{"unknown memory action", obj{"action": "memory.unknown"}, "", "Unsupported review operation"},
@@ -222,14 +222,14 @@ func TestReviewAcceptsSupportedOperations(t *testing.T) {
 	}
 }
 
-func TestReviewEmptyMemoryEditRemovesSpan(t *testing.T) {
+func TestReviewMemoryEditReplacement(t *testing.T) {
 	for _, content := range []string{"", "   "} {
-		f := newReviewFixture(t, "Keep this.\n\n[fact] old span", "", reviewReply(obj{"action": "memory.edit", "oldText": "old span", "content": content, "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage}))
+		f := newReviewFixture(t, "left(old)right", "", reviewReply(obj{"action": "memory.edit", "oldText": "(old)", "content": content, "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
 		if _, err := f.review(t, f.defaultEvidence()); err != nil {
-			t.Fatalf("content %q: %v", content, err)
+			t.Fatal(err)
 		}
-		if p := f.profile(t); p.Memory != "Keep this.\n\n[fact]" {
-			t.Fatalf("content %q: memory = %q, want %q", content, p.Memory, "Keep this.\n\n[fact]")
+		if got := f.profile(t).Memory; got != "left"+content+"right" {
+			t.Fatalf("unexpected memory after replacement %q: %q", content, got)
 		}
 	}
 }
@@ -241,6 +241,9 @@ func TestReviewRejectsUnsupportedOperations(t *testing.T) {
 		op   obj
 		want string
 	}{
+		{"missing replacement", obj{"action": "memory.edit", "oldText": "old span", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
+		{"null replacement", obj{"action": "memory.patch", "content": nil, "oldText": "old span", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
+		{"non-string replacement", obj{"action": "skills.patch", "content": false, "path": reviewSkill, "oldText": "old line", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
 		{"internal memory.restore", obj{"action": "memory.restore", "oldText": "old span", "content": "restored", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
 		{"unknown memory action", obj{"action": "memory.unknown", "oldText": "old span", "content": "x", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
 		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill, "oldText": "old line", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Review cannot remove skills"},
@@ -325,6 +328,7 @@ func TestReviewEnforcesSkillPaths(t *testing.T) {
 	}{
 		{"patch unreadable skill", longSkill, "skills.patch", reviewSkill},
 		{"save existing skill", "# Review skill\n", "skills.save", reviewSkill},
+		{"save existing normalized path", "# Review skill\n", "skills.save", "./" + reviewSkill},
 		{"save non manifest path", "", "skills.save", "skills/review-skill/notes.md"},
 	}
 	for _, tc := range cases {
