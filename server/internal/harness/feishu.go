@@ -15,6 +15,7 @@ import (
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	"github.com/larksuite/oapi-sdk-go/v3/channel"
 	"github.com/larksuite/oapi-sdk-go/v3/channel/types"
+	larkdispatcher "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/scene/registration"
 	im "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
@@ -119,7 +120,7 @@ func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfi
 		domain = lark.LarkBaseUrl
 	}
 	api := lark.NewClient(v.AppID, v.Secret, lark.WithOpenBaseUrl(domain))
-	ch := channel.NewChannel(api, ws.NewClient(v.AppID, v.Secret, ws.WithDomain(domain)))
+	ch, _ := newFeishuChannel(api, v.AppID, v.Secret, domain)
 	c.channel = ch
 	c.api = api
 	change := func(fn func()) {
@@ -154,6 +155,26 @@ func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfi
 		}
 	}()
 	return nil
+}
+
+// newFeishuChannel builds the channel and the WebSocket long connection behind it.
+//
+// The dispatcher is not optional. The SDK's ws client discards every inbound event
+// frame while its event handler is nil (ws/client_message.go handleDataFrame), and
+// channel.OnMessage only registers its im.message.receive_v1 handler when
+// wsClient.EventHandler() is non-nil (channel/channel.go ensureMessageHandler).
+// Building the client without WithEventHandler therefore yields a bot that
+// connects and reports CONNECTED/PAIRING but never delivers a single message.
+//
+// The verification token and encrypt key stay empty: the long-connection transport
+// is authenticated by the app credentials at the WebSocket layer, not by the
+// per-event webhook signature those fields gate.
+func newFeishuChannel(api *lark.Client, appID, secret, domain string) (types.Channel, *larkdispatcher.EventDispatcher) {
+	d := larkdispatcher.NewEventDispatcher("", "")
+	return channel.NewChannel(api, ws.NewClient(appID, secret,
+		ws.WithDomain(domain),
+		ws.WithEventHandler(d),
+	)), d
 }
 
 func (f *feishuService) register(k channelKey, name string, c *feishuConnection) {
