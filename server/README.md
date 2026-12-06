@@ -30,6 +30,41 @@ The first model configuration uses the service environment. The Console stores l
 - `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
 - Run one host per application namespace. Optional `JAGENT_APPLICATION_ID` isolates deployments using a separate PostgreSQL schema or a namespaced SQLite filename. Use a distinct local credential output for each deployment. `JAGENT_DATASOURCE_MAX_POOL_SIZE` defaults to five PostgreSQL connections.
 
+## Model credential plugin
+
+Install your executable as `jagent-model-auth` (`jagent-model-auth.exe` on Windows) in a directory on the **Harness service's PATH**, or set `JAGENT_MODEL_AUTH_EXEC` to its absolute path. The server resolves the path at startup and runs the plugin before each model HTTP attempt, including retries and requests from resumed runs.
+
+```dotenv
+JAGENT_MODEL_AUTH_EXEC=/opt/jagent/bin/my-model-auth
+JAGENT_MODEL_AUTH_EXEC_ARGS=["--state","/var/lib/jagent/model-auth.json"]
+JAGENT_MODEL_AUTH_EXEC_TIMEOUT=5m
+```
+
+- An explicit `JAGENT_MODEL_AUTH_EXEC` path takes precedence over `JAGENT_OPENAI_API_KEY`. An invalid explicit path fails startup. When the variable is **unset**, the server uses the static key if present. Otherwise, for a configured model URL it searches absolute `PATH` directories in order. If no plugin is found, the model can be called without credentials. Set `JAGENT_MODEL_AUTH_EXEC=` to disable discovery on a host that has the plugin installed.
+- An explicit key saved on an individual model takes precedence. To switch a profile with a saved key to plugin authentication, add a new profile for the same URL, leave its key blank, and select it as the default.
+- `JAGENT_MODEL_AUTH_EXEC_ARGS` accepts an optional JSON array of arguments. Harness starts the executable directly with the literal subcommand `get` followed by these arguments. Use arguments for settings such as a storage path.
+- `JAGENT_MODEL_AUTH_EXEC_TIMEOUT` accepts a Go duration and defaults to `5m`. Set it to `0` to rely on cancellation by the caller or server shutdown. The model HTTP timeout applies separately.
+
+The plugin receives one JSON line on stdin.
+
+```json
+{"version":1}
+```
+
+On success, the plugin exits with status zero and writes one JSON object of up to 16 KiB to stdout.
+
+```json
+{"version":1,"bearerToken":"<provider-accepted-token>"}
+```
+
+The required `bearerToken` field holds the API key to send. Returning `{"version":1,"bearerToken":""}` explicitly requests an HTTP call without an Authorization header. The optional RFC 3339 `expiresAt` must be in the future. A plugin error, malformed response, or expired credential stops the request before it reaches the model.
+
+Each concurrent model request runs its own `get`. Plugins own credential storage, caching and refresh, including coordination between processes when a login or refresh must run only once. The plugin receives only the protocol version on stdin and an allowlist of OS, home, desktop and locale environment variables. Harness discards stderr. An interactive plugin must provide its own user interaction.
+
+The plugin applies to models that inherit or match the server base URL and have no explicit key. The scheme, host and path must match, allowing trailing slashes. Harness sends the credential directly to that endpoint and rejects redirects. A saved run records its authentication mode and obtains a fresh plugin credential when it resumes. Use HTTPS across untrusted networks.
+
+See the [get-only demo](../examples/credential-plugin/README.md) to exercise the protocol with a fake token.
+
 ## Source layout
 
 The entry point is `cmd/jagent-server`. `internal/harness` implements the API and orchestration. `internal/store` owns the SQL schema, `internal/model` communicates with model providers and `internal/mcp` communicates with MCP servers. `go generate ./internal/source` prepares the archive verified by Coding Runners.

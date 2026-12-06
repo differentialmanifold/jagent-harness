@@ -343,7 +343,7 @@ func (s *Server) manageModels(ctx context.Context, owner, name string, a obj) (a
 		return nil, err
 	}
 	if name == "models.list" {
-		return safe(cat), nil
+		return s.safeCatalog(cat), nil
 	}
 	id := str(a, "id")
 	if name == "models.test" {

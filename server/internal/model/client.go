@@ -38,6 +38,7 @@ type Message struct {
 }
 type Config struct {
 	BaseURL, Key, Model          string
+	UseExecCredential            bool `json:"useExecCredential,omitempty"`
 	Stream, IncludeUsage, Images bool
 	Temperature                  *float64
 	Window                       int
@@ -45,8 +46,9 @@ type Config struct {
 	InitialDelay, MaxDelay       time.Duration
 }
 type Client struct {
-	Config Config
-	HTTP   *http.Client
+	Config   Config
+	HTTP     *http.Client
+	ExecAuth *ExecCredentialSource
 }
 type Usage struct {
 	Prompt     int `json:"prompt_tokens"`
@@ -63,9 +65,45 @@ type wireTool struct {
 }
 
 func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, emit func(string, string)) (Reply, error) {
+	resp, _, err := c.request(ctx, messages, tools)
+	if err != nil {
+		return Reply{}, err
+	}
+	return readReply(resp, emit)
+}
+
+// TestConnection returns the provider's text with the credential used for the successful attempt masked.
+func (c Client) TestConnection(ctx context.Context) (string, error) {
+	messages := []Message{{Role: "system", Content: "Reply briefly to confirm this connection works."}, {Role: "user", Content: "Hello"}}
+	resp, key, err := c.request(ctx, messages, nil)
+	if err != nil {
+		return "", err
+	}
+	r, err := readReply(resp, func(string, string) {})
+	if err != nil {
+		return "", err
+	}
+	reply, ok := r.Message.Content.(string)
+	if !ok {
+		raw, err := json.Marshal(r.Message.Content)
+		if err != nil {
+			return "", err
+		}
+		reply = string(raw)
+		// Match the escaped form when returning structured content as JSON text.
+		quotedKey, _ := json.Marshal(key)
+		key = string(quotedKey[1 : len(quotedKey)-1])
+	}
+	if key != "" {
+		reply = strings.ReplaceAll(reply, key, "[redacted]")
+	}
+	return reply, nil
+}
+
+func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (*http.Response, string, error) {
 	cfg := c.Config
 	if err := CheckBudget(messages, tools, cfg.Window); err != nil {
-		return Reply{}, err
+		return nil, "", err
 	}
 	request := map[string]any{"model": cfg.Model, "messages": messages, "stream": cfg.Stream}
 	if cfg.Temperature != nil {
@@ -83,66 +121,78 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
-		return Reply{}, err
+		return nil, "", err
 	}
 	delay := cfg.InitialDelay
 	for attempt := 1; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(cfg.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
 		if err != nil {
-			return Reply{}, err
+			return nil, "", err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if cfg.Key != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.Key)
+		key := cfg.Key
+		if cfg.UseExecCredential {
+			key, err = c.ExecAuth.get(ctx, cfg.BaseURL)
+			if err != nil {
+				return nil, "", err
+			}
+		}
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		resp, err := c.HTTP.Do(req)
 		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			defer resp.Body.Close()
-			if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-				return readStream(resp.Body, emit)
-			}
-			var result struct {
-				Choices []struct {
-					Message Message `json:"message"`
-				} `json:"choices"`
-				Usage *Usage `json:"usage"`
-			}
-			if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&result); err != nil {
-				return Reply{}, err
-			}
-			if len(result.Choices) == 0 {
-				return Reply{}, errors.New("model returned no choices")
-			}
-			msg := result.Choices[0].Message
-			if msg.Reasoning != "" {
-				emit("message_reasoning_update", msg.Reasoning)
-			}
-			if s, ok := msg.Content.(string); ok && s != "" {
-				emit("message_update", s)
-			}
-			return Reply{msg, result.Usage}, nil
+			return resp, key, nil
 		}
 		retry := true
 		if err == nil {
 			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
 			if contextRejection(resp.StatusCode, detail) {
-				return Reply{}, fmt.Errorf("%w: provider returned HTTP %d", ErrContextLimit, resp.StatusCode)
+				return nil, "", fmt.Errorf("%w: provider returned HTTP %d", ErrContextLimit, resp.StatusCode)
 			}
 			err = fmt.Errorf("model returned HTTP %d", resp.StatusCode)
 			retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode >= 500
 		}
 		if !retry || attempt >= cfg.Attempts {
-			return Reply{}, err
+			return nil, "", err
 		}
 		select {
 		case <-ctx.Done():
-			return Reply{}, ctx.Err()
+			return nil, "", ctx.Err()
 		case <-time.After(delay):
 		}
 		delay = min(cfg.MaxDelay, delay*2)
 	}
 }
+
+func readReply(resp *http.Response, emit func(string, string)) (Reply, error) {
+	defer resp.Body.Close()
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return readStream(resp.Body, emit)
+	}
+	var result struct {
+		Choices []struct {
+			Message Message `json:"message"`
+		} `json:"choices"`
+		Usage *Usage `json:"usage"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&result); err != nil {
+		return Reply{}, err
+	}
+	if len(result.Choices) == 0 {
+		return Reply{}, errors.New("model returned no choices")
+	}
+	msg := result.Choices[0].Message
+	if msg.Reasoning != "" {
+		emit("message_reasoning_update", msg.Reasoning)
+	}
+	if s, ok := msg.Content.(string); ok && s != "" {
+		emit("message_update", s)
+	}
+	return Reply{msg, result.Usage}, nil
+}
+
 func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 8192), 8<<20)

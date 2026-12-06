@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -123,8 +126,67 @@ func providerConfig() (model.Client, error) {
 		}
 		cfg.Temperature = &t
 	}
-	return model.Client{Config: cfg, HTTP: &http.Client{Timeout: time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"]) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	var source *model.ExecCredentialSource
+	path, err := modelCredentialPath(cfg)
+	if err != nil {
+		return model.Client{}, err
+	}
+	if path != "" {
+		var args []string
+		if raw := os.Getenv("JAGENT_MODEL_AUTH_EXEC_ARGS"); raw != "" {
+			var values []*string
+			if err := json.Unmarshal([]byte(raw), &values); err != nil || values == nil {
+				return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_ARGS must be a JSON array of strings")
+			}
+			for _, value := range values {
+				if value == nil {
+					return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_ARGS must be a JSON array of strings")
+				}
+				args = append(args, *value)
+			}
+		}
+		timeout, err := time.ParseDuration(env("JAGENT_MODEL_AUTH_EXEC_TIMEOUT", "5m"))
+		if err != nil || timeout < 0 {
+			return model.Client{}, errors.New("JAGENT_MODEL_AUTH_EXEC_TIMEOUT must be a non-negative duration")
+		}
+		source, err = model.NewExecCredentialSource(cfg.BaseURL, path, args, timeout)
+		if err != nil {
+			return model.Client{}, err
+		}
+		cfg.UseExecCredential = true
+		cfg.Key = ""
+	}
+	return model.Client{Config: cfg, ExecAuth: source, HTTP: &http.Client{Timeout: time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"]) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
+
+func modelCredentialPath(cfg model.Config) (string, error) {
+	if path, set := os.LookupEnv("JAGENT_MODEL_AUTH_EXEC"); set {
+		if path == "" {
+			return "", nil
+		}
+		if !filepath.IsAbs(path) {
+			return "", errors.New("JAGENT_MODEL_AUTH_EXEC must be an absolute path")
+		}
+		resolved, err := exec.LookPath(path)
+		if err != nil {
+			return "", fmt.Errorf("JAGENT_MODEL_AUTH_EXEC: %w", err)
+		}
+		return resolved, nil
+	}
+	if cfg.Key != "" || cfg.BaseURL == "" {
+		return "", nil
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if path, err := exec.LookPath(filepath.Join(dir, "jagent-model-auth")); err == nil {
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
 func users(ctx context.Context, db *sql.DB, args []string) error {
 	if len(args) == 0 {
 		return errors.New("users create|list|reset|revoke|link")
