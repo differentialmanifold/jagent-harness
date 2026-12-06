@@ -54,7 +54,7 @@ func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 }
 func (s *Server) usesExecCredential(p profile) bool {
 	return s.model.Config.UseExecCredential && p.APIKey == "" &&
-		(p.BaseURL == "" || p.BaseURL == s.model.Config.BaseURL)
+		(p.BaseURL == "" || model.SameBaseURL(p.BaseURL, s.model.Config.BaseURL))
 }
 
 func (s *Server) safeCatalog(cat catalog) catalog {
@@ -146,7 +146,7 @@ func (s *Server) saveCatalog(ctx context.Context, owner string, cat catalog) (an
 		}
 		if p.APIKey == "" {
 			for _, prev := range old.Models {
-				if prev.ID == p.ID && prev.BaseURL == p.BaseURL {
+				if prev.ID == p.ID && model.SameBaseURL(prev.BaseURL, p.BaseURL) {
 					p.APIKey = prev.APIKey
 					break
 				}
@@ -173,13 +173,9 @@ func (s *Server) testModel(ctx context.Context, owner, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := m.Complete(ctx, []model.Message{{Role: "system", Content: "Reply briefly to confirm this connection works."}, {Role: "user", Content: "Hello"}}, nil, func(string, string) {})
+	reply, err := m.TestConnection(ctx)
 	if err != nil {
 		return nil, invalid(err.Error())
-	}
-	reply := textOf(r.Message.Content)
-	if m.Config.Key != "" {
-		reply = strings.ReplaceAll(reply, m.Config.Key, "[redacted]")
 	}
 	return obj{"modelId": id, "reply": reply, "testedInputTypes": []string{"text"}, "note": "Text connection tested. Configured image input support has not been verified."}, nil
 }

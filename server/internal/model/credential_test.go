@@ -23,11 +23,21 @@ func TestMain(m *testing.M) {
 }
 
 func credentialTestPlugin() int {
-	var req credential
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil || req.Version != 1 || os.Getenv("JAGENT_OPENAI_API_KEY") != "" {
+	req, err := io.ReadAll(os.Stdin)
+	if err != nil || strings.TrimSpace(string(req)) != `{"version":1}` || os.Getenv("JAGENT_OPENAI_API_KEY") != "" {
 		return 3
 	}
 	switch os.Args[2] {
+	case "response":
+		raw, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			return 3
+		}
+		_, err = os.Stdout.Write(raw)
+		if err != nil {
+			return 3
+		}
+		return 0
 	case "hang":
 		time.Sleep(10 * time.Second)
 		return 3
@@ -58,11 +68,8 @@ func credentialTestPlugin() int {
 			return 3
 		}
 	}
-	returnCode := 0
-	if err := json.NewEncoder(os.Stdout).Encode(credential{1, "dummy-model-token", time.Now().UTC().Add(time.Minute)}); err != nil {
-		returnCode = 3
-	}
-	return returnCode
+	fmt.Printf(`{"version":1,"bearerToken":"dummy-model-token","expiresAt":%q}`, time.Now().UTC().Add(time.Minute).Format(time.RFC3339))
+	return 0
 }
 
 func testExecSource(t *testing.T, baseURL string, timeout time.Duration, args ...string) *ExecCredentialSource {
@@ -78,7 +85,7 @@ func testExecSource(t *testing.T, baseURL string, timeout time.Duration, args ..
 	return source
 }
 
-func TestExecCredentialCache(t *testing.T) {
+func TestExecCredentialPerConcurrentRequest(t *testing.T) {
 	t.Setenv("JAGENT_OPENAI_API_KEY", "should-not-be-in-child-environment")
 	const baseURL = "http://model.example/v1"
 	counter := filepath.Join(t.TempDir(), "count")
@@ -87,31 +94,23 @@ func TestExecCredentialCache(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			got, err := source.get(t.Context(), baseURL)
-			if err != nil || got.BearerToken != "dummy-model-token" {
+			if err != nil || got != "dummy-model-token" {
 				t.Errorf("credential fetch failed: %v", err)
 			}
 		})
 	}
 	wg.Wait()
-	checkCount := func(want string) {
-		t.Helper()
-		got, err := os.ReadFile(counter)
-		if err != nil || string(got) != want {
-			t.Fatalf("execution count: %q (%v), want %q", got, err, want)
+	for _, other := range []string{"http://other.example/v1", baseURL + "/other"} {
+		if _, err := source.get(t.Context(), other); err == nil {
+			t.Fatal("credential accepted for a different URL")
 		}
 	}
-	checkCount("get\n")
-	if _, err := source.get(t.Context(), "http://other.example/v1"); err == nil {
-		t.Fatal("credential accepted for a different URL")
-	}
-	// Simulate reaching the refresh window without sleeping.
-	source.mu.Lock()
-	source.refreshAt = time.Now().Add(-time.Second)
-	source.mu.Unlock()
-	if _, err := source.get(t.Context(), baseURL); err != nil {
+	if _, err := source.get(t.Context(), baseURL+"/"); err != nil {
 		t.Fatal(err)
 	}
-	checkCount("get\nget\n")
+	if got, err := os.ReadFile(counter); err != nil || string(got) != strings.Repeat("get\n", 9) {
+		t.Fatalf("expected nine successful plugin invocations, got %q (%v)", got, err)
+	}
 }
 
 func TestExecCredentialFailure(t *testing.T) {
@@ -182,6 +181,75 @@ func TestClientCredentialModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(counter); err != nil || string(got) != "get\nget\n" {
-		t.Fatalf("401 did not invalidate cached credential: %v", err)
+		t.Fatalf("expected a fresh get for each request: %v", err)
+	}
+}
+
+func TestCredentialRotationOnRetryAndProbeRedaction(t *testing.T) {
+	const baseURL = "http://model.example/v1"
+	path := filepath.Join(t.TempDir(), "response")
+	writeToken := func(token string) {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"version": 1, "bearerToken": token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeToken("first-key")
+	client := Client{
+		Config:   Config{BaseURL: baseURL, UseExecCredential: true, Attempts: 2},
+		ExecAuth: testExecSource(t, baseURL, 0, "response", path),
+	}
+	calls := 0
+	client.HTTP = &http.Client{Transport: credentialTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
+		switch calls {
+		case 1:
+			if req.Header.Get("Authorization") != "Bearer first-key" {
+				t.Error("first request did not use the initial key")
+			}
+			writeToken("next-key")
+			resp.StatusCode = http.StatusServiceUnavailable
+			resp.Body = http.NoBody
+		case 2:
+			if req.Header.Get("Authorization") != "Bearer next-key" {
+				t.Error("retry did not fetch the rotated key")
+			}
+			resp.Header.Set("Content-Type", "text/event-stream")
+			resp.Body = io.NopCloser(strings.NewReader("data: " + `{"choices":[{"delta":{"content":"hello next-"}}]}` + "\n\ndata: " + `{"choices":[{"delta":{"content":"key"}}]}` + "\n\ndata: [DONE]\n"))
+		case 3:
+			if len(req.Header.Values("Authorization")) != 0 {
+				t.Error("explicit empty token must omit Authorization")
+			}
+			resp.Body = io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"anonymous"}}]}`))
+		case 4:
+			resp.Body = io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":[{"text":"key<&>"}]}}]}`))
+		default:
+			t.Fatal("unexpected HTTP attempt")
+		}
+		return resp, nil
+	})}
+	if reply, err := client.TestConnection(t.Context()); err != nil || reply != "hello [redacted]" {
+		t.Fatalf("unexpected probe reply or error (err=%v)", err)
+	}
+	writeToken("")
+	if reply, err := client.TestConnection(t.Context()); err != nil || reply != "anonymous" {
+		t.Fatalf("anonymous probe failed: %v", err)
+	}
+	writeToken("key<&>")
+	if reply, err := client.TestConnection(t.Context()); err != nil || reply != `[{"text":"[redacted]"}]` {
+		t.Fatalf("structured probe reply did not mask the key: %v", err)
+	}
+	for _, raw := range []string{`{"version":1}`, `{"version":1,"bearerToken":null}`, `{"version":1,"bearerToken":"bad\r\nvalue"}`} {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.TestConnection(t.Context()); err == nil {
+			t.Fatal("expected invalid response to abort before sending HTTP")
+		}
 	}
 }

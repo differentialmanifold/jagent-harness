@@ -34,6 +34,7 @@ func TestServerModelCredentialScope(t *testing.T) {
 	}
 	for _, p := range []profile{
 		{ID: "inherited", Name: "inherited", Model: "demo", BaseURL: "", Provider: "openai-compatible", Window: 2048, Timeout: 1, Enabled: true, Inputs: []string{"text"}},
+		{ID: "slash", Name: "slash", Model: "demo", BaseURL: baseURL + "/", Provider: "openai-compatible", Window: 2048, Timeout: 1, Enabled: true, Inputs: []string{"text"}},
 		{ID: "other", Name: "other", Model: "demo", BaseURL: "http://other.example/v1", Provider: "openai-compatible", Window: 2048, Timeout: 1, Enabled: true, Inputs: []string{"text"}},
 		{ID: "static", Name: "static", Model: "demo", BaseURL: baseURL, APIKey: "owner-key", Provider: "openai-compatible", Window: 2048, Timeout: 1, Enabled: true, Inputs: []string{"text"}},
 	} {
@@ -42,11 +43,30 @@ func TestServerModelCredentialScope(t *testing.T) {
 	if _, err := s.saveCatalog(ctx, "owner", cat); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]bool{"default": true, "inherited": true, "other": false, "static": false} {
+	for id, want := range map[string]bool{"default": true, "inherited": true, "other": false, "slash": true, "static": false} {
 		client, err := s.selectedModel(ctx, "owner", id)
 		if err != nil || client.Config.UseExecCredential != want {
 			t.Fatalf("exec credential selection for %q: %t, %v", id, client.Config.UseExecCredential, err)
 		}
+	}
+
+	// Editing only the trailing slash on a masked profile must keep its explicit key.
+	cat, err = s.catalog(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat = s.safeCatalog(cat)
+	for i := range cat.Models {
+		if cat.Models[i].ID == "static" {
+			cat.Models[i].BaseURL += "/"
+		}
+	}
+	if _, err := s.saveCatalog(ctx, "owner", cat); err != nil {
+		t.Fatal(err)
+	}
+	static, err := s.selectedModel(ctx, "owner", "static")
+	if err != nil || static.Config.Key != "owner-key" || static.Config.UseExecCredential {
+		t.Fatalf("saved model lost its explicit credential: %v", err)
 	}
 
 	template, err := s.selectedModel(ctx, "owner", "default")
@@ -66,5 +86,21 @@ func TestServerModelCredentialScope(t *testing.T) {
 		if err != nil || client.Config.UseExecCredential != (id == "exec") {
 			t.Fatalf("exec credential restoration for %q: %t, %v", id, client.Config.UseExecCredential, err)
 		}
+	}
+	changed, err := model.NewExecCredentialSource(baseURL+"/different", filepath.Join(t.TempDir(), "unused"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, execAuth := range map[string]*model.ExecCredentialSource{"missing": nil, "changed URL": changed} {
+		t.Run(name, func(t *testing.T) {
+			client, err := s.runModel(ctx, "owner", "exec")
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.ExecAuth = execAuth
+			if _, err := client.TestConnection(ctx); err == nil || !strings.Contains(err.Error(), "plugin is not configured") {
+				t.Fatalf("expected plugin scope error on resume, got %v", err)
+			}
+		})
 	}
 }

@@ -11,6 +11,6 @@ printf '%s\n' '{"version":1}' | /tmp/jagent-model-auth get --state "$demo_state"
 printf '%s\n' '{"version":1}' | /tmp/jagent-model-auth get --state "$demo_state" --timeout 5m
 ```
 
-The first call prints a simulated login notice on stderr; both calls print the same credential JSON on stdout. `--timeout 0` adds no *plugin-side* deadline. Change `--login-delay` to simulate a longer login. The cache is for fake values only; a real plugin should replace the simulation and use its own secret store. Do not run the example binary with real credentials.
+The first call prints a simulated login notice on stderr; both calls print the same credential JSON on stdout. `--timeout 0` adds no *plugin-side* deadline. Change `--login-delay` to simulate a longer login. Concurrent demo processes can each simulate a login when the cache is empty. A plugin that shares a refresh token across processes should coordinate that refresh in its own store. The cache is for fake values only; a real plugin should replace the simulation and use its own secret store. Do not run the example binary with real credentials.
 
 [Harness configuration and protocol](../../server/README.md#model-credential-plugin)

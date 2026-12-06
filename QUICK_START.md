@@ -92,6 +92,7 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | Variable | Component and default |
 | --- | --- |
 | `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL`, `JAGENT_OPENAI_API_KEY` | Harness model connection |
+| `JAGENT_MODEL_AUTH_EXEC` | Absolute path to a credential plugin on the Harness host. When unset and no static key is configured, Harness looks for `jagent-model-auth` on its `PATH`. An empty value disables discovery. |
 | `AGENT_BIND_ADDRESS`, `AGENT_SERVER_PORT` | Harness listener, `127.0.0.1:18181` |
 | `JAGENT_CONSOLE_HOST`, `JAGENT_CONSOLE_PORT` | Frontend listener, `127.0.0.1:5175` |
 | `JAGENT_SERVER_URL` | API origin for Runner and frontend |

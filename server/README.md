@@ -32,7 +32,7 @@ The first model configuration uses the service environment. The Console stores l
 
 ## Model credential plugin
 
-The static `JAGENT_OPENAI_API_KEY` path is unchanged unless an operator configures a local executable on the **Harness host**. The Runner never invokes it. For example:
+Install your executable as `jagent-model-auth` (`jagent-model-auth.exe` on Windows) in a directory on the **Harness service's PATH**, or set `JAGENT_MODEL_AUTH_EXEC` to its absolute path. The server resolves the path at startup and runs the plugin before each model HTTP attempt, including retries and requests from resumed runs.
 
 ```dotenv
 JAGENT_MODEL_AUTH_EXEC=/opt/jagent/bin/my-model-auth
@@ -40,25 +40,28 @@ JAGENT_MODEL_AUTH_EXEC_ARGS=["--state","/var/lib/jagent/model-auth.json"]
 JAGENT_MODEL_AUTH_EXEC_TIMEOUT=5m
 ```
 
-- `JAGENT_MODEL_AUTH_EXEC`: absolute path to a trusted executable. Setting it selects plugin authentication for the configured model URL; Harness does not fall back to the environment API key.
-- `JAGENT_MODEL_AUTH_EXEC_ARGS`: optional JSON array of arguments appended after the literal `get` subcommand. No shell is used. Do not pass secrets as arguments.
-- `JAGENT_MODEL_AUTH_EXEC_TIMEOUT`: Go duration, default `5m`. `0` adds no plugin deadline; cancellation from the calling context and server shutdown can still interrupt the call. The model HTTP timeout applies separately.
+- An explicit `JAGENT_MODEL_AUTH_EXEC` path takes precedence over `JAGENT_OPENAI_API_KEY`. An invalid explicit path fails startup. When the variable is **unset**, the server uses the static key if present. Otherwise, for a configured model URL it searches absolute `PATH` directories in order. If no plugin is found, the model can be called without credentials. Set `JAGENT_MODEL_AUTH_EXEC=` to disable discovery on a host that has the plugin installed.
+- An explicit key saved on an individual model takes precedence. To switch a profile with a saved key to plugin authentication, add a new profile for the same URL, leave its key blank, and select it as the default.
+- `JAGENT_MODEL_AUTH_EXEC_ARGS` accepts an optional JSON array of arguments. Harness starts the executable directly with the literal subcommand `get` followed by these arguments. Use arguments for settings such as a storage path.
+- `JAGENT_MODEL_AUTH_EXEC_TIMEOUT` accepts a Go duration and defaults to `5m`. Set it to `0` to rely on cancellation by the caller or server shutdown. The model HTTP timeout applies separately.
 
-Harness runs only `my-model-auth get`, passing one JSON line on stdin:
+The plugin receives one JSON line on stdin.
 
 ```json
 {"version":1}
 ```
 
-A successful plugin exits zero and writes a single JSON object (up to 16 KiB) on stdout:
+On success, the plugin exits with status zero and writes one JSON object of up to 16 KiB to stdout.
 
 ```json
-{"version":1,"bearerToken":"<provider-accepted-token>","expiresAt":"2027-01-01T00:00:00Z"}
+{"version":1,"bearerToken":"<provider-accepted-token>"}
 ```
 
-`expiresAt` is optional and uses RFC 3339. On a cache miss, the plugin may read its own store, refresh a token, or begin interactive login and wait for it to complete before returning. Any interaction (browser, callback, device instructions) is the plugin's responsibility; Harness does not expose plugin stderr or provide a terminal. Keep keys used for login and refresh tokens in the plugin's store and return only the bearer credential accepted by the inference endpoint. Work with the service user's home or an explicitly configured credential store. Harness only forwards a small allowlist of OS, home, desktop and locale environment variables; it does not forward model keys or the full service environment.
+The required `bearerToken` field holds the API key to send. Returning `{"version":1,"bearerToken":""}` explicitly requests an HTTP call without an Authorization header. The optional RFC 3339 `expiresAt` must be in the future. A plugin error, malformed response, or expired credential stops the request before it reaches the model.
 
-Harness coalesces concurrent credential fetches, caches the credential in memory, and renews it before expiration (or after 30 seconds when expiry is omitted). A provider `401` invalidates the cached credential used by that request; Harness does not resend the current inference request. Harness sends the bearer credential directly to the operator-configured HTTP or HTTPS model base URL and does not follow redirects. Use HTTPS if sending real credentials over a network you do not trust. A model configuration with a different base URL or its own key does not use the server plugin. Any model inheriting the server URL without its own key can use the shared plugin credential; this is not per-user OAuth.
+Each concurrent model request runs its own `get`. Plugins own credential storage, caching and refresh, including coordination between processes when a login or refresh must run only once. The plugin receives only the protocol version on stdin and an allowlist of OS, home, desktop and locale environment variables. Harness discards stderr. An interactive plugin must provide its own user interaction.
+
+The plugin applies to models that inherit or match the server base URL and have no explicit key. The scheme, host and path must match, allowing trailing slashes. Harness sends the credential directly to that endpoint and rejects redirects. A saved run records its authentication mode and obtains a fresh plugin credential when it resumes. Use HTTPS across untrusted networks.
 
 See the [get-only demo](../examples/credential-plugin/README.md) to exercise the protocol with a fake token.
 
