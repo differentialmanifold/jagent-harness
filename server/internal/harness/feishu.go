@@ -15,6 +15,7 @@ import (
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	"github.com/larksuite/oapi-sdk-go/v3/channel"
 	"github.com/larksuite/oapi-sdk-go/v3/channel/types"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/scene/registration"
 	im "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
@@ -119,7 +120,7 @@ func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfi
 		domain = lark.LarkBaseUrl
 	}
 	api := lark.NewClient(v.AppID, v.Secret, lark.WithOpenBaseUrl(domain))
-	ch := channel.NewChannel(api, ws.NewClient(v.AppID, v.Secret, ws.WithDomain(domain)))
+	ch := channel.NewChannel(api, newFeishuSocket(v.AppID, v.Secret, domain))
 	c.channel = ch
 	c.api = api
 	change := func(fn func()) {
@@ -154,6 +155,11 @@ func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfi
 		}
 	}()
 	return nil
+}
+
+func newFeishuSocket(appID, secret, domain string) *ws.Client {
+	// OnMessage registers its callback on the socket's dispatcher.
+	return ws.NewClient(appID, secret, ws.WithDomain(domain), ws.WithEventHandler(dispatcher.NewEventDispatcher("", "")))
 }
 
 func (f *feishuService) register(k channelKey, name string, c *feishuConnection) {
