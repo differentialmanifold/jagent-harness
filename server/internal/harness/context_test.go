@@ -57,6 +57,47 @@ func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
 	}
 }
 
+// Visible assistant text can stay tiny while the request accumulates reasoning.
+// Compaction and the outbound guard must account for the same serialized input.
+func TestCompactionCountsReasoningBeforePreflight(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "ctx.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES('u','s','p','test',0,0)"); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: "Earlier checks passed."}}}})
+	}))
+	defer provider.Close()
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 128000}, HTTP: provider.Client()}
+	s := &Server{ctx: ctx, db: db, waiting: map[string]chan struct{}{}, compaction: contextPolicy{true, .8, 20, 4000}}
+	j := job{Request: submission{Session: "s", Run: "r"}}
+	m := model.Message{Role: "assistant", Content: "Checked.", Reasoning: strings.Repeat("reasoning ", 1600)}
+	if err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		for range 24 {
+			if err := record(ctx, tx, "u", j, "t", m, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := s.preparedContext(ctx, "u", j, "t", "System", nil, client)
+	if err != nil || len(ms) != 21 || calls != 1 {
+		t.Fatalf("compaction: %d messages, %d summaries, %v", len(ms), calls, err)
+	}
+	if err := model.CheckBudget(ms, nil, client.Config.Window); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSkillArchiveLayouts(t *testing.T) {
 	cases := []struct {
 		files map[string]string
