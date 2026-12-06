@@ -158,7 +158,7 @@ Registration also accepts optional `version` (Runner application version), `buil
 
 ## Personal browser access
 
-`GET /api/v1/access/identity` validates a User Token and returns its stable user ID. Runner registration uses this identity; clients cannot choose another owner. `POST /api/v1/access/browser` additionally requires `X-Runner-Id` and `X-Runner-Secret`, and issues a 60-second single-use ticket for an online Runner. A same-origin Console posts it to `/api/v1/access/exchange` with `X-JAgent-Console: 1` to obtain an HttpOnly cookie. `GET /api/v1/access/status` reports whether that browser session and Runner are still valid. `POST /api/v1/runners/{id}/disconnect` ends the Runner's online lease on clean shutdown.
+`GET /api/v1/access/identity` validates a User Token and returns its stable user ID. Runner registration uses this identity; clients cannot choose another owner. `POST /api/v1/access/browser` additionally requires `X-Runner-Id` and `X-Runner-Secret`, and issues a 60-second single-use ticket for an online Runner. A same-origin Console posts it to `/api/v1/access/exchange` with `X-JAgent-Console: 1` to obtain an HttpOnly cookie. `GET /api/v1/access/status` reports the authenticated user and mainbot availability for either a Bearer token or a browser session. An explicit Bearer token takes precedence when both are present. `POST /api/v1/runners/{id}/disconnect` ends the Runner's online lease on clean shutdown.
 
 User credentials are issued by the deployment operator. There is no public user registration endpoint. Both HTTP and HTTPS work; remote HTTP is unencrypted and receives a warning. Long-lived tokens must not be included in URLs or frontend assets.
 
