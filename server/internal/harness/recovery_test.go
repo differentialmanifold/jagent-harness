@@ -18,7 +18,7 @@ import (
 )
 
 func TestMainbotRepairsItsOwnConversation(t *testing.T) {
-	for _, mode := range []string{"preflight", "provider", "restart", "user-text", "rejected-after-repair"} {
+	for _, mode := range []string{"preflight", "preflight-partial", "preflight-partial-restart", "provider", "restart", "user-text", "rejected-after-repair"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
@@ -30,7 +30,8 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 			defer db.Close()
 			const owner = "local"
 			const large = "blocker-"
-			var rejects, repairs, attempts atomic.Int32
+			var rejects, repairs, recoveryCalls atomic.Int32
+			partial := strings.HasPrefix(mode, "preflight-partial")
 			blocked := make(chan struct{})
 			var chat string
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,13 +42,30 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				}
 				var reply = model.Message{Role: "assistant", Content: "continued"}
 				recovery := strings.Contains(messageText(req.Messages[0]), "repairing a paused conversation")
-				if recovery && mode == "restart" && attempts.Add(1) == 1 {
+				if recovery {
+					recoveryCalls.Add(1)
+					if mode == "preflight" && !strings.Contains(messageText(req.Messages[1]), "large (") {
+						t.Error("recovery was not given the large tool result's message ID")
+					}
+				}
+				if recovery && (mode == "restart" && recoveryCalls.Load() == 1 || mode == "preflight-partial-restart" && recoveryCalls.Load() == 2) {
 					close(blocked)
 					<-r.Context().Done()
 					return
 				}
-				if recovery && req.Messages[len(req.Messages)-1].Role != "tool" {
-					args := obj{"action": "execute", "operation": "agents.repairConversation", "arguments": obj{"sessionId": chat, "messageId": "large", "content": "The check passed.", "reason": "Repeated diagnostic output"}}
+				if recovery && (req.Messages[len(req.Messages)-1].Role != "tool" || partial) {
+					editID := "large"
+					if partial && repairs.Load() == 0 {
+						editID = "small"
+					} else if partial && req.Messages[len(req.Messages)-1].Role == "tool" {
+						var progress struct {
+							Remaining int `json:"estimatedTokensStillToFree"`
+						}
+						if err := json.Unmarshal([]byte(messageText(req.Messages[len(req.Messages)-1])), &progress); err != nil || progress.Remaining <= 0 {
+							t.Error("expected a remaining input deficit after the first edit")
+						}
+					}
+					args := obj{"action": "execute", "operation": "agents.repairConversation", "arguments": obj{"sessionId": chat, "messageId": editID, "content": "The check passed.", "reason": "Repeated diagnostic output"}}
 					reply.Content = nil
 					reply.Calls = []model.Call{{ID: "repair", Type: "function", Function: model.Function{Name: "harness", Arguments: jsonString(args)}}}
 					repairs.Add(1)
@@ -65,7 +83,7 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 			}))
 			defer provider.Close()
 			window := 128000
-			if mode == "preflight" {
+			if strings.HasPrefix(mode, "preflight") {
 				window = 16000
 			}
 			client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: window, Attempts: 1}, HTTP: provider.Client()}
@@ -100,13 +118,22 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				if err := record(ctx, tx, owner, previous, "turn", m, obj{"messageId": "large", "status": "SUCCEEDED"}); err != nil {
 					return err
 				}
+				if partial {
+					call := model.Call{ID: "read_small", Type: "function", Function: model.Function{Name: "read", Arguments: "{}"}}
+					if err := record(ctx, tx, owner, previous, "turn", model.Message{Role: "assistant", Calls: []model.Call{call}}, nil); err != nil {
+						return err
+					}
+					if err := record(ctx, tx, owner, previous, "turn", model.Message{Role: "tool", CallID: call.ID, Content: strings.Repeat("small", 600)}, obj{"messageId": "small", "status": "SUCCEEDED"}); err != nil {
+						return err
+					}
+				}
 				return enqueue(ctx, tx, owner, receipt{ID: "u1", Run: "original", Source: "USER", Agent: mainbot, Session: chat, Text: "Continue the task"})
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			s.signal("personal-work")
-			if mode == "restart" {
+			if mode == "restart" || mode == "preflight-partial-restart" {
 				select {
 				case <-blocked:
 				case <-time.After(8 * time.Second):
@@ -137,12 +164,23 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				time.Sleep(15 * time.Millisecond)
 			}
 			expectedRejects := int32(1)
-			if mode == "preflight" {
+			expectedEdits := int32(1)
+			if partial {
+				expectedEdits = 2
+			}
+			if strings.HasPrefix(mode, "preflight") {
+				expectedCalls := expectedEdits
+				if mode == "preflight-partial-restart" {
+					expectedCalls++
+				}
+				if recoveryCalls.Load() != expectedCalls {
+					t.Fatalf("got %d diagnosis calls for %d necessary edits", recoveryCalls.Load(), expectedEdits)
+				}
 				expectedRejects = 0
 			} else if mode == "rejected-after-repair" {
 				expectedRejects = 2
 			}
-			if repairs.Load() != 1 || rejects.Load() != expectedRejects {
+			if repairs.Load() != expectedEdits || rejects.Load() != expectedRejects {
 				t.Fatalf("repairs=%d provider rejects=%d", repairs.Load(), rejects.Load())
 			}
 			var edited, shown string
@@ -155,6 +193,141 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				t.Fatalf("visible conversations %d: %v", count, err)
 			}
 		})
+	}
+}
+
+type recoveryTurnRig struct {
+	s      *Server
+	db     *sql.DB
+	j      job
+	target string
+	output string
+	calls  atomic.Int32
+}
+
+func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *recoveryTurnRig {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	t.Setenv("JAGENT_OUTPUT_DIR", filepath.Join(root, "outputs"))
+	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(root, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	r := &recoveryTurnRig{db: db}
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, httpReq *http.Request) {
+		var req struct{ Tools []json.RawMessage }
+		if err := json.NewDecoder(httpReq.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		call := r.calls.Add(1)
+		if (len(req.Tools) > 0) != (call <= maxRepairTurns) {
+			t.Errorf("model call %d received %d tool definitions", call, len(req.Tools))
+		}
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply(call)}}})
+	}))
+	t.Cleanup(provider.Close)
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 128000, Attempts: 1}, HTTP: provider.Client()}
+	lifetime, cancel := context.WithCancel(ctx)
+	s, err := New(lifetime, db, client, Source{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); s.Wait() })
+	const owner = "local"
+	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','local',true,'test',0)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ensureMain(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", mainbot).Scan(&r.target); err != nil {
+		t.Fatal(err)
+	}
+	var work conversation
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		var err error
+		work, err = newConversation(ctx, tx, owner, mainbot, "Recovery run")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := writeOutput(owner, r.target, strings.NewReader("diagnostic snapshot"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.output = str(ref, "outputId")
+	const run = "run_recovery_turns"
+	r.j = job{Agent: mainbot, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
+	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,runner,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, run, jsonString(client.Config), int64(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	const inbox = "inbox_recovery_turns"
+	receiptBody := receipt{ID: inbox, Agent: mainbot, Session: work.ID, Source: "USER", Run: run, Text: "Continue the task"}
+	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6)", owner, inbox, mainbot, work.ID, jsonString(receiptBody), run); err != nil {
+		t.Fatal(err)
+	}
+	r.s = s
+	return r
+}
+
+func (r *recoveryTurnRig) diagnostic(call int32) model.Message {
+	return model.Message{Role: "assistant", Calls: []model.Call{{ID: fmt.Sprintf("call-%d", call), Type: "function", Function: model.Function{Name: outputTool.Name, Arguments: jsonString(obj{"sessionId": r.target, "outputId": r.output})}}}}
+}
+
+func TestRecoveryBoundaryAllowsFinalText(t *testing.T) {
+	var rig *recoveryTurnRig
+	rig = newRecoveryTurnRig(t, func(call int32) model.Message {
+		if call <= maxRepairTurns {
+			return rig.diagnostic(call)
+		}
+		return model.Message{Role: "assistant", Content: "recovered answer"}
+	})
+	res, err := rig.s.advance("local", rig.j, rig.j.Request.Messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "COMPLETED" || res.Answer != "recovered answer" {
+		t.Fatalf("status %s answer %q", res.Status, res.Answer)
+	}
+	if err = rig.s.finish(t.Context(), "local", rig.j, res); err != nil {
+		t.Fatal(err)
+	}
+	r, err := getReceipt(t.Context(), rig.db, "local", "inbox_recovery_turns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Status != "DONE" || r.Answer != "recovered answer" {
+		t.Fatalf("receipt %s answer %q", r.Status, r.Answer)
+	}
+	if got := rig.calls.Load(); got != maxRepairTurns+1 {
+		t.Fatalf("model calls %d, want %d", got, maxRepairTurns+1)
+	}
+}
+
+func TestRecoveryBoundaryRejectsToolReply(t *testing.T) {
+	var rig *recoveryTurnRig
+	rig = newRecoveryTurnRig(t, func(call int32) model.Message { return rig.diagnostic(call) })
+	_, err := rig.s.advance("local", rig.j, rig.j.Request.Messages)
+	p := problemFor(err)
+	if err == nil || p.Status != 409 || p.Code != "CONTEXT_RECOVERY_FAILED" || p.Message != "Recovery exceeded 16 diagnostic turns" {
+		t.Fatalf("got %v, want 409 CONTEXT_RECOVERY_FAILED", err)
+	}
+	if got := rig.calls.Load(); got != maxRepairTurns+1 {
+		t.Fatalf("model calls %d, want %d", got, maxRepairTurns+1)
+	}
+	var tools int
+	if err = rig.db.QueryRow("SELECT COUNT(*) FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.run=$2 AND x.role='tool'", "local", rig.j.Request.Run).Scan(&tools); err != nil {
+		t.Fatal(err)
+	}
+	if tools != maxRepairTurns {
+		t.Fatalf("executed %d diagnostic tools, want %d", tools, maxRepairTurns)
 	}
 }
 

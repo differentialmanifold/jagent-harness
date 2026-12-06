@@ -24,6 +24,8 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.12+ or 20
 2. Run `node scripts/start.mjs local` from the project root, or double-click the macOS or Windows shortcut listed in the script guide. The launcher builds the Harness and Runner and installs Console dependencies on first use. [Script guide](scripts/README.md)
 3. The local launcher opens a signed-in Console. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
 
+For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).
+
 ## Give mainbot its first job
 
 > Make a release checklist in a new workspace. Write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read it back, and tell me its path and which item is still open.
@@ -90,6 +92,7 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | Variable | Component and default |
 | --- | --- |
 | `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL`, `JAGENT_OPENAI_API_KEY` | Harness model connection |
+| `JAGENT_MODEL_AUTH_EXEC` | Absolute path to a credential plugin on the Harness host. When unset and no static key is configured, Harness looks for `jagent-model-auth` on its `PATH`. An empty value disables discovery. |
 | `AGENT_BIND_ADDRESS`, `AGENT_SERVER_PORT` | Harness listener, `127.0.0.1:18181` |
 | `JAGENT_CONSOLE_HOST`, `JAGENT_CONSOLE_PORT` | Frontend listener, `127.0.0.1:5175` |
 | `JAGENT_SERVER_URL` | API origin for Runner and frontend |

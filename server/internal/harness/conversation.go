@@ -13,6 +13,10 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
+// maxRepairTurns is the diagnostic turn budget for a recovery conversation. A
+// tool-bearing reply beyond it fails, but a text-only final reply is allowed.
+const maxRepairTurns = 16
+
 func textOf(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -157,9 +161,6 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}
 	}
 	for step := 0; ; step++ {
-		if j.RepairTarget != "" && step >= 16 {
-			return result, fail(409, "CONTEXT_RECOVERY_FAILED", "Recovery exceeded 16 diagnostic turns")
-		}
 		tools, system, err := s.projectPrompt(ctx, owner, j)
 		if err != nil {
 			return result, err
@@ -186,9 +187,29 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 			return result, fail(409, "NO_PROGRESS", message)
 		}
-		messages, prepareErr := s.preparedContext(ctx, owner, j, turn, system, tools, client)
-		if repeats == 3 {
-			messages = append(messages, model.Message{Role: "system", Content: "Three consecutive tool batches produced the same failure. Change your approach or explain the blocker."})
+		finalRepairReply := j.RepairTarget != "" && step >= maxRepairTurns
+		if finalRepairReply {
+			tools = nil
+			system += " The diagnostic turn limit has been reached. Summarize the repairs made and any remaining blocker in a final text reply."
+		}
+		readyToRetry := false
+		if j.RepairTarget != "" {
+			r, err := repairReceipt(ctx, s.db, owner, j)
+			if err != nil {
+				return result, err
+			}
+			if remaining := r.RepairBytesRemaining; remaining != nil {
+				readyToRetry = *remaining == 0
+				system += fmt.Sprintf(" The paused request still needs to free about %d input tokens.", (*remaining+2)/3)
+			}
+		}
+		var messages []model.Message
+		var prepareErr error
+		if !readyToRetry {
+			messages, prepareErr = s.preparedContext(ctx, owner, j, turn, system, tools, client)
+			if repeats == 3 {
+				messages = append(messages, model.Message{Role: "system", Content: "Three consecutive tool batches produced the same failure. Change your approach or explain the blocker."})
+			}
 		}
 		if err = s.event(ctx, owner, j, turn, "turn_start", obj{}); err != nil {
 			return result, err
@@ -199,7 +220,9 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		var streamErr error
 		var reply model.Reply
 		err = prepareErr
-		if err == nil {
+		if readyToRetry {
+			reply.Message = model.Message{Role: "assistant", Content: "The edits covered the estimated input deficit. Retrying the original request."}
+		} else if err == nil {
 			reply, err = client.Complete(ctx, messages, tools, func(kind, delta string) {
 				if streamErr == nil {
 					streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
@@ -229,6 +252,9 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				return result, saved
 			}
 			return result, fail(502, "MODEL_ERROR", err.Error())
+		}
+		if finalRepairReply && len(reply.Message.Calls) > 0 {
+			return result, fail(409, "CONTEXT_RECOVERY_FAILED", fmt.Sprintf("Recovery exceeded %d diagnostic turns", maxRepairTurns))
 		}
 		result.Answer, _ = reply.Message.Content.(string)
 		local := []call{}

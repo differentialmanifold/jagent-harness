@@ -51,7 +51,38 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 		if j.Agent != "" {
 			op = "agents.repairConversation"
 		}
-		r := receipt{ID: store.Secret("repair_"), Session: conv.ID, Agent: mainbot, Source: repairSource, Sender: j.Request.Session, Text: fmt.Sprintf("Recover session %s, run %s. %s. List messages with %s using sessionId. For the full text of a message, pass its messageId and search the returned snapshot with tool_output and the target sessionId. Shorten the minimum necessary text using messageId, content and reason. Prefer repetitive tool output. Preserve user instructions, decisions, exact evidence and file references. Finish when ready to retry.", j.Request.Session, j.Request.Run, cause, op)}
+		r := receipt{ID: store.Secret("repair_"), Session: conv.ID, Agent: mainbot, Source: repairSource, Sender: j.Request.Session, Text: fmt.Sprintf("Recover session %s, run %s. %s. Use %s with the target sessionId. Inspect candidate messages by messageId and search their snapshots with tool_output using the same sessionId. List other messages if needed. Shorten the minimum necessary text using messageId, content and reason. Prefer repetitive tool output. Preserve user instructions, decisions, exact evidence and file references. Finish when ready to retry.", j.Request.Session, j.Request.Run, cause, op)}
+		var limit *model.InputLimitError
+		if !errors.Is(cause, errCompaction) && errors.As(cause, &limit) {
+			r.RepairBytesRemaining = &limit.BytesToFree
+		}
+		// Tool messages store text results. Start with large visible outputs
+		// after the checkpoint so discovery does not consume the repair budget.
+		rows, err := tx.QueryContext(ctx, `SELECT m.id,LENGTH(m.body) FROM harness_messages m
+			JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id
+			WHERE m.owner=$1 AND m.session=$2 AND x.visible AND x.role='tool'
+			AND m.seq>COALESCE((SELECT seq FROM harness_compactions WHERE owner=$1 AND session=$2),0)
+			ORDER BY LENGTH(m.body) DESC,m.seq DESC LIMIT 6`, owner, j.Request.Session)
+		if err != nil {
+			return err
+		}
+		var candidates []string
+		for rows.Next() {
+			var id string
+			var size int
+			if err := rows.Scan(&id, &size); err != nil {
+				rows.Close()
+				return err
+			}
+			candidates = append(candidates, fmt.Sprintf("%s (%d stored characters)", id, size))
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(candidates) > 0 {
+			r.Text += " Largest tool results still in context, by messageId: " + strings.Join(candidates, ", ") + ". Inspect these first."
+		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO harness_context_recoveries(owner,run,session,turn,receipt,chat) VALUES($1,$2,$3,$4,$5,$6)", owner, j.Request.Run, j.Request.Session, turn, r.ID, conv.ID); err != nil {
 			return err
 		}
@@ -101,6 +132,22 @@ func (s *Server) waitRepair(ctx context.Context, owner string, j job) error {
 	}
 }
 
+// The receipt survives a restart of the recovery worker. Provider-side
+// rejections and older receipts have no measurable local deficit.
+func repairReceipt(ctx context.Context, db reader, owner string, j job) (receipt, error) {
+	var r receipt
+	var raw string
+	err := db.QueryRowContext(ctx, "SELECT body FROM harness_inbox WHERE owner=$1 AND session=$2 AND run=$3 AND source=$4", owner, j.Request.Session, j.Request.Run, repairSource).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	err = json.Unmarshal([]byte(raw), &r)
+	return r, err
+}
+
 // An automatic recovery is restricted to the assigned session. A manual mainbot
 // repair may edit a session of the same user when it has no active run.
 func (s *Server) repairHistory(ctx context.Context, owner string, j job, name string, a obj) (any, error) {
@@ -123,7 +170,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		id := str(a, "messageId")
 		if id == "" {
 			before := asInt(a["beforeSeq"])
-			rows, err := tx.QueryContext(ctx, `SELECT m.seq,m.id,x.role,LENGTH(m.body),SUBSTR(m.body,1,480) FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2 AND ($3=0 OR m.seq<$3) AND m.seq>COALESCE((SELECT seq FROM harness_compactions WHERE owner=$1 AND session=$2),0) ORDER BY m.seq DESC LIMIT 12`, owner, session, before)
+			rows, err := tx.QueryContext(ctx, `SELECT m.seq,m.id,x.role,LENGTH(m.body),SUBSTR(m.body,1,480) FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2 AND ($4 OR x.visible) AND ($3=0 OR m.seq<$3) AND m.seq>COALESCE((SELECT seq FROM harness_compactions WHERE owner=$1 AND session=$2),0) ORDER BY m.seq DESC LIMIT 12`, owner, session, before, j.RepairTarget == "")
 			if err != nil {
 				return err
 			}
@@ -156,7 +203,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		}
 		var body, transcript string
 		var seq, cursor int64
-		err = tx.QueryRowContext(ctx, `SELECT m.seq,m.body,t.body,COALESCE((SELECT seq FROM harness_compactions WHERE owner=$1 AND session=$2),0) FROM harness_messages m JOIN harness_transcripts t ON t.owner=m.owner AND t.session=m.session AND t.id=m.id WHERE m.owner=$1 AND m.session=$2 AND m.id=$3`, owner, session, id).Scan(&seq, &body, &transcript, &cursor)
+		err = tx.QueryRowContext(ctx, `SELECT m.seq,m.body,t.body,COALESCE((SELECT seq FROM harness_compactions WHERE owner=$1 AND session=$2),0) FROM harness_messages m JOIN harness_transcripts t ON t.owner=m.owner AND t.session=m.session AND t.id=m.id LEFT JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2 AND m.id=$3 AND ($4 OR COALESCE(x.visible,true))`, owner, session, id, j.RepairTarget == "").Scan(&seq, &body, &transcript, &cursor)
 		if err != nil {
 			return err
 		}
@@ -197,7 +244,25 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		if _, err = tx.ExecContext(ctx, "UPDATE harness_transcripts SET body=$1 WHERE owner=$2 AND session=$3 AND id=$4", jsonString(shown), owner, session, id); err != nil {
 			return err
 		}
-		result = obj{"messageId": id, "original": ref, "reason": reason}
+		editResult := obj{"messageId": id, "original": ref, "reason": reason}
+		if j.RepairTarget != "" {
+			r, err := repairReceipt(ctx, tx, owner, j)
+			if err != nil {
+				return err
+			}
+			if r.RepairBytesRemaining != nil {
+				saved := len(jsonString(original)) - len(jsonString(content))
+				if saved <= 0 {
+					return invalid("Replacement must reduce serialized model input")
+				}
+				*r.RepairBytesRemaining = max(0, *r.RepairBytesRemaining-saved)
+				if _, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET body=$1 WHERE owner=$2 AND id=$3", jsonString(r), owner, r.ID); err != nil {
+					return err
+				}
+				editResult["estimatedTokensStillToFree"] = (*r.RepairBytesRemaining + 2) / 3
+			}
+		}
+		result = editResult
 		return addEvent(ctx, tx, owner, session, active, "", "context_message_repaired", obj{"message": shown, "original": ref, "reason": reason, "recoverySessionId": j.Request.Session})
 	})
 	if err == nil {

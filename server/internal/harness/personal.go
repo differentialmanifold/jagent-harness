@@ -64,6 +64,9 @@ type receipt struct {
 	Created          int64      `json:"createdAt"`
 	ProjectRun       string     `json:"projectRunId,omitempty"`
 	Task             string     `json:"taskId,omitempty"`
+
+	// Present only for automatic repairs of a rejected local input estimate.
+	RepairBytesRemaining *int `json:"repairBytesRemaining,omitempty"`
 }
 
 func (s *Server) ensureMain(ctx context.Context, owner string) error {
@@ -234,12 +237,15 @@ func enqueue(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 }
 func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (any, error)) {
 	s.route(pattern, business, func(c *request) (any, error) {
+		id := c.PathValue("agent")
+		if id == "" || id == "mainbot" {
+			id = mainbot
+		}
+		if c.bearer != "" && (id != mainbot || pattern == "POST /personal/agents") {
+			return nil, fail(403, "MAINBOT_ONLY", "Send the request to mainbot")
+		}
 		if err := s.ensureMain(c.Context(), c.id()); err != nil {
 			return nil, err
-		}
-		id := c.PathValue("agent")
-		if id == "" {
-			id = mainbot
 		}
 		p, err := getAgent(c.Context(), s.db, c.id(), id)
 		if err != nil {
