@@ -24,6 +24,11 @@ type authFixture struct {
 
 func newAuthFixture(t *testing.T) *authFixture {
 	t.Helper()
+	return newAuthFixtureWithModel(t, model.Client{})
+}
+
+func newAuthFixtureWithModel(t *testing.T, client model.Client) *authFixture {
+	t.Helper()
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +39,7 @@ func newAuthFixture(t *testing.T) *authFixture {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	s, err := New(ctx, db, model.Client{}, Source{})
+	s, err := New(ctx, db, client, Source{})
 	if err != nil {
 		cancel()
 		t.Fatal(err)

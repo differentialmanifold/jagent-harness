@@ -8,13 +8,96 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+	lark "github.com/larksuite/oapi-sdk-go/v3"
+	"github.com/larksuite/oapi-sdk-go/v3/channel/types"
 )
+
+func TestPersonalChatRunnerBinding(t *testing.T) {
+	ctx := t.Context()
+	requests := make(chan []model.Message, 2)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/open-apis/") {
+			// The simulated Feishu connection also sends a typing reaction.
+			io.WriteString(w, `{"code":0,"tenant_access_token":"test-token","expire":7200,"data":{}}`)
+			return
+		}
+		var q struct{ Messages []model.Message }
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			t.Error(err)
+			return
+		}
+		requests <- q.Messages
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: "OK"}}}})
+	}))
+	t.Cleanup(provider.Close)
+	f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()})
+	const owner = "local"
+	const chats = "personal/agents/mainbot/conversations"
+	status, body := f.bearer(t, "GET", chats, "")
+	var initial []conversation
+	if status != http.StatusOK || json.Unmarshal(body, &initial) != nil || len(initial) != 1 {
+		t.Fatalf("initial chat: %d %s", status, body)
+	}
+	main := job{Agent: mainbot, Request: submission{Session: initial[0].ID}}
+	checkBinding := func(j job, want string) {
+		t.Helper()
+		_, prompt, err := f.s.projectPrompt(ctx, owner, j)
+		if err != nil || !strings.Contains(prompt, want) {
+			t.Fatalf("expected %q in prompt for %s (err=%v)", want, j.Agent, err)
+		}
+	}
+	checkBinding(main, "Runner binding: unbound")
+	headers := map[string]string{"Authorization": "Bearer " + f.token, "X-Runner-Secret": strings.Repeat("x", 32)}
+	for _, id := range []string{"home", "lab"} {
+		body := obj{"runnerId": id, "name": id + " machine", "tools": []obj{{"name": "clock", "parameters": obj{"type": "object"}}}}
+		if status, out := f.call(t, "POST", "runners", headers, jsonString(body)); status != http.StatusOK {
+			t.Fatalf("register %s: %d %s", id, status, out)
+		}
+	}
+	checkRequest := func(wantBinding, wantMessage string) {
+		t.Helper()
+		select {
+		case msgs := <-requests:
+			if len(msgs) < 2 || msgs[0].Role != "system" || messageText(msgs[len(msgs)-1]) != wantMessage {
+				t.Fatalf("unexpected model request for %q", wantMessage)
+			}
+			prompt := messageText(msgs[0])
+			if !strings.Contains(prompt, wantBinding) || strings.Contains(prompt, "Your Runner is not configured yet") || strings.Contains(prompt, "Runner binding: unbound") {
+				t.Fatalf("incorrect Runner binding in %q request, expected %q", wantMessage, wantBinding)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no model request for %q", wantMessage)
+		}
+	}
+	if status, out := f.bearer(t, "POST", chats+"/"+initial[0].ID, `{"text":"web question"}`); status != http.StatusOK {
+		t.Fatalf("send: %d %s", status, out)
+	}
+	checkRequest(`Bound Runner: home (name "home machine", status online)`, "web question")
+
+	created, err := f.s.agentAction(ctx, owner, main, obj{"action": "create", "name": "Lab agent", "runnerId": "lab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := channelKey{owner: owner, agent: created.(agentProfile).ID}
+	c := &feishuConnection{ctx: ctx, config: feishuConfig{AppID: "app", Recipient: "ou_owner"}, api: lark.NewClient("app", "test-secret", lark.WithOpenBaseUrl(provider.URL))}
+	feishu := feishuService{s: f.s, active: map[channelKey]*feishuConnection{k: c}}
+	if err := feishu.receive(k, c, &types.NormalizedMessage{ChatType: "p2p", UserID: "ou_owner", MessageID: "om_lab", RawContentType: "text", Content: "lab question"}); err != nil {
+		t.Fatal(err)
+	}
+	checkRequest(`Bound Runner: lab (name "lab machine", status online)`, "[FEISHU] lab question")
+	if status, out := f.call(t, "POST", "runners/home/disconnect", headers, ""); status != http.StatusOK {
+		t.Fatalf("disconnect: %d %s", status, out)
+	}
+	checkBinding(main, `Bound Runner: home (name "home machine", status offline)`)
+}
 
 // A queued decision belongs to the Agent after the sending HTTP request has ended.
 func TestPersonalInboxAndRestart(t *testing.T) {
