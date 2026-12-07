@@ -84,6 +84,25 @@ func personalCatalog(p agentProfile) []agentTool {
 	}
 	return tools
 }
+
+func (s *Server) runnerBindingPrompt(ctx context.Context, owner, runnerID string) (string, error) {
+	if runnerID == "" {
+		return "Runner binding: unbound. Project execution requires a bound Runner.", nil
+	}
+	r, err := getRunner(ctx, s.db, owner, runnerID)
+	if err != nil {
+		return "", err
+	}
+	status := "online"
+	switch {
+	case r.Hidden:
+		status = "hidden (unavailable for project execution)"
+	case !r.Online:
+		status = "offline"
+	}
+	return fmt.Sprintf("Bound Runner: %s (name %q, status %s).", runnerID, r.Name, status), nil
+}
+
 func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, error) {
 	p, err := getAgent(ctx, s.db, owner, j.Agent)
 	if err != nil {
@@ -99,6 +118,10 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 	}
 	base, _ := bundled.ReadFile("builtin/project-instructions.txt")
 	instructions, _ := bundled.ReadFile("builtin/agent-instructions.txt")
+	binding, err := s.runnerBindingPrompt(ctx, owner, p.Runner)
+	if err != nil {
+		return nil, "", err
+	}
 	taskList, err := s.cards(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
@@ -110,7 +133,7 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 		}
 	}
 	tools = append(tools, skillTool)
-	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\nRunner: %s.\nPurpose: %s\nInstructions:\n%s\nPersistent memory (revision %d):\n%s\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, p.Runner, p.Description, p.Instructions, p.Revision, p.Memory, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
+	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nPersistent memory (revision %d):\n%s\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, p.Memory, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
 	files, err := s.agentFiles(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
