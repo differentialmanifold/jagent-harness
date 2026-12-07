@@ -161,6 +161,29 @@ test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) =
   }
 })
 
+test('login profiles run under a shell that defines $UID', async (t) => {
+  const { call } = await fixture(t)
+  // A login shell sources $HOME/.profile. Bash-only variables such as $UID
+  // break that profile under dash, which pollutes stderr on every command.
+  const home = await mkdtemp(join(tmpdir(), 'jagent-node-home-'))
+  await writeFile(
+    join(home, '.profile'),
+    'if [ $UID -gt -1 ]; then\n  export JAGENT_PROFILE_BLOCK_RAN=yes\nfi\n',
+  )
+  const previous = process.env.HOME
+  process.env.HOME = home
+  t.after(async () => {
+    if (previous === undefined) delete process.env.HOME
+    else process.env.HOME = previous
+    await rm(home, { recursive: true, force: true })
+  })
+  const result = await call('bash', { command: 'echo "block=$JAGENT_PROFILE_BLOCK_RAN"' })
+  assert.deepEqual(
+    { stderr: result.content.stderr, stdout: result.content.stdout.trim() },
+    { stderr: '', stdout: 'block=yes' },
+  )
+})
+
 test('minified files produce bounded search pages and readable file metadata', async (t) => {
   const { workspace, ctx, call } = await fixture(t)
   const large = '界😀'.repeat(175000) + 'mAtCh' + '界😀'.repeat(175000) + 'END'

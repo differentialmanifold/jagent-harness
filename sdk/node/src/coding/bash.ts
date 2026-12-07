@@ -25,6 +25,18 @@ function gitBash() {
   if (!exe) throw new Error('Install Git for Windows to run the bash tool')
   return exe
 }
+
+function posixLoginShell() {
+  // Ubuntu's /bin/sh is dash, which does not set $UID. Login profiles such
+  // as /etc/profile.d/init_env.sh use bash-only $UID; under dash the test
+  // fails with "[: -gt: unexpected operator" and its umask/chmod block is
+  // skipped. Run login profiles under bash when it is available.
+  for (const candidate of ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']) {
+    if (existsSync(candidate)) return candidate
+  }
+  return '/bin/sh'
+}
+
 // Keep stdin open as a cancellation channel. Git Bash owns the MSYS process
 // group and can terminate its descendants even when Windows parent PIDs differ.
 const windowsCommand = [
@@ -49,7 +61,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
   )
   const windows = process.platform === 'win32'
   const child = spawn(
-    windows ? gitBash() : '/bin/sh',
+    windows ? gitBash() : posixLoginShell(),
     windows ? ['-l', '-c', windowsCommand] : ['-lc', command],
     {
       cwd,
