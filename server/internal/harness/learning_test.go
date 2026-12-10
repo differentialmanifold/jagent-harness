@@ -21,9 +21,7 @@ const (
 	reviewSkill   = "skills/review-skill/SKILL.md"
 )
 
-func reviewReply(ops ...obj) string {
-	return jsonString(obj{"operations": ops})
-}
+func reviewReply(op obj) string { return jsonString(op) }
 
 type reviewFixture struct {
 	db     *sql.DB
@@ -51,7 +49,7 @@ func newReviewFixture(t *testing.T, memory, skill, reply string) *reviewFixture 
 		}
 	}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: reply}}}})
+		_ = json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Calls: []model.Call{{ID: "review", Type: "function", Function: model.Function{Name: "submit_review", Arguments: reply}}}}}}})
 	}))
 	t.Cleanup(provider.Close)
 	server := &Server{db: db, model: model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()}}
@@ -63,12 +61,37 @@ func (f *reviewFixture) evidence(messages ...obj) string {
 }
 
 func (f *reviewFixture) defaultEvidence() string {
-	return f.evidence(obj{"messageId": reviewMessage, "sessionId": reviewSession, "role": "user", "content": "Deploy notes."})
+	return f.evidence(obj{"messageId": reviewMessage, "sessionId": reviewSession, "role": "tool", "skillPath": reviewSkill, "content": "# Review skill\nold line\n"})
 }
 
 func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 	t.Helper()
-	return f.server.review(t.Context(), reviewOwner, receipt{ID: "review_1", Session: reviewSession, Agent: reviewAgent, Source: "LEARNING", Sender: "AFTER_WORK", Text: text})
+	ctx := t.Context()
+	var evidence reviewEvidence
+	if err := json.Unmarshal([]byte(text), &evidence); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.ensureMain(ctx, reviewOwner); err != nil {
+		t.Fatal(err)
+	}
+	err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+		chat, err := newConversation(ctx, tx, reviewOwner, reviewAgent, "Source")
+		if err != nil {
+			return err
+		}
+		return createReviewChat(ctx, tx, reviewOwner, reviewAgent, chat.ID, receipt{ID: "review_1", Agent: mainbot, Source: reviewSource, Sender: "AFTER_WORK", Review: &evidence})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := getReceipt(ctx, f.db, reviewOwner, "review_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error { return claimDecision(ctx, tx, reviewOwner, r) }); err != nil {
+		t.Fatal(err)
+	}
+	return f.server.review(ctx, reviewOwner, r)
 }
 
 func (f *reviewFixture) profile(t *testing.T) agentProfile {
@@ -109,7 +132,7 @@ func TestReviewAction(t *testing.T) {
 		err  string
 	}{
 		{"memory.add", obj{"action": "memory.add"}, "memory.add", ""},
-		{"memory.patch", obj{"action": "memory.patch", "content": "replacement"}, "memory.patch", ""},
+		{"obsolete memory.patch", obj{"action": "memory.patch", "content": "replacement"}, "", "Unsupported review operation"},
 		{"memory.edit with content", obj{"action": "memory.edit", "content": "replacement"}, "memory.edit", ""},
 		{"memory.edit with empty content", obj{"action": "memory.edit", "content": ""}, "memory.remove", ""},
 		{"memory.edit with whitespace content", obj{"action": "memory.edit", "content": "  \t "}, "memory.edit", ""},
@@ -155,37 +178,31 @@ func TestReviewAcceptsSupportedOperations(t *testing.T) {
 		{
 			name:       "memory.add",
 			memory:     "Keep this.",
-			op:         obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			op:         obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "Supported by evidence", "evidenceRef": 1},
 			wantMemory: "Keep this.\n\n[fact] added fact",
-		},
-		{
-			name:       "memory.patch",
-			memory:     baseMemory,
-			op:         obj{"action": "memory.patch", "oldText": "old span", "content": "new span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
-			wantMemory: "Keep this.\n\n[fact] new span",
 		},
 		{
 			name:       "memory.edit",
 			memory:     baseMemory,
-			op:         obj{"action": "memory.edit", "oldText": "old span", "content": "new span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			op:         obj{"action": "memory.edit", "oldText": "old span", "content": "new span", "reason": "Supported by evidence", "evidenceRef": 1},
 			wantMemory: "Keep this.\n\n[fact] new span",
 		},
 		{
 			name:       "memory.remove",
 			memory:     baseMemory,
-			op:         obj{"action": "memory.remove", "oldText": "old span", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			op:         obj{"action": "memory.remove", "oldText": "old span", "reason": "Supported by evidence", "evidenceRef": 1},
 			wantMemory: "Keep this.\n\n[fact]",
 		},
 		{
 			name:         "skills.save",
-			op:           obj{"action": "skills.save", "path": "skills/new-skill/SKILL.md", "content": "# New skill\n", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			op:           obj{"action": "skills.save", "path": "skills/new-skill/SKILL.md", "content": "# New skill\n", "reason": "Supported by evidence", "evidenceRef": 1},
 			wantSkillNew: "skills/new-skill/SKILL.md",
 			wantSkill:    "# New skill\n",
 		},
 		{
 			name:      "skills.patch",
 			skill:     baseSkill,
-			op:        obj{"action": "skills.patch", "path": reviewSkill, "oldText": "old line", "content": "new line", "reason": "Supported by evidence", "sessionId": reviewSession, "messageId": reviewMessage},
+			op:        obj{"action": "skills.patch", "path": reviewSkill, "oldText": "old line", "content": "new line", "reason": "Supported by evidence", "evidenceRef": 1},
 			wantSkill: "# Review skill\nnew line\n",
 		},
 	}
@@ -224,7 +241,7 @@ func TestReviewAcceptsSupportedOperations(t *testing.T) {
 
 func TestReviewMemoryEditReplacement(t *testing.T) {
 	for _, content := range []string{"", "   "} {
-		f := newReviewFixture(t, "left(old)right", "", reviewReply(obj{"action": "memory.edit", "oldText": "(old)", "content": content, "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
+		f := newReviewFixture(t, "left(old)right", "", reviewReply(obj{"action": "memory.edit", "oldText": "(old)", "content": content, "reason": "r", "evidenceRef": 1}))
 		if _, err := f.review(t, f.defaultEvidence()); err != nil {
 			t.Fatal(err)
 		}
@@ -241,12 +258,12 @@ func TestReviewRejectsUnsupportedOperations(t *testing.T) {
 		op   obj
 		want string
 	}{
-		{"missing replacement", obj{"action": "memory.edit", "oldText": "old span", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
-		{"null replacement", obj{"action": "memory.patch", "content": nil, "oldText": "old span", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
-		{"non-string replacement", obj{"action": "skills.patch", "content": false, "path": reviewSkill, "oldText": "old line", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "replacement content"},
-		{"internal memory.restore", obj{"action": "memory.restore", "oldText": "old span", "content": "restored", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
-		{"unknown memory action", obj{"action": "memory.unknown", "oldText": "old span", "content": "x", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Unsupported review operation"},
-		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill, "oldText": "old line", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}, "Review cannot remove skills"},
+		{"missing replacement", obj{"action": "memory.edit", "oldText": "old span", "reason": "r", "evidenceRef": 1}, "replacement content"},
+		{"null replacement", obj{"action": "memory.edit", "content": nil, "oldText": "old span", "reason": "r", "evidenceRef": 1}, "replacement content"},
+		{"non-string replacement", obj{"action": "skills.patch", "content": false, "path": reviewSkill, "oldText": "old line", "reason": "r", "evidenceRef": 1}, "replacement content"},
+		{"internal memory.restore", obj{"action": "memory.restore", "oldText": "old span", "content": "restored", "reason": "r", "evidenceRef": 1}, "Unsupported review operation"},
+		{"unknown memory action", obj{"action": "memory.unknown", "oldText": "old span", "content": "x", "reason": "r", "evidenceRef": 1}, "Unsupported review operation"},
+		{"skills.remove", obj{"action": "skills.remove", "path": reviewSkill, "oldText": "old line", "reason": "r", "evidenceRef": 1}, "Review cannot remove skills"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -272,8 +289,8 @@ func TestReviewRequiresEvidence(t *testing.T) {
 		op   obj
 	}{
 		{"missing citation", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r"}},
-		{"unknown message", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": "other-message"}},
-		{"unknown session", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": "other-session", "messageId": reviewMessage}},
+		{"unknown message", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "evidenceRef": 2}},
+		{"unknown session", obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "evidenceRef": -1}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -293,7 +310,7 @@ func TestReviewRequiresEvidence(t *testing.T) {
 }
 
 func TestReviewRequiresStoredEvidence(t *testing.T) {
-	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": "missing-message"}))
+	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "evidenceRef": 1}))
 	text := f.evidence(obj{"messageId": "missing-message", "sessionId": reviewSession, "role": "user", "content": "Deploy notes."})
 	_, err := f.review(t, text)
 	if err == nil || !strings.Contains(err.Error(), "Evidence must belong to this conversation") {
@@ -305,7 +322,7 @@ func TestReviewRequiresStoredEvidence(t *testing.T) {
 }
 
 func TestReviewSkipsStaleRevision(t *testing.T) {
-	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
+	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "evidenceRef": 1}))
 	answer, err := f.review(t, jsonString(reviewEvidence{Revision: 2, Messages: []obj{{"messageId": reviewMessage, "sessionId": reviewSession, "role": "user", "content": "Deploy notes."}}}))
 	if err != nil {
 		t.Fatalf("stale review returned error: %v", err)
@@ -333,7 +350,7 @@ func TestReviewEnforcesSkillPaths(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newReviewFixture(t, "Keep this.", tc.skill, reviewReply(obj{"action": tc.action, "path": tc.path, "oldText": "old", "content": "new", "reason": "r", "sessionId": reviewSession, "messageId": reviewMessage}))
+			f := newReviewFixture(t, "Keep this.", tc.skill, reviewReply(obj{"action": tc.action, "path": tc.path, "oldText": "unseen skill span", "content": "new", "reason": "r", "evidenceRef": 1}))
 			_, err := f.review(t, f.defaultEvidence())
 			if err == nil || !strings.Contains(err.Error(), "Review may only patch a previously read skill or create a new manifest") {
 				t.Fatalf("error = %v, want path error", err)

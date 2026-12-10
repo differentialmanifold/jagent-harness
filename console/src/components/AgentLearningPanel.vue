@@ -98,7 +98,7 @@
             :disabled="!conversationId || !enabled"
             :loading="busy"
             @click="review"
-            >Review this conversation</el-button
+            >Review latest answered problem</el-button
           >
         </div>
         <article
@@ -145,8 +145,9 @@
           <summary>Recent reviews</summary>
           <p v-for="item in reviews" :key="item.id">
             {{ new Date(item.createdAt).toLocaleString() }} ·
-            {{ item.status.toLowerCase() }} ·
-            {{ item.answer || item.error || "Queued for an idle moment" }}
+            {{ item.outcome?.replaceAll("_", " ") || item.status.toLowerCase() }} ·
+            {{ item.answer || item.error || "Queued" }}
+            <el-button v-if="item.reviewChat" link @click="emit('open-review', item.sessionId)">Open review chat</el-button>
           </p>
         </details>
       </el-tab-pane>
@@ -253,7 +254,7 @@ const skillSource = (file) =>
     : file.source === "agent-global"
       ? "Agent defaults · read-only here"
       : "Private to this Agent";
-const emit = defineEmits(["saved", "open-project", "open-conversation"]);
+const emit = defineEmits(["saved", "open-project", "open-conversation", "open-review"]);
 const view = ref("skills"),
   skills = ref([]),
   changes = ref([]),

@@ -223,6 +223,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		if readyToRetry {
 			reply.Message = model.Message{Role: "assistant", Content: "The edits covered the estimated input deficit. Retrying the original request."}
 		} else if err == nil {
+			client.RequireTool = j.Agent != "" && j.RepairTarget == "" && slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
 			reply, err = client.Complete(ctx, messages, tools, func(kind, delta string) {
 				if streamErr == nil {
 					streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
@@ -255,6 +256,17 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}
 		if finalRepairReply && len(reply.Message.Calls) > 0 {
 			return result, fail(409, "CONTEXT_RECOVERY_FAILED", fmt.Sprintf("Recovery exceeded %d diagnostic turns", maxRepairTurns))
+		}
+		result.Problem = nil
+		if j.Agent != "" && j.RepairTarget == "" && len(reply.Message.Calls) == 1 && reply.Message.Calls[0].Function.Name == problemReplyName {
+			i := slices.IndexFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
+			if i >= 0 {
+				if decision := parseProblemReply(reply.Message.Calls[0], tools[i]); decision != nil {
+					result.Problem = decision
+					reply.Message.Calls = nil
+					reply.Message.Content = decision.Reply
+				}
+			}
 		}
 		result.Answer, _ = reply.Message.Content.(string)
 		local := []call{}
@@ -341,7 +353,11 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				return result, err
 			}
 			err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-				if err := record(ctx, tx, owner, j, turn, model.Message{Role: "tool", CallID: sc.ID, Content: textOf(value)}, obj{"status": status, "toolName": sc.Name}); err != nil {
+				details := obj{"status": status, "toolName": sc.Name}
+				if j.Agent != "" && toolErr == nil && (sc.Name == "skill" || sc.Name == "skills" && str(sc.Arguments, "action") == "read") {
+					details["skillPath"], _ = normalized(str(sc.Arguments, "path"))
+				}
+				if err := record(ctx, tx, owner, j, turn, model.Message{Role: "tool", CallID: sc.ID, Content: textOf(value)}, details); err != nil {
 					return err
 				}
 				return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "tool_execution_end", obj{"toolCallId": sc.ID, "toolName": sc.Name, "status": status, "result": value})

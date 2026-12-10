@@ -54,7 +54,7 @@ Start with `docs/README.md` and the relevant guide. For implementation questions
 
 Use `readOnly: true` for investigation that makes no environment changes. This is a scheduling declaration, not an OS sandbox. Build, tests and edits need a writable independent copy and a normal run. Do not reset, pull over or edit an operator's working checkout as part of answering a question.
 
-Require the Project to return the inspected version, code locations, evidence and uncertainties. Correlate source findings with real logs/configuration from the affected environment. Reading source does not grant access to the Harness host. A source fix requires tests and deployment to the actual service before claiming the running problem is fixed. A stopped Harness cannot continue its own repair; preserve an external service-manager restart path.
+For orientation questions, inspect the relevant directories or documentation until the question is answered. For a reported defect, obtain the affected version and code locations and correlate the findings with relevant runtime evidence. Reading source does not grant access to the Harness host. A source fix requires tests and deployment to the actual service before claiming the running problem is fixed. A stopped Harness cannot continue its own repair; preserve an external service-manager restart path.
 
 ## Install a Skill in the right place
 
