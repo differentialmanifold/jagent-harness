@@ -157,16 +157,22 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 			return nil, fmt.Errorf("%w: model returned an empty compaction summary", errCompaction)
 		}
 		cursor = recent[cut-1].seq
+		compacted := contextMessages(system, summary, recent[cut:], client.Config.Images)
+		estimatedAfter := model.EstimatedInputTokens(compacted, tools)
 		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO harness_compactions(owner,session,seq,summary) VALUES($1,$2,$3,$4) ON CONFLICT(owner,session) DO UPDATE SET seq=excluded.seq,summary=excluded.summary", owner, j.Request.Session, cursor, summary); err != nil {
 				return err
 			}
-			return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "compaction_end", obj{"cursorMessageId": recent[cut-1].id, "compactedMessageCount": cut, "remainingMessages": len(recent) - cut, "summary": summary})
+			return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "compaction_end", obj{
+				"cursorMessageId": recent[cut-1].id, "compactedMessageCount": cut,
+				"remainingMessages": len(recent) - cut, "summary": summary,
+				"estimatedTokensBefore": estimate, "estimatedTokensAfter": estimatedAfter,
+			})
 		})
 		if err != nil {
 			return nil, err
 		}
-		return contextMessages(system, summary, recent[cut:], client.Config.Images), nil
+		return compacted, nil
 	}
 	return messages, nil
 }

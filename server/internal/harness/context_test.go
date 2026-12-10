@@ -98,6 +98,64 @@ func TestCompactionCountsReasoningBeforePreflight(t *testing.T) {
 	}
 }
 
+// The finished status the Console renders comes from compaction_end. Without token counts
+// in that payload the UI can only show "Context compacted (? -> ? estimated tokens)".
+func TestCompactionEndReportsEstimatedTokenCounts(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: "Earlier work finished."}}}})
+	}))
+	defer provider.Close()
+	s := &Server{ctx: ctx, db: db, waiting: map[string]chan struct{}{}, compaction: contextPolicy{true, .8, 2, 100}}
+	client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 1800, Attempts: 1}, HTTP: &http.Client{Timeout: 3 * time.Second}}
+	j := job{Request: submission{Session: "s", Run: "r"}}
+	if _, err = db.Exec("INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES('u','s','p','test',0,0)"); err != nil {
+		t.Fatal(err)
+	}
+	for range 7 {
+		if err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+			return record(ctx, tx, "u", j, "t", model.Message{Role: "user", Content: strings.Repeat("abcdef ", 100)}, nil)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools := []model.Tool{{Name: "read", Parameters: obj{"type": "object"}}}
+	ms, err := s.preparedContext(ctx, "u", j, "t", "System", tools, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, _, err := s.events(ctx, "u", "s", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start, end obj
+	for _, event := range events {
+		switch event.Type {
+		case "compaction_start":
+			start = event.Payload
+		case "compaction_end":
+			end = event.Payload
+		}
+	}
+	before, beforeOK := end["estimatedTokensBefore"].(float64)
+	after, afterOK := end["estimatedTokensAfter"].(float64)
+	if !beforeOK || !afterOK {
+		t.Fatalf("compaction_end payload lacks token counts: %v", end)
+	}
+	startTokens, _ := start["estimatedTokens"].(float64)
+	if int(before) != int(startTokens) || int(after) != model.EstimatedInputTokens(ms, tools) {
+		t.Fatalf("compaction_end counts = %d -> %d, want %d -> %d", int(before), int(after), int(startTokens), model.EstimatedInputTokens(ms, tools))
+	}
+	if before <= after {
+		t.Fatalf("compaction did not reduce the estimate: %d -> %d", int(before), int(after))
+	}
+}
+
 func TestSkillArchiveLayouts(t *testing.T) {
 	cases := []struct {
 		files map[string]string
