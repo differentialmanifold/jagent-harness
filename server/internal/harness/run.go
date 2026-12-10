@@ -44,25 +44,25 @@ type call struct {
 	Arguments map[string]any `json:"arguments"`
 }
 type response struct {
-	Session     string   `json:"sessionId"`
-	Run         string   `json:"runId"`
-	Status      string   `json:"status"`
-	Answer      string   `json:"answer,omitempty"`
-	Tools       []call   `json:"toolCalls"`
-	Attachments []string `json:"attachmentIds,omitempty"`
+	Problem     *problemReply `json:"-"`
+	Session     string        `json:"sessionId"`
+	Run         string        `json:"runId"`
+	Status      string        `json:"status"`
+	Answer      string        `json:"answer,omitempty"`
+	Tools       []call        `json:"toolCalls"`
+	Attachments []string      `json:"attachmentIds,omitempty"`
 }
 type job struct {
-	RepairTarget      string     `json:"repairTarget,omitempty"`
-	ResumeContext     bool       `json:"resumeContext,omitempty"`
-	OutputLimit       int        `json:"outputLimitBytes,omitempty"`
-	KnowledgeRevision int        `json:"knowledgeRevision,omitempty"`
-	Agent             string     `json:"personalAgentId,omitempty"`
-	Runner            string     `json:"runnerId,omitempty"`
-	Workspace         string     `json:"workspace,omitempty"`
-	Request           submission `json:"request"`
-	Status            string     `json:"status"`
-	Cancelled         bool       `json:"cancelled"`
-	Response          *response  `json:"response"`
+	RepairTarget  string     `json:"repairTarget,omitempty"`
+	ResumeContext bool       `json:"resumeContext,omitempty"`
+	OutputLimit   int        `json:"outputLimitBytes,omitempty"`
+	Agent         string     `json:"personalAgentId,omitempty"`
+	Runner        string     `json:"runnerId,omitempty"`
+	Workspace     string     `json:"workspace,omitempty"`
+	Request       submission `json:"request"`
+	Status        string     `json:"status"`
+	Cancelled     bool       `json:"cancelled"`
+	Response      *response  `json:"response"`
 }
 
 func getJob(ctx context.Context, db reader, owner, id string) (job, error) {
@@ -179,13 +179,6 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 				return err
 			}
 		}
-		if agent != "" {
-			a, err := getAgent(ctx, tx, owner, agent)
-			if err != nil {
-				return err
-			}
-			j.KnowledgeRevision = a.Revision
-		}
 		j.Request.Tools = []model.Tool{}
 		if p.Runner != "" {
 			r, err := getRunner(ctx, tx, owner, p.Runner)
@@ -199,7 +192,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			j.Request.Stream = true
 			j.Request.Instructions = r.Instructions
 			for _, t := range r.Tools {
-				if slices.Contains(p.Enabled, t.Name) {
+				if t.Name != submitReviewTool.Name && slices.Contains(p.Enabled, t.Name) {
 					j.Request.Tools = append(j.Request.Tools, t)
 				}
 			}

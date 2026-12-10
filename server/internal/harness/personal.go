@@ -30,6 +30,7 @@ type agentProfile struct {
 	Revision     int      `json:"revision"`
 }
 type conversation struct {
+	InternalKind     string   `json:"internalKind,omitempty"`
 	RequesterAgent   *string  `json:"requesterAgentId"`
 	RequesterSession *string  `json:"requesterSessionId"`
 	RequesterTask    *string  `json:"requesterTaskId"`
@@ -44,26 +45,28 @@ type conversation struct {
 	Failed           bool     `json:"latestTurnFailed"`
 }
 type receipt struct {
-	Parent           string     `json:"-"`
-	ReplyTo          obj        `json:"replyTo,omitempty"`
-	Delivered        bool       `json:"delivered"`
-	DeliveryError    string     `json:"deliveryError,omitempty"`
-	DeliveryAttempts int        `json:"deliveryAttempts"`
-	ID               string     `json:"id"`
-	Session          string     `json:"sessionId"`
-	Agent            string     `json:"agentId"`
-	Text             string     `json:"text"`
-	Source           string     `json:"source"`
-	Sender           string     `json:"senderId,omitempty"`
-	Model            string     `json:"modelId,omitempty"`
-	Run              string     `json:"runId"`
-	Status           string     `json:"status"`
-	Answer           string     `json:"answer"`
-	Error            string     `json:"error"`
-	Images           []imageRef `json:"images,omitempty"`
-	Created          int64      `json:"createdAt"`
-	ProjectRun       string     `json:"projectRunId,omitempty"`
-	Task             string     `json:"taskId,omitempty"`
+	ReviewOutcome    string          `json:"reviewOutcome,omitempty"`
+	Review           *reviewEvidence `json:"reviewEvidence,omitempty"`
+	Parent           string          `json:"-"`
+	ReplyTo          obj             `json:"replyTo,omitempty"`
+	Delivered        bool            `json:"delivered"`
+	DeliveryError    string          `json:"deliveryError,omitempty"`
+	DeliveryAttempts int             `json:"deliveryAttempts"`
+	ID               string          `json:"id"`
+	Session          string          `json:"sessionId"`
+	Agent            string          `json:"agentId"`
+	Text             string          `json:"text"`
+	Source           string          `json:"source"`
+	Sender           string          `json:"senderId,omitempty"`
+	Model            string          `json:"modelId,omitempty"`
+	Run              string          `json:"runId"`
+	Status           string          `json:"status"`
+	Answer           string          `json:"answer"`
+	Error            string          `json:"error"`
+	Images           []imageRef      `json:"images,omitempty"`
+	Created          int64           `json:"createdAt"`
+	ProjectRun       string          `json:"projectRunId,omitempty"`
+	Task             string          `json:"taskId,omitempty"`
 
 	// Present only for automatic repairs of a rejected local input estimate.
 	RepairBytesRemaining *int `json:"repairBytesRemaining,omitempty"`
@@ -184,12 +187,14 @@ func newConversation(ctx context.Context, tx *sql.Tx, owner, agent, title string
 const conversationsSQL = `SELECT c.id,c.agent,s.title,c.created,
  EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.status IN ('RUNNING','WAITING_REPAIR')),
  COALESCE((SELECT i.status='FAILED' FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source!='LEARNING' AND i.status IN ('FAILED','DONE') ORDER BY i.created DESC,i.id DESC LIMIT 1),false)
- , o.agent,o.session,NULLIF(o.task,''),NULLIF(o.model,''),COALESCE(o.chain,'[]') FROM harness_conversations c LEFT JOIN harness_chat_origins o ON o.owner=c.owner AND o.id=c.id JOIN harness_sessions s ON s.owner=c.owner AND s.id=c.id WHERE c.owner=$1 AND c.agent=$2`
+ , CASE WHEN rv.session IS NOT NULL THEN 'review'
+ WHEN EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source='CONTEXT_REPAIR') THEN 'recovery' ELSE '' END
+ , o.agent,o.session,NULLIF(o.task,''),NULLIF(o.model,''),COALESCE(o.chain,'[]') FROM harness_conversations c LEFT JOIN harness_review_chats rv ON rv.owner=c.owner AND rv.session=c.id LEFT JOIN harness_chat_origins o ON o.owner=c.owner AND o.id=c.id JOIN harness_sessions s ON s.owner=c.owner AND s.id=c.id WHERE c.owner=$1 AND c.agent=$2`
 
 func scanConversation(row rowScanner) (conversation, error) {
 	v := conversation{DelegationChain: []string{}}
 	var chain string
-	err := row.Scan(&v.ID, &v.Agent, &v.Title, &v.Created, &v.Running, &v.Failed, &v.RequesterAgent, &v.RequesterSession, &v.RequesterTask, &v.RequesterModel, &chain)
+	err := row.Scan(&v.ID, &v.Agent, &v.Title, &v.Created, &v.Running, &v.Failed, &v.InternalKind, &v.RequesterAgent, &v.RequesterSession, &v.RequesterTask, &v.RequesterModel, &chain)
 	if err == nil {
 		err = json.Unmarshal([]byte(chain), &v.DelegationChain)
 	}
@@ -229,9 +234,24 @@ func enqueue(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 		}
 		r.Created = max(now(), last+1)
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,$5,$6,'PENDING','','',$7,$8) ON CONFLICT DO NOTHING`, owner, r.ID, r.Agent, r.Session, r.Source, jsonString(r), r.Created, r.Run)
+	insert, err := tx.ExecContext(ctx, `INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,$5,$6,'PENDING','','',$7,$8) ON CONFLICT DO NOTHING`, owner, r.ID, r.Agent, r.Session, r.Source, jsonString(r), r.Created, r.Run)
+	if err != nil {
+		return err
+	}
+	if n, err := insert.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if learningEnabled() && (r.Source == "USER" || r.Source == "FEISHU") {
+		_, err = tx.ExecContext(ctx, "INSERT INTO harness_problems(owner,session,root,question,created) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", owner, r.Session, r.Run, boundedText(r.Text, 240), r.Created)
+	}
 	if err != nil || r.Parent == "" {
 		return err
+	}
+	switch r.Source {
+	case "PROJECT", "AGENT_REPLY", "CHECK", "RECOVERY":
+		if err := linkWork(ctx, tx, owner, r.Session, r.Parent, r.Run); err != nil {
+			return err
+		}
 	}
 	return inheritReply(ctx, tx, owner, r.Parent, r.Run)
 }
@@ -252,8 +272,12 @@ func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (
 			return nil, err
 		}
 		if session := c.PathValue("session"); session != "" {
-			if _, err := getConversation(c.Context(), s.db, c.id(), p.ID, session); err != nil {
+			chat, err := getConversation(c.Context(), s.db, c.id(), p.ID, session)
+			if err != nil {
 				return nil, err
+			}
+			if chat.InternalKind == "review" && pattern == "POST /personal/agents/{agent}/conversations/{session}" {
+				return nil, invalid("Learning review chats are read-only")
 			}
 		}
 		return fn(c, p)

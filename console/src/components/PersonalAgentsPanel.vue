@@ -15,32 +15,36 @@
         class="mainbot-link" text @click="chooseAgent(mainbotId)">Back to mainbot</el-button>
       <div v-if="selected" class="personal-conversations">
         <el-button :disabled="busy" @click="newChat">New chat</el-button>
-        <div
-          v-for="conversation in conversations"
-          :key="conversation.sessionId"
-          :class="[
-            'session-item',
-            { active: sessionId === conversation.sessionId },
-          ]"
-        >
-          <button
-            class="session-main"
-            @click="
-              tab = 'chat';
-              openAgentConversation(conversation.sessionId);
-            "
+        <component v-for="group in chatGroups" :key="group.kind" :is="group.kind === 'internal' ? 'details' : 'div'" class="chat-group" :open="group.kind === 'internal' && internalOpen" @toggle="group.kind === 'internal' && (internalOpen = $event.target.open)">
+          <summary v-if="group.kind === 'internal'">Internal chats ({{ group.chats.length }})</summary>
+          <div
+            v-for="conversation in group.chats"
+            :key="conversation.sessionId"
+            :class="[
+              'session-item',
+              { active: sessionId === conversation.sessionId },
+            ]"
           >
-            <span>{{ conversation.title }}</span>
-            <small v-if="conversation.running">Running</small>
-            <small v-if="conversation.latestTurnFailed" class="personal-error"
-              title="Open this chat to inspect the error">Last turn failed</small>
-          </button>
-          <ChatActions
-            :busy="busy || conversations.some((c) => c.running)"
-            @rename="renameChat(conversation)"
-            @remove="removeChat(conversation)"
-          />
-        </div>
+            <button
+              class="session-main"
+              @click="
+                tab = 'chat';
+                openAgentConversation(conversation.sessionId);
+              "
+            >
+              <span>{{ conversation.title }}</span>
+              <small v-if="conversation.internalKind">{{ conversation.internalKind === 'review' ? 'Learning review' : 'Context recovery' }}</small>
+              <small v-if="conversation.running">Running</small>
+              <small v-if="conversation.latestTurnFailed" class="personal-error"
+                title="Open this chat to inspect the error">Last turn failed</small>
+            </button>
+            <ChatActions
+              :busy="busy || conversations.some((c) => c.running)"
+              @rename="renameChat(conversation)"
+              @remove="removeChat(conversation)"
+            />
+          </div>
+        </component>
         <el-empty
           v-if="!conversations.length"
           description="Start a new chat."
@@ -106,11 +110,11 @@
                 :allow-images="true"
                 :show-model-status="false"
                 :composer-rows="2"
-                :disabled="!selected.enabled"
+                :disabled="!selected.enabled || activeConversation?.internalKind === 'review'"
                 :submitting-input="busy"
                 :message-revision="chatRevision + inboxRevision"
                 :context-usage="chatUsage"
-                placeholder="Tell your Agent what you want to accomplish…"
+                :placeholder="activeConversation?.internalKind === 'review' ? 'Learning review transcript' : 'Tell your Agent what you want to accomplish…'"
                 @send="send"
               />
             </div>
@@ -205,6 +209,7 @@
                   @saved="knowledgeSaved"
                   @open-project="openProject($event)"
                   @open-conversation="openAgentConversation"
+                  @open-review="id => openDelegation(mainbotId, id)"
                 />
               </el-tab-pane>
             </el-tabs>
@@ -565,7 +570,7 @@ async function removeChat(conversation) {
     );
     if (sessionId.value === conversation.sessionId) {
       stopObserving();
-      sessionId.value = conversations.value[0]?.sessionId || "";
+      sessionId.value = conversations.value.find(chat => !chat.internalKind)?.sessionId || "";
       draft.value = "";
       await loadConversation();
     }
@@ -662,6 +667,12 @@ const agents = ref([]),
   selectedId = ref(""),
   conversations = ref([]),
   sessionId = ref("");
+const internalOpen = ref(false);
+const chatGroups = computed(() => [
+  {kind: 'ordinary', chats: conversations.value.filter(chat => !chat.internalKind)},
+  {kind: 'internal', chats: conversations.value.filter(chat => chat.internalKind)}
+].filter(group => group.chats.length));
+watch(() => activeConversation.value?.internalKind, kind => { if (kind) internalOpen.value = true; });
 const readingPositions = new Map();
 const conversationPath = computed(() => sessionId.value
   ? base + `/agents/${encodeURIComponent(selectedId.value)}/conversations/${encodeURIComponent(sessionId.value)}` : "");
@@ -766,7 +777,7 @@ async function refresh() {
       projectSessions.value = projects;
       if (!chats.some((c) => c.sessionId === sessionId.value)) {
         stopObserving();
-        sessionId.value = chats[0]?.sessionId || "";
+        sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
       }
       await loadConversation();
       await loadFeishu();
@@ -810,7 +821,7 @@ async function selectAgent(agent) {
   conversations.value = chats;
   cards.value = tasks;
   projectSessions.value = projects;
-  sessionId.value = chats[0]?.sessionId || "";
+  sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
   await loadConversation();
   await loadFeishu();
 }
@@ -1120,6 +1131,7 @@ small {
   min-height: 0;
   gap: 16px;
 }
+.chat-group > summary { cursor: pointer; padding: .5rem 0; }
 .personal-conversations {
   margin-top: 20px;
   overflow: auto;

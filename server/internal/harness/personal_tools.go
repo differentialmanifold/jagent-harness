@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-
 	"fmt"
 	"maps"
 	"slices"
@@ -122,7 +121,7 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 	if err != nil {
 		return nil, "", err
 	}
-	taskList, err := s.cards(ctx, owner, p.ID)
+	taskList, err := s.promptTasks(ctx, owner, p.ID, j.Request.Session)
 	if err != nil {
 		return nil, "", err
 	}
@@ -137,6 +136,16 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 	files, err := s.agentFiles(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
+	}
+	if learningEnabled() {
+		pending, err := s.openProblems(ctx, owner, j.Request.Session, j.Request.Run)
+		if err != nil {
+			return nil, "", err
+		}
+		tools = append(tools, problemReplyTool(pending))
+		if len(pending) > 0 {
+			text += "\nEarlier open questions in this chat: " + jsonString(pending) + ". If the user supplies information you asked for or continues the same goal, select that earlier problemId in reply_to_user. Choose new only for an independent question."
+		}
 	}
 	text += "\nAvailable skills: " + jsonString(manifests(files))
 	return tools, text, nil
@@ -154,6 +163,34 @@ func (s *Server) ownedProjects(ctx context.Context, owner, agent string) ([]sess
 			return nil, err
 		}
 		out = append(out, ss)
+	}
+	return out, rows.Err()
+}
+
+// Full plans and evidence are available through tasks.list.
+func (s *Server) promptTasks(ctx context.Context, owner, agent, session string) ([]obj, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_tasks WHERE owner=$1 AND agent=$2 AND conversation=$3 ORDER BY id", owner, agent, session)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []obj{}
+	for rows.Next() {
+		var raw string
+		var task obj
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(raw), &task); err != nil {
+			return nil, err
+		}
+		if terminalTask(task) {
+			continue
+		}
+		out = append(out, obj{"id": task["id"], "status": task["status"], "title": boundedText(str(task, "title"), 200)})
+		if len(out) == 12 {
+			break
+		}
 	}
 	return out, rows.Err()
 }
@@ -330,6 +367,9 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 			if err := inheritReply(ctx, tx, owner, j.Request.Run, run); err != nil {
 				return err
 			}
+			if err := linkWork(ctx, tx, owner, j.Request.Session, j.Request.Run, run); err != nil {
+				return err
+			}
 			_, err = tx.ExecContext(ctx, "INSERT INTO harness_delegations(owner,run,agent,conversation,task,read_only) VALUES($1,$2,$3,$4,$5,$6)", owner, run, p.ID, j.Request.Session, task, readOnly)
 			return err
 		})
@@ -493,6 +533,11 @@ func (s *Server) taskAction(ctx context.Context, owner string, j job, a obj) (an
 		if err := validateTask(ctx, tx, owner, j.Agent, id, task, byID[id], byID); err != nil {
 			return err
 		}
+		if due > 0 {
+			if err := linkWork(ctx, tx, owner, j.Request.Session, j.Request.Run, id); err != nil {
+				return err
+			}
+		}
 		if err := inheritReply(ctx, tx, owner, j.Request.Run, id); err != nil {
 			return err
 		}
@@ -625,6 +670,9 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		}
 		r.Parent = j.Request.Run
 		if err := enqueue(ctx, tx, owner, r); err != nil {
+			return err
+		}
+		if err := linkWork(ctx, tx, owner, j.Request.Session, j.Request.Run, r.Run); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO harness_delegations(owner,run,agent,conversation,task,read_only) VALUES($1,$2,$3,$4,$5,true)", owner, r.Run, j.Agent, j.Request.Session, r.Task)

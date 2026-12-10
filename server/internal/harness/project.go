@@ -262,6 +262,13 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND chat=$2)", owner, session).Scan(&repairing); err != nil {
 			return err
 		}
+		var reviewing bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND session=$2 AND source='KNOWLEDGE_REVIEW' AND status IN ('PENDING','RUNNING'))", owner, session).Scan(&reviewing); err != nil {
+			return err
+		}
+		if reviewing {
+			return fail(409, "RUN_ACTIVE", "Session is handling a learning review")
+		}
 		if repairing {
 			return fail(409, "RUN_ACTIVE", "Session is handling a context recovery")
 		}
@@ -294,7 +301,7 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 		if _, err := tx.ExecContext(ctx, "DELETE FROM harness_conversations WHERE owner=$1 AND id=$2", owner, session); err != nil {
 			return err
 		}
-		for _, table := range []string{"harness_event_cursor", "harness_transcripts", "harness_message_images", "harness_messages", "harness_inbox", "harness_skills", "harness_compactions", "harness_events", "harness_runs"} {
+		for _, table := range []string{"harness_review_chats", "harness_work_links", "harness_problems", "harness_event_cursor", "harness_transcripts", "harness_message_images", "harness_messages", "harness_inbox", "harness_skills", "harness_compactions", "harness_events", "harness_runs"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE owner=$1 AND session=$2", owner, session); err != nil {
 				return err
 			}

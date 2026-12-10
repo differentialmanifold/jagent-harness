@@ -20,7 +20,7 @@ No introductory Skill is required to enable planning or tools. Private Skills ad
 | Knowledge → Skills & learning | Browse private Skills and their supporting resources |
 | Learning history → View change | Compare edits, follow source conversations, or undo the latest edit to a resource |
 | Search history | Find a phrase in this Agent's own conversations and projects and read nearby evidence |
-| Review this conversation | Request a knowledge review of the conversation |
+| Review latest answered problem | Review the most recently answered problem in the selected conversation |
 
 Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. Reload before saving if another edit changed the revision. Memory is limited to 24,000 characters and Skill files to 40,000 each; oversized edits are rejected instead of silently truncated.
 
@@ -28,8 +28,10 @@ History search matches literal phrases, including Chinese substrings, without an
 
 ## What happens automatically
 
-The Agent is instructed to save verified lessons after corrections and successful work. A bounded background review supplements this after project-result turns or tool-heavy turns, unless knowledge was already edited. Context compaction can also request a review of messages leaving active context; the full database history remains available.
+A personal Agent can keep a problem open across clarification, Project work and scheduled checks. It closes the problem when it sends an answer that resolves the user's original question. A Feishu answer becomes eligible after successful delivery. Plain chat replies from models that omit the completion signal remain visible but do not trigger automatic learning.
 
-A review makes one model call and may apply one grounded knowledge edit. It cannot run project tools or send user messages. Reviews yield to foreground work and can finish with no change. Inspect review status for errors; only actual edits appear in learning history. A failed review does not fail the original task.
+After completion, mainbot creates a background chat under **Internal chats**. Open it to inspect the decision, its source and any retry or failure. Recovery chats appear in the same collapsible group. **Review latest answered problem** reviews the latest answered problem in the selected chat. The reviews API also accepts an optional `runId` to select a specific answered problem.
+
+The reviewer receives bounded excerpts from the original question, related turns and associated Project runs. It can submit one evidence-backed change to the originating Agent's knowledge, or choose no change. Ordinary Agent and Project tools cannot invoke the review submission. One correction or transient-error retry is allowed. Existing memory spans are updated with `memory.edit` and an empty replacement removes the matched span. Actual edits appear in learning history and can be undone.
 
 The server host can configure automatic learning using the [Personal Agent settings](../../server/README.md). Foreground memory and Skill editing remain available when automatic learning is disabled.

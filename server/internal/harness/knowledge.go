@@ -218,6 +218,9 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	return tools, strings.Join(instructions, "\n\n"), nil
 }
 func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (any, error) {
+	if sc.Name == problemReplyName && j.Agent != "" && j.RepairTarget == "" {
+		return nil, invalid("Call reply_to_user alone with state, a non-empty reply, and the problemId from its schema when required")
+	}
 	if sc.Name == outputTool.Name {
 		return readOutput(ctx, owner, j, sc.Arguments)
 	}
@@ -419,7 +422,7 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			}
 			j.Request.Instructions = r.Instructions
 			for _, t := range r.Tools {
-				if slices.Contains(p.Enabled, t.Name) {
+				if t.Name != submitReviewTool.Name && slices.Contains(p.Enabled, t.Name) {
 					j.Request.Tools = append(j.Request.Tools, t)
 				}
 			}
@@ -429,6 +432,18 @@ func (s *Server) contextInfo(c *request) (any, error) {
 		err := s.db.QueryRowContext(c.Context(), "SELECT agent FROM harness_conversations WHERE owner=$1 AND id=$2", c.id(), b.SessionID).Scan(&j.Agent)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
+		}
+	}
+	if j.Agent == mainbot {
+		var review bool
+		if err := s.db.QueryRowContext(c.Context(), "SELECT EXISTS(SELECT 1 FROM harness_review_chats WHERE owner=$1 AND session=$2)", c.id(), b.SessionID).Scan(&review); err != nil {
+			return nil, err
+		}
+		if review {
+			if strings.HasSuffix(c.URL.Path, "prompt-preview") {
+				return obj{"systemPrompt": reviewPrompt}, nil
+			}
+			return obj{"tools": []obj{{"name": submitReviewTool.Name, "description": submitReviewTool.Description, "parametersSchema": submitReviewTool.Parameters, "enabled": true, "executionTarget": "server"}}, "skills": []obj{}, "promptFiles": []obj{}}, nil
 		}
 	}
 	var files map[string]file
