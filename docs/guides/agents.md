@@ -138,7 +138,7 @@ Core planning rules are always present; no Skill must be read to enable these to
 
 ## Explore when ready
 
-- **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Memory**; it is available in later chats too.
+- **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Wiki**; it is available in later chats too.
 - **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Knowledge → Skills & learning**.
 - **Feishu:** connect later from the Agent's **Configuration → Channels** using the [connection guide](feishu.md).
 
