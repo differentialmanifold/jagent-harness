@@ -169,6 +169,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		}
 		cursor = recent[cut-1].seq
 		compacted := contextMessages(system, summary, recent[cut:], client.Config.Images)
+		estimatedAfter := model.EstimatedInputTokens(compacted, tools)
 		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO harness_compactions(owner,session,seq,summary) VALUES($1,$2,$3,$4) ON CONFLICT(owner,session) DO UPDATE SET seq=excluded.seq,summary=excluded.summary", owner, j.Request.Session, cursor, summary); err != nil {
 				return err
@@ -176,7 +177,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 			return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "compaction_end", obj{
 				"cursorMessageId": recent[cut-1].id, "compactedMessageCount": cut,
 				"remainingMessages": len(recent) - cut, "summary": summary,
-				"estimatedTokensBefore": estimate, "estimatedTokensAfter": model.EstimatedInputTokens(compacted, tools),
+				"estimatedTokensBefore": estimate, "estimatedTokensAfter": estimatedAfter,
 			})
 		})
 		if err != nil {

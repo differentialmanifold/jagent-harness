@@ -124,7 +124,8 @@ func TestCompactionEndReportsEstimatedTokenCounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ms, err := s.preparedContext(ctx, "u", j, "t", "System", nil, client)
+	tools := []model.Tool{{Name: "read", Parameters: obj{"type": "object"}}}
+	ms, err := s.preparedContext(ctx, "u", j, "t", "System", tools, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +148,8 @@ func TestCompactionEndReportsEstimatedTokenCounts(t *testing.T) {
 		t.Fatalf("compaction_end payload lacks token counts: %v", end)
 	}
 	startTokens, _ := start["estimatedTokens"].(float64)
-	if int(before) != int(startTokens) || int(after) != model.EstimatedInputTokens(ms, nil) {
-		t.Fatalf("compaction_end counts = %d -> %d, want %d -> %d", int(before), int(after), int(startTokens), model.EstimatedInputTokens(ms, nil))
+	if int(before) != int(startTokens) || int(after) != model.EstimatedInputTokens(ms, tools) {
+		t.Fatalf("compaction_end counts = %d -> %d, want %d -> %d", int(before), int(after), int(startTokens), model.EstimatedInputTokens(ms, tools))
 	}
 	if before <= after {
 		t.Fatalf("compaction did not reduce the estimate: %d -> %d", int(before), int(after))
