@@ -152,7 +152,7 @@ func (s *Server) queueFinishedReviews(ctx context.Context) error {
 		if err != nil || n == 0 {
 			return err
 		}
-		p, err := getAgent(ctx, tx, owner, agent)
+		p, err := getProfile(ctx, tx, owner, agent)
 		if err != nil {
 			return err
 		}

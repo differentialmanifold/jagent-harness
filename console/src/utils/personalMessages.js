@@ -14,6 +14,7 @@ function presentPersonalMessage(message, inboxMessage, agents) {
     || origin.senderAgentId || inboxMessage?.senderId || 'Agent'
   const titles = {
     KNOWLEDGE_REVIEW: 'Learning review',
+    WIKI_DREAM: 'Dreaming',
     AGENT: `Message from ${sender}`,
     AGENT_REPLY: `Reply from ${sender}`,
     PROJECT: 'Project result received',

@@ -139,7 +139,7 @@ const mcpAvailable = ref(false)
 const personalAvailable = ref(false)
 const personalAgents = ref([])
 async function loadPersonalAgents() {
-  try { personalAgents.value = await request('/api/v1/personal/agents'); personalAvailable.value = true } catch {}
+  try { personalAgents.value = await request('/api/v1/personal/agents?includeMemory=false'); personalAvailable.value = true } catch {}
 }
 const configurationPanelRef = ref(null)
 

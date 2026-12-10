@@ -218,7 +218,7 @@ func (f *feishuService) receive(k channelKey, c *feishuConnection, m *types.Norm
 	if v.Recipient != m.UserID || m.RawContentType != "text" && m.RawContentType != "post" || strings.TrimSpace(m.Content) == "" {
 		return nil
 	}
-	p, err := getAgent(c.ctx, f.s.db, k.owner, k.agent)
+	p, err := getProfile(c.ctx, f.s.db, k.owner, k.agent)
 	if err != nil || !p.Enabled {
 		return err
 	}

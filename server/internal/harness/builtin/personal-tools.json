@@ -389,20 +389,22 @@
   },
   {
     "name": "memory",
-    "description": "Maintain durable preferences, facts and verified lessons. Current memory is already in your prompt; read before editing for its latest revision.",
+    "description": "Maintain durable preferences, facts and verified lessons. Search your wiki with a query. Relevant entries appear in your prompt. Use the knowledge revision in your prompt or search result when editing.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. read: Read memory and shared profile revision. add: Append one durable entry; preserve unrelated memory. Required: category, content, reason, revision. edit: Replace exactly one matching span. Empty content removes it. Required: oldText, content, reason, revision.",
+          "description": "Choose an operation. read: Search the wiki with query and get the current revision. Omit query only to request the full wiki text. add: Append one durable entry; preserve unrelated memory. Required: category, content, reason, revision. edit: Replace exactly one matching span. Empty content removes it. Required: oldText, content, reason, revision.",
           "enum": [
             "read",
             "add",
             "edit"
           ]
         },
+        "query": {"type":"string","description":"Keyword search for memory read."},
+        "keywords": {"type":"array","maxItems":16,"items":{"type":"string","maxLength":64},"description":"Significant search terms for this entry."},
         "category": {
           "type": "string",
           "description": "Category.",
@@ -441,7 +443,7 @@
     "actions": [
       {
         "name": "read",
-        "description": "Read memory and shared profile revision.",
+        "description": "Search wiki entries with an optional keyword query, or read the complete text and revision.",
         "enabled": true,
         "disabledKeys": [
           "memory_read"

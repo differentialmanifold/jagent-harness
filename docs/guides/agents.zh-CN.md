@@ -104,7 +104,7 @@ mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 
 ## 想继续体验时
 
-- **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Memory** 查看，后续新对话也能使用。
+- **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Wiki** 查看，后续新对话也能使用。
 - **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Knowledge → Skills & learning** 查看。
 - **飞书**：以后需要时，再从 Agent 的 **Configuration → Channels** 页按[连接指引](feishu.md)配置。
 

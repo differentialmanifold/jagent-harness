@@ -11,6 +11,7 @@ import (
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
 const (
@@ -37,6 +38,9 @@ func newReviewFixture(t *testing.T, memory, skill, reply string) *reviewFixture 
 	t.Cleanup(func() { _ = db.Close() })
 	profile := agentProfile{ID: reviewAgent, Name: "Review Agent", Revision: 3, Enabled: true, Disabled: []string{}, Memory: memory}
 	if _, err = db.Exec("INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,$3,$4,true)", reviewOwner, reviewAgent, profile.Revision, jsonString(profile)); err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateWiki(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	body := jsonString(model.Message{Role: "user", Content: "Deploy notes."})
@@ -359,5 +363,38 @@ func TestReviewEnforcesSkillPaths(t *testing.T) {
 				t.Fatalf("changes = %d, want 0", n)
 			}
 		})
+	}
+}
+
+func TestReviewerWikiKeywordsAndUndo(t *testing.T) {
+	f := newReviewFixture(t, "Old project context.", "", reviewReply(obj{"action": "memory.add", "category": "lesson", "content": "Run the verification probe.", "keywords": []string{"telemetry"}, "reason": "Verified during deployment", "evidenceRef": 1}))
+	if _, err := f.review(t, f.defaultEvidence()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	search := func(want int) {
+		t.Helper()
+		entries, err := wiki.Search(ctx, f.db, reviewOwner, reviewAgent, "telemetry", 0, 5)
+		if err != nil || len(entries) != want {
+			t.Fatalf("keyword search: %v %v", entries, err)
+		}
+	}
+	search(1)
+	var change string
+	if err := f.db.QueryRow("SELECT id FROM harness_changes WHERE owner=$1", reviewOwner).Scan(&change); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.undoChange(ctx, reviewOwner, reviewAgent, change, obj{"revision": 4}); err != nil {
+		t.Fatal(err)
+	}
+	search(0)
+	if got := f.profile(t).Memory; got != "Old project context." {
+		t.Fatalf("undo affected migrated entry: %q", got)
+	}
+	if err := migrateWiki(ctx, f.db); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.profile(t).Memory; got != "Old project context." {
+		t.Fatalf("migration replay: %q", got)
 	}
 }

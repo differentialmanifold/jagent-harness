@@ -136,3 +136,19 @@ CREATE TABLE IF NOT EXISTS harness_problems (
  PRIMARY KEY(owner,session,root)
 );
 CREATE INDEX IF NOT EXISTS harness_problems_pending ON harness_problems(reviewed,answered_run);
+
+CREATE TABLE IF NOT EXISTS harness_wiki (
+ owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, position BIGINT NOT NULL,
+ content TEXT NOT NULL, keywords TEXT NOT NULL, topic TEXT NOT NULL, length INTEGER NOT NULL,
+ version BIGINT NOT NULL, pending BOOLEAN NOT NULL, PRIMARY KEY(owner,agent,id)
+);
+CREATE INDEX IF NOT EXISTS harness_wiki_pending ON harness_wiki(owner,pending,version,agent,id);
+CREATE TABLE IF NOT EXISTS harness_wiki_terms (
+ owner TEXT NOT NULL, agent TEXT NOT NULL, term TEXT NOT NULL, id TEXT NOT NULL, frequency INTEGER NOT NULL, keyword BOOLEAN NOT NULL,
+ PRIMARY KEY(owner,agent,term,id),
+ FOREIGN KEY(owner,agent,id) REFERENCES harness_wiki(owner,agent,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,agent,id);
+CREATE TABLE IF NOT EXISTS harness_dreams (
+ owner TEXT PRIMARY KEY, last_day TEXT NOT NULL, insights TEXT NOT NULL
+);

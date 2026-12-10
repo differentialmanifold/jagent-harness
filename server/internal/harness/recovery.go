@@ -25,7 +25,7 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 		return err
 	}
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		p, err := getAgent(ctx, tx, owner, mainbot)
+		p, err := getProfile(ctx, tx, owner, mainbot)
 		if err != nil {
 			return err
 		}

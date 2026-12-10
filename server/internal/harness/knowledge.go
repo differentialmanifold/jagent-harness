@@ -172,14 +172,28 @@ var skillTool = model.Tool{Name: "skill", Description: "Load a skill instruction
 
 func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, error) {
 	if j.Agent != "" {
-		return s.personalPrompt(ctx, owner, j)
+		tools, prompt, err := s.personalPrompt(ctx, owner, j)
+		if err != nil {
+			return tools, prompt, err
+		}
+		agent := j.Agent
+		if j.RepairTarget != "" {
+			agent = ""
+		}
+		memory, err := s.wikiContext(ctx, owner, agent, j)
+		if memory != "" {
+			prompt += "\n" + memory
+		}
+		return tools, prompt, err
 	}
+	agent := ""
 	scope := "global"
 	if j.Request.Session != "" {
 		ss, err := getSession(ctx, s.db, owner, j.Request.Session)
 		if err != nil {
 			return nil, "", err
 		}
+		agent = ss.Agent
 		scope = "project/" + ss.Project
 	}
 	files, err := s.files(ctx, owner, scope, true)
@@ -214,6 +228,13 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	}
 	if enabled && !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
 		tools = append(tools, skillTool)
+	}
+	memory, err := s.wikiContext(ctx, owner, agent, j)
+	if err != nil {
+		return nil, "", err
+	}
+	if memory != "" {
+		instructions = append(instructions, memory)
 	}
 	return tools, strings.Join(instructions, "\n\n"), nil
 }
@@ -422,7 +443,7 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			}
 			j.Request.Instructions = r.Instructions
 			for _, t := range r.Tools {
-				if t.Name != submitReviewTool.Name && slices.Contains(p.Enabled, t.Name) {
+				if t.Name != submitReviewTool.Name && t.Name != dreamTool.Name && slices.Contains(p.Enabled, t.Name) {
 					j.Request.Tools = append(j.Request.Tools, t)
 				}
 			}
@@ -435,15 +456,19 @@ func (s *Server) contextInfo(c *request) (any, error) {
 		}
 	}
 	if j.Agent == mainbot {
-		var review bool
-		if err := s.db.QueryRowContext(c.Context(), "SELECT EXISTS(SELECT 1 FROM harness_review_chats WHERE owner=$1 AND session=$2)", c.id(), b.SessionID).Scan(&review); err != nil {
+		chat, err := getConversation(c.Context(), s.db, c.id(), j.Agent, b.SessionID)
+		if err != nil {
 			return nil, err
 		}
-		if review {
-			if strings.HasSuffix(c.URL.Path, "prompt-preview") {
-				return obj{"systemPrompt": reviewPrompt}, nil
+		if chat.InternalKind == "dream" || chat.InternalKind == "review" {
+			tool, prompt := submitReviewTool, reviewPrompt
+			if chat.InternalKind == "dream" {
+				tool, prompt = dreamTool, dreamPrompt
 			}
-			return obj{"tools": []obj{{"name": submitReviewTool.Name, "description": submitReviewTool.Description, "parametersSchema": submitReviewTool.Parameters, "enabled": true, "executionTarget": "server"}}, "skills": []obj{}, "promptFiles": []obj{}}, nil
+			if strings.HasSuffix(c.URL.Path, "prompt-preview") {
+				return obj{"systemPrompt": prompt}, nil
+			}
+			return obj{"tools": []obj{{"name": tool.Name, "description": tool.Description, "parametersSchema": tool.Parameters, "enabled": true, "executionTarget": "server"}}, "skills": []obj{}, "promptFiles": []obj{}}, nil
 		}
 	}
 	var files map[string]file

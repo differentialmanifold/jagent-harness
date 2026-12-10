@@ -33,7 +33,7 @@
               "
             >
               <span>{{ conversation.title }}</span>
-              <small v-if="conversation.internalKind">{{ conversation.internalKind === 'review' ? 'Learning review' : 'Context recovery' }}</small>
+              <small v-if="conversation.internalKind">{{ internalLabels[conversation.internalKind] }}</small>
               <small v-if="conversation.running">Running</small>
               <small v-if="conversation.latestTurnFailed" class="personal-error"
                 title="Open this chat to inspect the error">Last turn failed</small>
@@ -110,11 +110,11 @@
                 :allow-images="true"
                 :show-model-status="false"
                 :composer-rows="2"
-                :disabled="!selected.enabled || activeConversation?.internalKind === 'review'"
+                :disabled="!selected.enabled || ['dream', 'review'].includes(activeConversation?.internalKind)"
                 :submitting-input="busy"
                 :message-revision="chatRevision + inboxRevision"
                 :context-usage="chatUsage"
-                :placeholder="activeConversation?.internalKind === 'review' ? 'Learning review transcript' : 'Tell your Agent what you want to accomplish…'"
+                :placeholder="['dream', 'review'].includes(activeConversation?.internalKind) ? internalLabels[activeConversation.internalKind] + ' transcript' : 'Tell your Agent what you want to accomplish…'"
                 @send="send"
               />
             </div>
@@ -170,32 +170,9 @@
           </el-tab-pane>
           <el-tab-pane label="Knowledge" name="learning">
             <el-tabs v-model="knowledgeTab">
-              <el-tab-pane label="Memory" name="memory">
-                <el-form
-                  v-if="profile"
-                  label-position="top"
-                  class="personal-settings"
-                >
-                  <el-form-item label="Persistent memory"
-                    ><el-input
-                      v-model="profile.memory"
-                      type="textarea"
-                      :autosize="{ minRows: 5, maxRows: 16 }"
-                      placeholder="Preferences and lessons this Agent should remember"
-                      show-word-limit
-                      maxlength="24000"
-                  /></el-form-item>
-                  <p class="personal-muted">
-                    Memory is included in future conversations. The Agent can
-                    update it as it learns; concurrent edits require reloading.
-                  </p>
-                  <el-button type="primary" :loading="busy" @click="saveProfile"
-                    >Save memory</el-button
-                  >
-                  <el-button @click="reloadProfile"
-                    >Reload saved version</el-button
-                  >
-                </el-form>
+              <el-tab-pane label="Wiki" name="wiki">
+                <WikiPanel v-if="tab === 'learning' && knowledgeTab === 'wiki'" :key="selectedId"
+                  :agent-id="selectedId" @saved="knowledgeSaved" />
               </el-tab-pane>
               <el-tab-pane label="Skills & learning" name="skills">
                 <AgentLearningPanel
@@ -514,10 +491,12 @@ import ChatActions from "./ChatActions.vue";
 import RenameDialog from "./RenameDialog.vue";
 import RuntimeContextPanel from "./RuntimeContextPanel.vue";
 import { useAgentHarness } from "../composables/useAgentHarness";
+import WikiPanel from "./WikiPanel.vue";
 import AgentLearningPanel from "./AgentLearningPanel.vue";
 import AgentTasksPanel from "./AgentTasksPanel.vue";
 import { request } from "../api/http";
 
+const internalLabels = { dream: "Dreaming", review: "Learning review", recovery: "Context recovery" };
 const emit = defineEmits(["open-project"]);
 const learningPanelRef = ref(null);
 const configurationSkillsRef = ref(null);
@@ -529,7 +508,7 @@ async function beforeConfigTabLeave(next, previous) {
   return previous !== "skills" || (await configurationSkillsRef.value?.beforeLeave?.()) !== false;
 }
 const configTab = ref("general"),
-  knowledgeTab = ref("memory"),
+  knowledgeTab = ref("wiki"),
   agentTools = ref([]);
 const renaming = ref(null),
   renameTitle = ref("");
@@ -745,7 +724,7 @@ async function refresh() {
   if (polling || !active) return;
   polling = true;
   try {
-    const [profiles, preferences] = await Promise.all([request(base + "/agents"), request(base + "/defaults")]);
+    const [profiles, preferences] = await Promise.all([request(base + "/agents?includeMemory=false"), request(base + "/defaults")]);
     mainbotId.value = preferences.mainbotAgentId;
     agents.value = profiles;
     if (selectedId.value && !profiles.some((p) => p.id === selectedId.value)) {
@@ -899,7 +878,7 @@ async function saveProfile() {
   await action(async () => {
     const desiredSource = profile.value.sourceWorkspace || null;
     const sourceChanged = desiredSource !== (selected.value.sourceWorkspace || null);
-    let saved = await post("/agents", profile.value);
+    let saved = await post("/agents", {...profile.value, memory: undefined});
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     resetProfile();
     if (saved.id === mainbotId.value && saved.runnerId && sourceChanged) {
@@ -918,6 +897,7 @@ async function togglePause() {
   await action(async () => {
     const saved = await post("/agents", {
       ...selected.value,
+      memory: undefined,
       enabled: !selected.value.enabled,
     });
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));

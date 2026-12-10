@@ -133,7 +133,7 @@ func (s *Server) register(c *request) (any, error) {
 	}
 	names := map[string]bool{}
 	for _, t := range r.Tools {
-		if t.Name == outputTool.Name || t.Name == submitReviewTool.Name || !toolName.MatchString(t.Name) || names[t.Name] || t.Parameters["type"] != "object" {
+		if t.Name == outputTool.Name || t.Name == submitReviewTool.Name || t.Name == dreamTool.Name || !toolName.MatchString(t.Name) || names[t.Name] || t.Parameters["type"] != "object" {
 			return nil, fail(400, "INVALID_TOOLS", "Invalid tool catalog")
 		}
 		names[t.Name] = true
