@@ -76,115 +76,134 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[strin
 func (s *Server) editKnowledge(ctx context.Context, owner, agent, session, action, origin string, a obj) (agentProfile, error) {
 	var p agentProfile
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		var err error
-		p, err = getAgent(ctx, tx, owner, agent)
+		return editKnowledgeTx(ctx, tx, owner, agent, session, action, origin, a, &p)
+	})
+	return p, err
+}
+
+func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, action, origin string, a obj, p *agentProfile) error {
+	var err error
+	*p, err = getAgent(ctx, tx, owner, agent)
+	if err != nil {
+		return err
+	}
+	if int64(p.Revision) != asInt(a["revision"]) {
+		return fail(409, "REVISION_CONFLICT", "Knowledge revision changed")
+	}
+	reason := strings.TrimSpace(str(a, "reason"))
+	if reason == "" || len(reason) > 512 {
+		return invalid("A reason for the knowledge change is required")
+	}
+	if mid := str(a, "messageId"); mid != "" {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_messages WHERE owner=$1 AND session=$2 AND id=$3)", owner, session, mid).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return invalid("Evidence must belong to this conversation")
+		}
+	}
+	var before, after *string
+	path := "memory"
+	value := str(a, "content")
+	switch {
+	case strings.HasPrefix(action, "memory."):
+		old := p.Memory
+		before = &old
+		switch action {
+		case "memory.add":
+			category := str(a, "category")
+			if !slices.Contains([]string{"fact", "preference", "lesson"}, category) || value == "" {
+				return invalid("Provide a memory category and content")
+			}
+			entry := "[" + category + "] " + value
+			if slices.Contains(strings.Split(old, "\n\n"), entry) {
+				return nil
+			}
+			value = strings.TrimSpace(old + "\n\n" + entry)
+		case "memory.edit", "memory.remove":
+			if action == "memory.edit" {
+				if _, ok := a["content"].(string); !ok {
+					return invalid("memory.edit needs replacement content as a string")
+				}
+			}
+			search := str(a, "oldText")
+			if search == "" || strings.Count(old, search) != 1 {
+				return invalid("oldText must uniquely identify an existing span")
+			}
+			if action == "memory.remove" {
+				value = ""
+			}
+			value = strings.TrimSpace(strings.Replace(old, search, value, 1))
+		case "memory.restore":
+		default:
+			return invalid("Unknown memory action")
+		}
+		if len([]rune(value)) > 24000 {
+			return invalid("Memory exceeds character limit")
+		}
+		p.Memory = value
+		after = &value
+	case strings.HasPrefix(action, "skills."):
+		path, err = normalized(str(a, "path"))
+		if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
+			return invalid("Invalid skill path")
+		}
+		var previous string
+		err = tx.QueryRowContext(ctx, "SELECT content FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path).Scan(&previous)
+		if err == nil {
+			before = &previous
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		switch action {
+		case "skills.remove":
+			if before == nil {
+				return sql.ErrNoRows
+			}
+			_, err = tx.ExecContext(ctx, "DELETE FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path)
+		case "skills.patch", "skills.save":
+			if origin == "REVIEW" && action == "skills.save" {
+				var inherited bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_knowledge WHERE owner=$1 AND scope='agent-global' AND path=$2)", owner, path).Scan(&inherited); err != nil {
+					return err
+				}
+				_, builtinErr := fs.Stat(bundled, "builtin/personal/"+path)
+				if before != nil || inherited || agent == mainbot && builtinErr == nil {
+					return invalid("Review may only patch a previously read skill or create a new manifest")
+				}
+			}
+			if action == "skills.patch" {
+				search := str(a, "oldText")
+				if search == "" || strings.Count(previous, search) != 1 {
+					return invalid("oldText must uniquely identify an existing span")
+				}
+				value = strings.Replace(previous, search, value, 1)
+			}
+			if value == "" || len([]rune(value)) > 40000 {
+				return invalid("Invalid skill content")
+			}
+			after = &value
+			err = writeFile(ctx, tx, owner, "agent/"+agent, path, value, "")
+		default:
+			return invalid("Unknown skill action")
+		}
 		if err != nil {
 			return err
 		}
-		if int64(p.Revision) != asInt(a["revision"]) {
-			return fail(409, "REVISION_CONFLICT", "Knowledge revision changed")
-		}
-		reason := strings.TrimSpace(str(a, "reason"))
-		if reason == "" || len(reason) > 512 {
-			return invalid("A reason for the knowledge change is required")
-		}
-		if mid := str(a, "messageId"); mid != "" {
-			var exists bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_messages WHERE owner=$1 AND session=$2 AND id=$3)", owner, session, mid).Scan(&exists); err != nil {
-				return err
-			}
-			if !exists {
-				return invalid("Evidence must belong to this conversation")
-			}
-		}
-		var before, after *string
-		path := "memory"
-		value := str(a, "content")
-		switch {
-		case strings.HasPrefix(action, "memory."):
-			old := p.Memory
-			before = &old
-			switch action {
-			case "memory.add":
-				category := str(a, "category")
-				if !slices.Contains([]string{"fact", "preference", "lesson"}, category) || value == "" {
-					return invalid("Provide a memory category and content")
-				}
-				entry := "[" + category + "] " + value
-				if slices.Contains(strings.Split(old, "\n\n"), entry) {
-					return nil
-				}
-				value = strings.TrimSpace(old + "\n\n" + entry)
-			case "memory.edit", "memory.remove", "memory.patch":
-				search := str(a, "oldText")
-				if search == "" || strings.Count(old, search) != 1 {
-					return invalid("oldText must uniquely identify an existing span")
-				}
-				if action == "memory.remove" {
-					value = ""
-				}
-				value = strings.TrimSpace(strings.Replace(old, search, value, 1))
-			case "memory.restore":
-			default:
-				return invalid("Unknown memory action")
-			}
-			if len([]rune(value)) > 24000 {
-				return invalid("Memory exceeds character limit")
-			}
-			p.Memory = value
-			after = &value
-		case strings.HasPrefix(action, "skills."):
-			path, err = normalized(str(a, "path"))
-			if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
-				return invalid("Invalid skill path")
-			}
-			var previous string
-			err = tx.QueryRowContext(ctx, "SELECT content FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path).Scan(&previous)
-			if err == nil {
-				before = &previous
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			switch action {
-			case "skills.remove":
-				if before == nil {
-					return sql.ErrNoRows
-				}
-				_, err = tx.ExecContext(ctx, "DELETE FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path)
-			case "skills.patch", "skills.save":
-				if action == "skills.patch" {
-					search := str(a, "oldText")
-					if search == "" || strings.Count(previous, search) != 1 {
-						return invalid("oldText must uniquely identify an existing span")
-					}
-					value = strings.Replace(previous, search, value, 1)
-				}
-				if value == "" || len([]rune(value)) > 40000 {
-					return invalid("Invalid skill content")
-				}
-				after = &value
-				err = writeFile(ctx, tx, owner, "agent/"+agent, path, value, "")
-			default:
-				return invalid("Unknown skill action")
-			}
-			if err != nil {
-				return err
-			}
-		default:
-			return invalid("Unknown knowledge operation")
-		}
-		if before != nil && after != nil && *before == *after {
-			return nil
-		}
-		if err = saveAgent(ctx, tx, owner, &p); err != nil {
-			return err
-		}
-		id := store.Secret("change_")
-		change := obj{"id": id, "agentId": agent, "revision": p.Revision, "path": path, "reason": reason, "origin": origin, "sessionId": session, "messageId": a["messageId"], "beforeContent": before, "afterContent": after, "createdAt": now(), "revertsId": a["revertsId"]}
-		_, err = tx.ExecContext(ctx, "INSERT INTO harness_changes(owner,id,agent,revision,body) VALUES($1,$2,$3,$4,$5)", owner, id, agent, p.Revision, jsonString(change))
+	default:
+		return invalid("Unknown knowledge operation")
+	}
+	if before != nil && after != nil && *before == *after {
+		return nil
+	}
+	if err = saveAgent(ctx, tx, owner, p); err != nil {
 		return err
-	})
-	return p, err
+	}
+	id := store.Secret("change_")
+	change := obj{"id": id, "agentId": agent, "revision": p.Revision, "path": path, "reason": reason, "origin": origin, "sessionId": session, "messageId": a["messageId"], "beforeContent": before, "afterContent": after, "createdAt": now(), "revertsId": a["revertsId"]}
+	_, err = tx.ExecContext(ctx, "INSERT INTO harness_changes(owner,id,agent,revision,body) VALUES($1,$2,$3,$4,$5)", owner, id, agent, p.Revision, jsonString(change))
+	return err
 }
 func agentSkillInfo(f file) obj {
 	source := f.Source
@@ -247,7 +266,7 @@ func (s *Server) agentKnowledgeRoutes() {
 		})
 	}
 	s.personalRoute("POST "+base+"/reviews", func(c *request, p agentProfile) (any, error) {
-		var b struct{ SessionID string }
+		var b struct{ SessionID, RunID string }
 		if err := c.body(&b); err != nil {
 			return nil, err
 		}
@@ -262,13 +281,17 @@ func (s *Server) agentKnowledgeRoutes() {
 		}
 		id := store.Secret("review_")
 		err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-			return queueReview(c.Context(), tx, c.id(), p, b.SessionID, "", id, "USER_REQUEST", 0)
+			root, err := reviewRequestRoot(c.Context(), tx, c.id(), p.ID, b.SessionID, b.RunID)
+			if err != nil {
+				return err
+			}
+			return queueReview(c.Context(), tx, c.id(), p, b.SessionID, root, id, "USER_REQUEST", "")
 		})
 		s.signal("personal-work")
 		return obj{"id": id}, err
 	})
 	s.personalRoute("GET "+base+"/reviews", func(c *request, p agentProfile) (any, error) {
-		rows, err := s.db.QueryContext(c.Context(), "SELECT body,status,answer,error FROM harness_inbox WHERE owner=$1 AND agent=$2 AND source='LEARNING' ORDER BY created DESC LIMIT 10", c.id(), p.ID)
+		rows, err := s.db.QueryContext(c.Context(), "SELECT i.body,i.status,i.answer,i.error FROM harness_inbox i LEFT JOIN harness_review_chats rv ON rv.owner=i.owner AND rv.session=i.session WHERE i.owner=$1 AND ((i.source='LEARNING' AND i.agent=$2) OR (i.source='KNOWLEDGE_REVIEW' AND rv.agent=$2)) ORDER BY i.created DESC LIMIT 10", c.id(), p.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -279,7 +302,7 @@ func (s *Server) agentKnowledgeRoutes() {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, obj{"id": r.ID, "sessionId": r.Session, "trigger": r.Sender, "status": r.Status, "answer": r.Answer, "error": r.Error, "createdAt": r.Created})
+			out = append(out, obj{"id": r.ID, "sessionId": r.Session, "reviewChat": r.Source == reviewSource, "outcome": r.ReviewOutcome, "trigger": r.Sender, "status": r.Status, "answer": r.Answer, "error": r.Error, "createdAt": r.Created})
 		}
 		return out, rows.Err()
 	})

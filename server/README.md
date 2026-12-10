@@ -26,7 +26,7 @@ The first model configuration uses the service environment. The Console stores l
 
 - Tool output snapshots are stored in `data/tool-outputs` under the state directory. Set `JAGENT_OUTPUT_DIR` to choose a persistent volume. Back up this volume together with the database.
 - Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
-- Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews. `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` defaults to 30000.
+- Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews. Each review attempt uses the model HTTP timeout, with a two-minute fallback when unset. Set `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` for a shorter deadline.
 - `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
 - Run one host per application namespace. Optional `JAGENT_APPLICATION_ID` isolates deployments using a separate PostgreSQL schema or a namespaced SQLite filename. Use a distinct local credential output for each deployment. `JAGENT_DATASOURCE_MAX_POOL_SIZE` defaults to five PostgreSQL connections.
 

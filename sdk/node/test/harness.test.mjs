@@ -32,6 +32,7 @@ test(
     const personalCalls = []
     let fullReads = 0
     let contextRejections = 0
+    let delegatedReviews = 0
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
@@ -72,12 +73,12 @@ test(
         const opened = messages.find(m => m.role === 'tool' && m.tool_call_id === 'open_workspace')
         const sent = messages.find(m => m.role === 'tool' && m.tool_call_id === 'send_workspace')
         if (messages.some(m => m.role === 'user' && String(m.content).includes('verified local tool')))
-          reply = { role: 'assistant', content: 'Confirmed the delegated Runner read verified local tool.' }
+          reply = toolCall('final_answer', 'reply_to_user', { state: 'answered', reply: 'Confirmed the delegated Runner read verified local tool.' })
         else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'Mainbot check' })
         else if (!sent) {
           const sessionId = JSON.parse(opened.content).sessionId
           reply = call('send_workspace', { action: 'send', sessionId, text: 'read the delegated file' })
-        } else reply = { role: 'assistant', content: 'The Runner is checking the file.' }
+        } else reply = toolCall('progress', 'reply_to_user', { state: 'open', reply: 'The Runner is checking the file.' })
       }
       function toolCall(id, name, args) {
         return {
@@ -147,6 +148,16 @@ test(
         personalCalls.push(last.content)
         await once(res, 'close')
         return
+      }
+      if (tools.some(t => t.function.name === 'submit_review')) {
+        assert.deepEqual(tools.map(t => t.function.name), ['submit_review'])
+        const {evidence} = JSON.parse(messages[1].content)
+        if (evidence.some(e => e.content === 'verify delegated file')) {
+          delegatedReviews++
+          assert.ok(evidence.some(e => e.content.includes('Confirmed the delegated Runner')))
+          assert.ok(evidence.some(e => e.role === 'tool' && e.content.includes('verified local tool')))
+        }
+        reply = toolCall('review', 'submit_review', {action: 'none'})
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
@@ -432,6 +443,9 @@ test(
       for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
       return inbox.messages.some(row => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
     })
+    await until(() => delegatedReviews === 1)
+    const reviewRows = await api('personal/agents/agent_mainbot/reviews')
+    assert.ok(reviewRows.some(row => row.reviewChat))
     const chatBase = 'personal/agents/agent_mainbot/conversations'
     const chatA = chatBase + '/' + (await api(chatBase, { title: 'Parallel A' })).sessionId
     const chatB = chatBase + '/' + (await api(chatBase, { title: 'Parallel B' })).sessionId

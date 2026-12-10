@@ -46,9 +46,10 @@ type Config struct {
 	InitialDelay, MaxDelay       time.Duration
 }
 type Client struct {
-	Config   Config
-	HTTP     *http.Client
-	ExecAuth *ExecCredentialSource
+	Config      Config
+	HTTP        *http.Client
+	ExecAuth    *ExecCredentialSource
+	RequireTool bool
 }
 type Usage struct {
 	Prompt     int `json:"prompt_tokens"`
@@ -100,6 +101,11 @@ func (c Client) TestConnection(ctx context.Context) (string, error) {
 	return reply, nil
 }
 
+type HTTPError int
+
+func (e HTTPError) Error() string   { return fmt.Sprintf("model returned HTTP %d", int(e)) }
+func (e HTTPError) Retryable() bool { return e == 429 || e == 408 || e >= 500 }
+
 func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (*http.Response, string, error) {
 	cfg := c.Config
 	if err := CheckBudget(messages, tools, cfg.Window); err != nil {
@@ -118,6 +124,9 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 			desc[i] = wireTool{"function", t}
 		}
 		request["tools"] = desc
+		if c.RequireTool {
+			request["tool_choice"] = "required"
+		}
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
@@ -148,11 +157,22 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 		if err == nil {
 			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
+			// Some compatible providers only accept their default choice.
+			if (resp.StatusCode == 400 || resp.StatusCode == 422) && request["tool_choice"] != nil && strings.Contains(strings.ToLower(string(detail)), "tool_choice") {
+				delete(request, "tool_choice")
+				payload, err = json.Marshal(request)
+				if err != nil {
+					return nil, "", err
+				}
+				attempt--
+				continue
+			}
 			if contextRejection(resp.StatusCode, detail) {
 				return nil, "", fmt.Errorf("%w: provider returned HTTP %d", ErrContextLimit, resp.StatusCode)
 			}
-			err = fmt.Errorf("model returned HTTP %d", resp.StatusCode)
-			retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode >= 500
+			status := HTTPError(resp.StatusCode)
+			err = status
+			retry = status.Retryable()
 		}
 		if !retry || attempt >= cfg.Attempts {
 			return nil, "", err
