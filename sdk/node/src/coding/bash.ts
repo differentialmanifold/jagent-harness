@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { join, delimiter } from 'node:path'
 import { Capture } from '../capture.js'
 import { digest } from '../files.js'
@@ -26,13 +26,17 @@ function gitBash() {
   return exe
 }
 
-function posixLoginShell() {
-  // Ubuntu's /bin/sh is dash, which does not set $UID. Login profiles such
-  // as /etc/profile.d/init_env.sh use bash-only $UID; under dash the test
-  // fails with "[: -gt: unexpected operator" and its umask/chmod block is
-  // skipped. Run login profiles under bash when it is available.
-  for (const candidate of ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']) {
-    if (existsSync(candidate)) return candidate
+export function posixLoginShell(candidates = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']) {
+  // Prefer Bash for login profiles that rely on Bash variables such as $UID.
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK)
+        return candidate
+      }
+    } catch {
+      // A missing or inaccessible Bash installation cannot run commands.
+    }
   }
   return '/bin/sh'
 }
