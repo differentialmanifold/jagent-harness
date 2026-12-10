@@ -90,7 +90,7 @@ Open the Project or Agent's **Configuration → Runtime Context**:
 - **Context** lists available context resources and Skills. Discovery does not prove a Skill has been read.
 - **Tools** shows the effective tool information for the selected context. The MCP configuration catalog and a session's activated tools are different views.
 
-Agent memory and current tasks are supplied as runtime context during its decisions. Inspect their live values in **Knowledge** and **Tasks**; do not use Runtime Preview as a record of an earlier decision's memory or plan.
+Agent decisions receive shared insights, wiki passages matching the current question, and current tasks. Inspect their live values in **Knowledge** and **Tasks**; do not use Runtime Preview as a record of an earlier decision's memory or plan.
 
 ## Repeated tool failures
 

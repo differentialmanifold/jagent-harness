@@ -70,7 +70,7 @@ func (s *Server) startPersonal() error {
 			if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Harness restarted during this decision' WHERE owner=$1 AND id=$2", v.owner, v.id); err != nil {
 				return err
 			}
-			if r.Source == repairSource || r.Source == reviewSource {
+			if r.Source == repairSource || r.Source == reviewSource || r.Source == dreamSource {
 				if r.Source == repairSource {
 					r.Run = store.Secret("run_")
 				}
@@ -119,7 +119,7 @@ func (s *Server) personalTick(ctx context.Context) error {
  WHERE i.status='PENDING'
  AND NOT EXISTS (SELECT 1 FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status IN ('RUNNING','WAITING_REPAIR'))
  AND i.id=(SELECT x.id FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING' ORDER BY x.created,x.id LIMIT 1)
- ORDER BY CASE WHEN i.source IN ('LEARNING','KNOWLEDGE_REVIEW') THEN 1 ELSE 0 END,i.created,i.id`)
+ ORDER BY CASE WHEN i.source IN ('LEARNING','KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 1 ELSE 0 END,i.created,i.id`)
 	if err != nil {
 		return err
 	}
@@ -152,8 +152,8 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 	if err != nil {
 		return err
 	}
-	if r.Source == reviewSource {
-		return s.startReview(ctx, owner, r)
+	if r.Source == reviewSource || r.Source == dreamSource {
+		return s.startLearning(ctx, owner, r)
 	}
 	if r.Source == "LEARNING" {
 		// Legacy checkpoints mixed unrelated turns and predate explicit final

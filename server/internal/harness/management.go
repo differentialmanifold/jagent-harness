@@ -186,7 +186,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		hidden, _ := args["hidden"].(bool)
 		return s.visibility(ctx, owner, str(args, "runnerId"), hidden)
 	case "agents.list":
-		agents, err := s.agents(ctx, owner)
+		agents, err := s.agents(ctx, owner, true)
 		return obj{"agents": agents, "mainbotAgentId": mainbot}, err
 	case "agents.create":
 		a := maps.Clone(args)
@@ -197,7 +197,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 	case "agents.tasks":
 		return s.cards(ctx, owner, agent)
 	case "agents.update":
-		p, err := getAgent(ctx, s.db, owner, agent)
+		p, err := getProfile(ctx, s.db, owner, agent)
 		if err != nil {
 			return nil, err
 		}
@@ -207,10 +207,14 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err = json.Unmarshal([]byte(jsonString(args["changes"])), &p); err != nil {
 			return nil, invalid("Invalid profile changes")
 		}
-		err = s.updateAgent(ctx, owner, &p)
+		var memory *string
+		if changes, _ := args["changes"].(obj); changes["memory"] != nil {
+			memory = &p.Memory
+		}
+		err = s.updateAgent(ctx, owner, &p, memory)
 		return p, err
 	case "agents.tools":
-		p, err := getAgent(ctx, s.db, owner, agent)
+		p, err := getProfile(ctx, s.db, owner, agent)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +255,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		}
 		return s.messageExcerpts(ctx, owner, id, "", "")
 	case "agents.createConversation":
-		if _, err := getAgent(ctx, s.db, owner, agent); err != nil {
+		if _, err := getProfile(ctx, s.db, owner, agent); err != nil {
 			return nil, err
 		}
 		var v conversation

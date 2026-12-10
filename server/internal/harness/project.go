@@ -263,11 +263,11 @@ func (s *Server) deleteSession(ctx context.Context, owner, session, expectedAgen
 			return err
 		}
 		var reviewing bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND session=$2 AND source='KNOWLEDGE_REVIEW' AND status IN ('PENDING','RUNNING'))", owner, session).Scan(&reviewing); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inbox WHERE owner=$1 AND session=$2 AND source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') AND status IN ('PENDING','RUNNING'))", owner, session).Scan(&reviewing); err != nil {
 			return err
 		}
 		if reviewing {
-			return fail(409, "RUN_ACTIVE", "Session is handling a learning review")
+			return fail(409, "RUN_ACTIVE", "Session is handling a learning task")
 		}
 		if repairing {
 			return fail(409, "RUN_ACTIVE", "Session is handling a context recovery")

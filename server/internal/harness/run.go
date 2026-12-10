@@ -192,7 +192,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			j.Request.Stream = true
 			j.Request.Instructions = r.Instructions
 			for _, t := range r.Tools {
-				if t.Name != submitReviewTool.Name && slices.Contains(p.Enabled, t.Name) {
+				if t.Name != submitReviewTool.Name && t.Name != dreamTool.Name && slices.Contains(p.Enabled, t.Name) {
 					j.Request.Tools = append(j.Request.Tools, t)
 				}
 			}

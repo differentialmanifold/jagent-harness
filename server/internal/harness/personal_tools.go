@@ -13,6 +13,7 @@ import (
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
 func str(v obj, k string) string { s, _ := v[k].(string); return s }
@@ -103,7 +104,7 @@ func (s *Server) runnerBindingPrompt(ctx context.Context, owner, runnerID string
 }
 
 func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, error) {
-	p, err := getAgent(ctx, s.db, owner, j.Agent)
+	p, err := getProfile(ctx, s.db, owner, j.Agent)
 	if err != nil {
 		return nil, "", err
 	}
@@ -132,7 +133,7 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 		}
 	}
 	tools = append(tools, skillTool)
-	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nPersistent memory (revision %d):\n%s\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, p.Memory, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
+	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nKnowledge revision: %d.\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
 	files, err := s.agentFiles(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
@@ -215,7 +216,7 @@ func (s *Server) cards(ctx context.Context, owner, agent string) ([]obj, error) 
 	return out, rows.Err()
 }
 func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call) (any, error) {
-	p, err := getAgent(ctx, s.db, owner, j.Agent)
+	p, err := getProfile(ctx, s.db, owner, j.Agent)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +246,12 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 		return s.searchAgentHistory(ctx, owner, p.ID, a)
 	case "memory":
 		if action == "read" {
-			return obj{"memory": p.Memory, "revision": p.Revision, "characters": len([]rune(p.Memory)), "limit": 24000}, nil
+			if q := str(a, "query"); q != "" {
+				hits, err := wiki.Search(ctx, s.db, owner, p.ID, q, 0, 10)
+				return obj{"entries": hits, "revision": p.Revision}, err
+			}
+			profile, err := getAgent(ctx, s.db, owner, p.ID)
+			return obj{"memory": profile.Memory, "revision": profile.Revision}, err
 		}
 	case "skill", "skills":
 		if action == "list" || action == "read" || sc.Name == "skill" {
@@ -270,7 +276,8 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 	default:
 		return nil, unknownTool(sc.Name)
 	}
-	return s.editKnowledge(ctx, owner, p.ID, j.Request.Session, sc.Name+"."+action, "AGENT", a)
+	profile, err := s.editKnowledge(ctx, owner, p.ID, j.Request.Session, sc.Name+"."+action, "AGENT", a)
+	return obj{"revision": profile.Revision}, err
 }
 func (s *Server) projectAction(ctx context.Context, owner string, j job, p agentProfile, a obj) (any, error) {
 	projects, err := s.ownedProjects(ctx, owner, p.ID)
@@ -557,7 +564,7 @@ func (s *Server) taskAction(ctx context.Context, owner string, j job, a obj) (an
 func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (any, error) {
 	action := str(a, "action")
 	if action == "discover" {
-		profiles, err := s.agents(ctx, owner)
+		profiles, err := s.agents(ctx, owner, false)
 		if err != nil {
 			return nil, err
 		}
@@ -573,7 +580,7 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		}
 		runnerID := str(a, "runnerId")
 		if runnerID == "" {
-			p, err := getAgent(ctx, s.db, owner, j.Agent)
+			p, err := getProfile(ctx, s.db, owner, j.Agent)
 			if err != nil {
 				return nil, err
 			}
@@ -596,7 +603,7 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		})
 		return p, err
 	}
-	target, err := getAgent(ctx, s.db, owner, str(a, "agentId"))
+	target, err := getProfile(ctx, s.db, owner, str(a, "agentId"))
 	if err != nil {
 		return nil, err
 	}

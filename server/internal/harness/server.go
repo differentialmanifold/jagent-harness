@@ -43,6 +43,13 @@ type Source struct {
 }
 
 func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) (*Server, error) {
+	clock, err := dreamClock()
+	if err != nil {
+		return nil, err
+	}
+	if err := migrateWiki(ctx, db); err != nil {
+		return nil, err
+	}
 	policy, err := contextSettings()
 	if err != nil {
 		return nil, err
@@ -95,6 +102,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	if err = s.restartContextWaits(ctx); err != nil {
 		return nil, err
 	}
+	s.scheduleDreams(clock)
 	return s, nil
 }
 func (s *Server) Wait() { s.wg.Wait() }

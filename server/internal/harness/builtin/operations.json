@@ -551,6 +551,7 @@
               "type" : "string",
               "description" : "Private Skill file path, required for skills operations."
             },
+            "keywords" : {"type":"array","maxItems":16,"items":{"type":"string","maxLength":64}},
             "category" : {
               "type" : "string",
               "description" : "preference, fact or lesson for memory.add."

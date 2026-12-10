@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
+	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
 func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[string]file, error) {
@@ -76,14 +78,27 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[strin
 func (s *Server) editKnowledge(ctx context.Context, owner, agent, session, action, origin string, a obj) (agentProfile, error) {
 	var p agentProfile
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		return editKnowledgeTx(ctx, tx, owner, agent, session, action, origin, a, &p)
+		if err := editKnowledgeTx(ctx, tx, owner, agent, session, action, origin, a, &p); err != nil {
+			return err
+		}
+		if origin != "AGENT" {
+			var err error
+			p, err = getAgent(ctx, tx, owner, agent)
+			return err
+		}
+		return nil
 	})
 	return p, err
 }
 
 func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, action, origin string, a obj, p *agentProfile) error {
+	// Serialize edits with bulk profile changes and dream organization before
+	// reading document versions or checking the shared knowledge revision.
+	if _, err := tx.ExecContext(ctx, "UPDATE harness_agents SET revision=revision WHERE owner=$1 AND id=$2", owner, agent); err != nil {
+		return err
+	}
 	var err error
-	*p, err = getAgent(ctx, tx, owner, agent)
+	*p, err = getProfile(ctx, tx, owner, agent)
 	if err != nil {
 		return err
 	}
@@ -103,47 +118,68 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 			return invalid("Evidence must belong to this conversation")
 		}
 	}
+	var previousEntry *wiki.Entry
 	var before, after *string
 	path := "memory"
 	value := str(a, "content")
 	switch {
-	case strings.HasPrefix(action, "memory."):
-		old := p.Memory
+	case action == "memory.restore" && origin == "UNDO":
+		docs, err := wiki.List(ctx, tx, owner, agent)
+		if err != nil {
+			return err
+		}
+		old := wiki.Text(docs)
 		before = &old
-		switch action {
-		case "memory.add":
-			category := str(a, "category")
-			if !slices.Contains([]string{"fact", "preference", "lesson"}, category) || value == "" {
-				return invalid("Provide a memory category and content")
+		after = &value
+		if err = replaceWikiText(ctx, tx, owner, agent, value); err != nil {
+			return err
+		}
+	case strings.HasPrefix(action, "memory."):
+		var previous, next *wiki.Entry
+		if action == "memory.undo" && origin == "UNDO" {
+			// The undo caller supplies the saved entry from the audited change.
+			id := strings.TrimPrefix(str(a, "path"), "wiki/")
+			docs, err := wiki.List(ctx, tx, owner, agent)
+			if err != nil {
+				return err
 			}
-			entry := "[" + category + "] " + value
-			if slices.Contains(strings.Split(old, "\n\n"), entry) {
-				return nil
-			}
-			value = strings.TrimSpace(old + "\n\n" + entry)
-		case "memory.edit", "memory.remove":
-			if action == "memory.edit" {
-				if _, ok := a["content"].(string); !ok {
-					return invalid("memory.edit needs replacement content as a string")
+			for _, doc := range docs {
+				if doc.ID == id {
+					previous = &doc
+					break
 				}
 			}
-			search := str(a, "oldText")
-			if search == "" || strings.Count(old, search) != 1 {
-				return invalid("oldText must uniquely identify an existing span")
+			if previous != nil && previous.Content != a["expected"] || previous == nil && a["expected"] != nil {
+				return fail(409, "REVISION_CONFLICT", "Wiki entry changed after this edit")
 			}
-			if action == "memory.remove" {
-				value = ""
+			next, _ = a["restore"].(*wiki.Entry)
+			if next != nil {
+				next.Version = time.Now().UnixMicro()
+				err = wiki.Put(ctx, tx, owner, *next, true)
+			} else {
+				err = wiki.Delete(ctx, tx, owner, agent, id)
 			}
-			value = strings.TrimSpace(strings.Replace(old, search, value, 1))
-		case "memory.restore":
-		default:
-			return invalid("Unknown memory action")
+			if err != nil {
+				return err
+			}
+		} else {
+			previous, next, err = editWiki(ctx, tx, owner, agent, action, a)
+			if err != nil {
+				return err
+			}
 		}
-		if len([]rune(value)) > 24000 {
-			return invalid("Memory exceeds character limit")
+		if previous == nil && next == nil {
+			return nil
 		}
-		p.Memory = value
-		after = &value
+		if previous != nil {
+			before = &previous.Content
+			path = "wiki/" + previous.ID
+		}
+		if next != nil {
+			after = &next.Content
+			path = "wiki/" + next.ID
+		}
+		previousEntry = previous
 	case strings.HasPrefix(action, "skills."):
 		path, err = normalized(str(a, "path"))
 		if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
@@ -194,14 +230,19 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 	default:
 		return invalid("Unknown knowledge operation")
 	}
-	if before != nil && after != nil && *before == *after {
+	if !strings.HasPrefix(path, "wiki/") && before != nil && after != nil && *before == *after {
 		return nil
 	}
 	if err = saveAgent(ctx, tx, owner, p); err != nil {
 		return err
 	}
+
 	id := store.Secret("change_")
 	change := obj{"id": id, "agentId": agent, "revision": p.Revision, "path": path, "reason": reason, "origin": origin, "sessionId": session, "messageId": a["messageId"], "beforeContent": before, "afterContent": after, "createdAt": now(), "revertsId": a["revertsId"]}
+	if previousEntry != nil {
+		change["beforeEntry"] = previousEntry
+		change["beforePosition"] = previousEntry.Position
+	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO harness_changes(owner,id,agent,revision,body) VALUES($1,$2,$3,$4,$5)", owner, id, agent, p.Revision, jsonString(change))
 	return err
 }
@@ -231,6 +272,28 @@ func (s *Server) availableSkills(ctx context.Context, owner, agent string) ([]ob
 }
 func (s *Server) agentKnowledgeRoutes() {
 	const base = "/personal/agents/{agent}"
+	s.personalRoute("GET "+base+"/wiki", func(c *request, p agentProfile) (any, error) {
+		q := strings.TrimSpace(c.URL.Query().Get("q"))
+		insights, err := injected(c.Context(), s.db, c.id())
+		if err != nil {
+			return nil, err
+		}
+		const pageSize = 24
+		offset := 0
+		if raw := c.URL.Query().Get("offset"); raw != "" {
+			offset, err = strconv.Atoi(raw)
+			if err != nil || offset < 0 {
+				return nil, invalid("Invalid wiki offset")
+			}
+		}
+		var entries []wiki.Entry
+		if q != "" {
+			entries, err = wiki.Search(c.Context(), s.db, c.id(), p.ID, boundedText(q, 1024), offset, pageSize+1)
+		} else {
+			entries, err = wiki.Page(c.Context(), s.db, c.id(), p.ID, offset, pageSize+1)
+		}
+		return obj{"entries": entries[:min(len(entries), pageSize)], "injectedMemory": insights, "hasMore": len(entries) > pageSize, "revision": p.Revision}, err
+	})
 	s.personalRoute("GET "+base+"/skills", func(c *request, p agentProfile) (any, error) {
 		return s.availableSkills(c.Context(), c.id(), p.ID)
 	})
@@ -331,6 +394,7 @@ func (s *Server) changes(ctx context.Context, owner, agent string, before int64)
 		if before > 0 && asInt(v["revision"]) >= before {
 			continue
 		}
+		delete(v, "beforeEntry")
 		delete(v, "beforeContent")
 		delete(v, "afterContent")
 		out = append(out, v)
@@ -387,10 +451,28 @@ func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj)
 	a["reason"] = "Undo " + str(v, "reason")
 	a["revertsId"] = v["id"]
 	action := "skills.save"
-	if a["path"] == "memory" {
+	if strings.HasPrefix(str(a, "path"), "wiki/") {
+		action = "memory.undo"
+		a["expected"] = v["afterContent"]
+		if v["beforeEntry"] != nil {
+			var entry wiki.Entry
+			if err = json.Unmarshal([]byte(jsonString(v["beforeEntry"])), &entry); err != nil {
+				return nil, err
+			}
+			entry.Position = asInt(v["beforePosition"])
+			a["restore"] = &entry
+		}
+	} else if a["path"] == "memory" {
+		p, err := getAgent(ctx, s.db, owner, agent)
+		if err != nil {
+			return nil, err
+		}
+		if p.Memory != v["afterContent"] {
+			return nil, fail(409, "REVISION_CONFLICT", "Memory has changed since this edit")
+		}
 		action = "memory.restore"
 	} else if a["content"] == nil {
 		action = "skills.remove"
 	}
-	return s.editKnowledge(ctx, owner, agent, "", action, "USER", a)
+	return s.editKnowledge(ctx, owner, agent, "", action, "UNDO", a)
 }
