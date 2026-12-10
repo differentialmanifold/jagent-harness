@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS harness_messages (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, id TEXT NOT NULL,
     run TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(owner,session,seq)
 );
+CREATE INDEX IF NOT EXISTS harness_messages_run ON harness_messages(owner,run,session,seq);
 CREATE TABLE IF NOT EXISTS harness_events (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, run TEXT NOT NULL,
     body TEXT NOT NULL, PRIMARY KEY(owner,session,seq)
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS harness_inbox (
 DROP INDEX IF EXISTS harness_agent_decision;
 CREATE UNIQUE INDEX IF NOT EXISTS harness_session_decision ON harness_inbox(owner,session) WHERE status IN ('RUNNING','WAITING_REPAIR');
 CREATE INDEX IF NOT EXISTS harness_inbox_session ON harness_inbox(owner,session,created,id);
+CREATE INDEX IF NOT EXISTS harness_inbox_run ON harness_inbox(owner,run);
 CREATE TABLE IF NOT EXISTS harness_delegations (
     owner TEXT NOT NULL,run TEXT NOT NULL,agent TEXT NOT NULL,conversation TEXT NOT NULL,task TEXT NOT NULL,read_only BOOLEAN NOT NULL,PRIMARY KEY(owner,run)
 );
@@ -114,3 +116,23 @@ CREATE TABLE IF NOT EXISTS harness_context_recoveries (
  owner TEXT NOT NULL, run TEXT NOT NULL, session TEXT NOT NULL, turn TEXT NOT NULL,
  receipt TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY(owner,run), UNIQUE(owner,chat)
 );
+
+CREATE TABLE IF NOT EXISTS harness_review_chats (
+ owner TEXT NOT NULL, session TEXT NOT NULL, agent TEXT NOT NULL, source_session TEXT NOT NULL,
+ PRIMARY KEY(owner,session)
+);
+CREATE INDEX IF NOT EXISTS harness_reviews_agent ON harness_review_chats(owner,agent);
+
+-- A user request may span several project runs, callbacks and scheduled checks.
+CREATE TABLE IF NOT EXISTS harness_work_links (
+ owner TEXT NOT NULL, session TEXT NOT NULL, member TEXT NOT NULL, root TEXT NOT NULL,
+ PRIMARY KEY(owner,session,member)
+);
+CREATE INDEX IF NOT EXISTS harness_work_root ON harness_work_links(owner,session,root);
+
+CREATE TABLE IF NOT EXISTS harness_problems (
+ owner TEXT NOT NULL, session TEXT NOT NULL, root TEXT NOT NULL, question TEXT NOT NULL,
+ created BIGINT NOT NULL, answered_run TEXT NOT NULL DEFAULT '', reviewed BOOLEAN NOT NULL DEFAULT false,
+ PRIMARY KEY(owner,session,root)
+);
+CREATE INDEX IF NOT EXISTS harness_problems_pending ON harness_problems(reviewed,answered_run);

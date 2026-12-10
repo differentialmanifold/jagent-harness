@@ -138,17 +138,6 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		if err := s.event(ctx, owner, j, turn, "compaction_start", obj{"estimatedTokens": estimate, "thresholdTokens": threshold, "compactedMessageCount": cut}); err != nil {
 			return nil, err
 		}
-		if j.Agent != "" && learningEnabled() {
-			if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-				p, err := getAgent(ctx, tx, owner, j.Agent)
-				if err != nil {
-					return err
-				}
-				return queueReview(ctx, tx, owner, p, j.Request.Session, "", "review_"+j.Request.Run, "BEFORE_COMPACTION", recent[cut-1].seq)
-			}); err != nil {
-				return nil, err
-			}
-		}
 		var transcript strings.Builder
 		for _, r := range recent[:cut] {
 			m := r.message

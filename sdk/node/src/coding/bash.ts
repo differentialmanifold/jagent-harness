@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { join, delimiter } from 'node:path'
 import { Capture } from '../capture.js'
 import { digest } from '../files.js'
@@ -25,6 +25,22 @@ function gitBash() {
   if (!exe) throw new Error('Install Git for Windows to run the bash tool')
   return exe
 }
+
+export function posixLoginShell(candidates = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']) {
+  // Prefer Bash for login profiles that rely on Bash variables such as $UID.
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK)
+        return candidate
+      }
+    } catch {
+      // A missing or inaccessible Bash installation cannot run commands.
+    }
+  }
+  return '/bin/sh'
+}
+
 // Keep stdin open as a cancellation channel. Git Bash owns the MSYS process
 // group and can terminate its descendants even when Windows parent PIDs differ.
 const windowsCommand = [
@@ -49,7 +65,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
   )
   const windows = process.platform === 'win32'
   const child = spawn(
-    windows ? gitBash() : '/bin/sh',
+    windows ? gitBash() : posixLoginShell(),
     windows ? ['-l', '-c', windowsCommand] : ['-lc', command],
     {
       cwd,

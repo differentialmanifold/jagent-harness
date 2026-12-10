@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtemp, rm, readFile, writeFile, mkdir, link, realpath } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, mkdir, link, realpath, chmod } from 'node:fs/promises'
 import { codingEnvironment, LocalWorkspaces } from '../dist/index.js'
 import { outputDirectory } from '../dist/capture.js'
+import { posixLoginShell } from '../dist/coding/bash.js'
 import { search, ripgrep } from '../dist/coding/search.js'
 async function fixture(t) {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), 'jagent-node-tools-')))
@@ -145,7 +146,7 @@ test('bash exposes isolated browser session, errors, timeout and cancellation', 
 test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) => {
   const { call, ctx } = await fixture(t)
   const command =
-    "node -e \"const s='界😀'.repeat(350000);process.stdout.write(s+'STDOUT-END');process.stderr.write(s+'STDERR-END');process.exitCode=7\""
+    "node -e \"const s='SNAPSHOT-START'+'界😀'.repeat(350000);process.stdout.write(s+'STDOUT-END');process.stderr.write(s+'STDERR-END');process.exitCode=7\""
   const result = await call('bash', { command })
   assert.equal(result.status, 'FAILED')
   assert.equal(result.content.exitCode, 7)
@@ -156,9 +157,27 @@ test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) =
     const ref = result.content[stream]
     assert.equal(ref.sessionId, ctx.sessionId)
     const saved = await readFile(join(outputDirectory(ctx), ref.outputId), 'utf8')
-    assert.equal(saved, '界😀'.repeat(350000) + end)
+    // A login profile can write to either stream before the command starts.
+    assert.equal(saved.slice(saved.indexOf('SNAPSHOT-START')), 'SNAPSHOT-START' + '界😀'.repeat(350000) + end)
     assert.equal(ref.bytes, Buffer.byteLength(saved))
   }
+})
+
+test('POSIX login shell skips unusable Bash candidates and falls back to sh', { skip: process.platform === 'win32' }, async (t) => {
+  const { workspace } = await fixture(t)
+  const candidate = join(workspace, 'bash')
+  await writeFile(candidate, '#!/bin/sh\n', { mode: 0o600 })
+  const paths = [join(workspace, 'missing'), workspace, candidate]
+  assert.equal(posixLoginShell(paths), '/bin/sh')
+  await chmod(candidate, 0o700)
+  assert.equal(posixLoginShell(paths), candidate)
+})
+
+test('bash tool starts Bash as a login shell on POSIX when available', { skip: process.platform === 'win32' }, async (t) => {
+  if (posixLoginShell() === '/bin/sh') return t.skip('No Bash installation')
+  const { call } = await fixture(t)
+  const result = await call('bash', { command: 'shopt -q login_shell && [ "$UID" = "$(id -u)" ]' })
+  assert.equal(result.content.exitCode, 0)
 })
 
 test('minified files produce bounded search pages and readable file metadata', async (t) => {

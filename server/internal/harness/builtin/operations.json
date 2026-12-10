@@ -545,7 +545,7 @@
             },
             "action" : {
               "type" : "string",
-              "description" : "memory.add, memory.patch, memory.remove, skills.save, skills.patch or skills.remove."
+              "description" : "memory.add, memory.edit, memory.remove, skills.save, skills.patch or skills.remove."
             },
             "path" : {
               "type" : "string",
