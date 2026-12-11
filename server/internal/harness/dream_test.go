@@ -3,6 +3,7 @@ package harness
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -176,18 +177,46 @@ func TestFailedDreamRetriesSameDay(t *testing.T) {
 	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 0 {
 		t.Fatalf("concurrent dream %d %v", n, err)
 	}
-	failAt := func(when time.Time) {
+	// Enqueue time is an hour before the failure. The wait must use the failure.
+	var queuedID string
+	var enqueued int64
+	if err = db.QueryRow("SELECT id, created FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&queuedID, &enqueued); err != nil {
+		t.Fatal(err)
+	}
+	enqueued = slot.Add(-time.Hour).UnixMilli()
+	if _, err = db.Exec("UPDATE harness_inbox SET created=$1 WHERE owner='local' AND id=$2", enqueued, queuedID); err != nil {
+		t.Fatal(err)
+	}
+	failDream := func(when time.Time) {
 		t.Helper()
-		res, err := db.Exec("UPDATE harness_inbox SET status='FAILED', error='model down', created=$1 WHERE owner='local' AND source=$2 AND status='PENDING'", when.UnixMilli(), dreamSource)
+		var id string
+		if err := db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		var created int64
+		if err := db.QueryRow("SELECT created FROM harness_inbox WHERE owner='local' AND id=$1", id).Scan(&created); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1 AND status='PENDING'", id); err != nil {
+			t.Fatal(err)
+		}
+		r, err := getReceipt(ctx, db, "local", id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil || n != 1 {
-			t.Fatalf("failed %d receipts: %v", n, err)
+		if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), when); err != nil {
+			t.Fatal(err)
+		}
+		got, err := getReceipt(ctx, db, "local", id)
+		if err != nil || got.Status != "FAILED" || got.FailedAt != when.UnixMilli() {
+			t.Fatalf("failure receipt %+v %v", got, err)
+		}
+		var stored int64
+		if err = db.QueryRow("SELECT created FROM harness_inbox WHERE owner='local' AND id=$1", id).Scan(&stored); err != nil || stored != created {
+			t.Fatalf("failure rewrote enqueue time %d -> %d (%v)", created, stored, err)
 		}
 	}
-	failAt(slot)
+	failDream(slot)
 	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(time.Minute)); err != nil || n != 0 {
 		t.Fatalf("retried inside the backoff window: %d %v", n, err)
 	}
@@ -198,12 +227,12 @@ func TestFailedDreamRetriesSameDay(t *testing.T) {
 	if n, err := s.queueDreamsAt(ctx, day, false, due); err != nil || n != 0 {
 		t.Fatalf("duplicate retry %d %v", n, err)
 	}
-	failAt(due)
+	failDream(due)
 	later := due.Add(dreamRetryWait + time.Minute)
 	if n, err := s.queueDreamsAt(ctx, day, false, later); err != nil || n != 1 {
 		t.Fatalf("second retry %d %v", n, err)
 	}
-	failAt(later)
+	failDream(later)
 	if n, err := s.queueDreamsAt(ctx, day, false, later.Add(dreamRetryWait+time.Minute)); err != nil || n != 0 {
 		t.Fatalf("retry past the daily cap: %d %v", n, err)
 	}
@@ -234,14 +263,90 @@ func TestFailedDreamDayIsNotFinal(t *testing.T) {
 	}
 	const day = "2030-06-02"
 	slot := time.Date(2030, 6, 2, 3, 30, 0, 0, time.Local)
+	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 1 {
+		t.Fatalf("queue %d %v", n, err)
+	}
 	if _, err = db.Exec("INSERT INTO harness_dreams(owner,last_day,insights) VALUES('local',$1,'old')", day); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES('local','dream_old',$1,'ses',$2,'{}','FAILED','','model down',$3,'run_old')`, mainbot, dreamSource, slot.UnixMilli()); err != nil {
+	var id string
+	if err = db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	r, err := getReceipt(ctx, db, "local", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), slot); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(dreamRetryWait+time.Minute)); err != nil || n != 1 {
 		t.Fatalf("queued day blocked a failed dream: %d %v", n, err)
+	}
+}
+
+func TestDreamRetryCapSurvivesMidnight(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: db}
+	if err = s.ensureMain(ctx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const day = "2030-06-02"
+	failPending := func(when time.Time) {
+		t.Helper()
+		var id string
+		if err := db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1 AND status='PENDING'", id); err != nil {
+			t.Fatal(err)
+		}
+		r, err := getReceipt(ctx, db, "local", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := time.Date(2030, 6, 2, 23, 50, 0, 0, time.Local)
+	if n, err := s.queueDreamsAt(ctx, day, false, first); err != nil || n != 1 {
+		t.Fatalf("evening queue %d %v", n, err)
+	}
+	failPending(first)
+	// Attempts after midnight still belong to the 2030-06-02 night.
+	when := time.Date(2030, 6, 3, 0, 10, 0, 0, time.Local)
+	for attempt := 2; attempt <= dreamRetryLimit; attempt++ {
+		if n, err := s.queueDreamsAt(ctx, day, true, when); err != nil || n != 1 {
+			t.Fatalf("attempt %d after midnight: %d %v", attempt, n, err)
+		}
+		failPending(when)
+		when = when.Add(dreamRetryWait + time.Minute)
+	}
+	if n, err := s.queueDreamsAt(ctx, day, true, when); err != nil || n != 0 {
+		t.Fatalf("cap leaked after midnight: %d %v", n, err)
+	}
+	start := time.Date(2030, 6, 2, 0, 0, 0, 0, time.Local).UnixMilli()
+	end := time.Date(2030, 6, 3, 0, 0, 0, 0, time.Local).UnixMilli()
+	var outside int
+	if err = db.QueryRow("SELECT count(*) FROM harness_inbox WHERE owner='local' AND source=$1 AND (created<$2 OR created>=$3)", dreamSource, start, end).Scan(&outside); err != nil || outside == 0 {
+		t.Fatalf("expected attempts outside the calendar day, got %d (%v)", outside, err)
 	}
 }
 

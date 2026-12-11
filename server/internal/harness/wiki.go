@@ -124,6 +124,16 @@ func writeWikiText(ctx context.Context, tx *sql.Tx, owner, agent, content string
 	if merge {
 		return nil
 	}
+	// A stale whole-text replace must not delete another Agent's entries.
+	// Unmatched paragraphs this Agent wrote are still removed. Callers run
+	// inside a transaction, so a refusal rolls back the paragraph rewrites above.
+	for _, group := range existing {
+		for _, doc := range group {
+			if doc.Agent != "" && doc.Agent != agent {
+				return fail(409, "REVISION_CONFLICT", "Wiki has changes from another Agent; reload before replacing the whole text")
+			}
+		}
+	}
 	for _, group := range existing {
 		for _, doc := range group {
 			if err := wiki.Delete(ctx, tx, owner, doc.ID); err != nil {

@@ -273,3 +273,101 @@ func TestAccountWikiIsShared(t *testing.T) {
 		t.Fatalf("other search %+v %v", isolated, err)
 	}
 }
+
+func TestBulkReplaceKeepsAnotherAgentsEntry(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		if err := wiki.Put(ctx, tx, "acct", wiki.Entry{ID: "a", Agent: "agent_a", Content: "alpha", Version: 1, Position: 0}, true); err != nil {
+			return err
+		}
+		return wiki.Put(ctx, tx, "acct", wiki.Entry{ID: "b", Agent: "agent_b", Content: "beta", Version: 1, Position: 1}, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		return replaceWikiText(ctx, tx, "acct", "agent_a", "alpha revised")
+	})
+	if err == nil || !strings.Contains(err.Error(), "another Agent") {
+		t.Fatalf("stale replace: %v", err)
+	}
+	docs, err := wiki.List(ctx, db, "acct")
+	if err != nil || wiki.Text(docs) != "alpha\n\nbeta" {
+		t.Fatalf("entries changed: %q %v", wiki.Text(docs), err)
+	}
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		return replaceWikiText(ctx, tx, "acct", "agent_a", "alpha revised\n\nbeta")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	docs, err = wiki.List(ctx, db, "acct")
+	if err != nil || wiki.Text(docs) != "alpha revised\n\nbeta" {
+		t.Fatalf("kept replace: %q %v", wiki.Text(docs), err)
+	}
+	for _, doc := range docs {
+		if doc.Content == "beta" && doc.ID != "b" {
+			t.Fatalf("lost beta's identity: %+v", doc)
+		}
+	}
+}
+
+func TestUndoWholeTextKeepsAnotherAgentsEntry(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	profile := agentProfile{ID: "agent_a", Name: "A", Disabled: []string{}, Enabled: true, Revision: 1}
+	if _, err = db.Exec("INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES('acct','agent_a',1,$1,true)", jsonString(profile)); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		if err := wiki.Put(ctx, tx, "acct", wiki.Entry{ID: "a", Agent: "agent_a", Content: "alpha", Version: 1, Position: 0}, true); err != nil {
+			return err
+		}
+		if err := wiki.Put(ctx, tx, "acct", wiki.Entry{ID: "extra", Agent: "agent_a", Content: "extra", Version: 1, Position: 1}, true); err != nil {
+			return err
+		}
+		return wiki.Put(ctx, tx, "acct", wiki.Entry{ID: "b", Agent: "agent_b", Content: "beta", Version: 1, Position: 2}, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	current := "alpha\n\nextra\n\nbeta"
+	change := obj{"id": "change_mem", "agentId": "agent_a", "path": "memory", "reason": "replace", "beforeContent": "alpha\n\nextra", "afterContent": current, "createdAt": 10, "revision": 1}
+	if _, err = db.Exec("INSERT INTO harness_changes(owner,id,agent,revision,body) VALUES('acct','change_mem','agent_a',1,$1)", jsonString(change)); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: db}
+	if _, err = s.undoChange(ctx, "acct", "agent_a", "change_mem", obj{"revision": 1}); err == nil || !strings.Contains(err.Error(), "another Agent") {
+		t.Fatalf("undo dropped or missed the other entry: %v", err)
+	}
+	docs, err := wiki.List(ctx, db, "acct")
+	if err != nil || wiki.Text(docs) != current {
+		t.Fatalf("undo changed the wiki: %q %v", wiki.Text(docs), err)
+	}
+	// The same undo is allowed when every removed paragraph belongs to this Agent.
+	if _, err = db.Exec("DELETE FROM harness_wiki WHERE owner='acct' AND id='b'"); err != nil {
+		t.Fatal(err)
+	}
+	own := "alpha\n\nextra"
+	if _, err = db.Exec("UPDATE harness_changes SET body=$1 WHERE id='change_mem'", jsonString(obj{"id": "change_mem", "agentId": "agent_a", "path": "memory", "reason": "replace", "beforeContent": "alpha", "afterContent": own, "createdAt": 10, "revision": 1})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.undoChange(ctx, "acct", "agent_a", "change_mem", obj{"revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	docs, err = wiki.List(ctx, db, "acct")
+	if err != nil || wiki.Text(docs) != "alpha" {
+		t.Fatalf("own undo: %q %v", wiki.Text(docs), err)
+	}
+	for _, doc := range docs {
+		if doc.Content == "alpha" && doc.ID != "a" {
+			t.Fatalf("lost alpha's identity: %+v", doc)
+		}
+	}
+}

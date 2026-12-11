@@ -183,26 +183,18 @@ func (s *Server) queueDreams(ctx context.Context, day string) error {
 	_, err := s.queueDreamsAt(ctx, day, false, time.Now())
 	return err
 }
-func dreamDayBounds(day string) (start, end int64, err error) {
-	t, err := time.ParseInLocation(time.DateOnly, day, time.Local)
-	if err != nil {
-		return 0, 0, err
-	}
-	return t.UnixMilli(), t.AddDate(0, 0, 1).UnixMilli(), nil
-}
+func dreamTitle(day string) string { return "Dreaming · " + day }
 func (s *Server) queueDreamsAt(ctx context.Context, day string, failedOnly bool, now time.Time) (int, error) {
-	start, end, err := dreamDayBounds(day)
-	if err != nil {
-		return 0, err
-	}
 	queued := 0
-	err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		// Older servers stamped last_day when the dream was queued. A failed
-		// attempt that never succeeded can run again today.
+		// attempt for this night that never succeeded can run again, including
+		// after midnight.
+		title := dreamTitle(day)
 		if _, err := tx.ExecContext(ctx, `UPDATE harness_dreams SET last_day=''
  WHERE last_day>=$1
- AND NOT EXISTS (SELECT 1 FROM harness_inbox i WHERE i.owner=harness_dreams.owner AND i.source=$2 AND i.status='DONE' AND i.created>=$3 AND i.created<$4)
- AND EXISTS (SELECT 1 FROM harness_inbox i WHERE i.owner=harness_dreams.owner AND i.source=$2 AND i.status='FAILED' AND i.created>=$3 AND i.created<$4)`, day, dreamSource, start, end); err != nil {
+ AND NOT EXISTS (SELECT 1 FROM harness_inbox i JOIN harness_sessions s ON s.owner=i.owner AND s.id=i.session WHERE i.owner=harness_dreams.owner AND i.source=$2 AND i.status='DONE' AND s.title=$3)
+ AND EXISTS (SELECT 1 FROM harness_inbox i JOIN harness_sessions s ON s.owner=i.owner AND s.id=i.session WHERE i.owner=harness_dreams.owner AND i.source=$2 AND i.status='FAILED' AND s.title=$3)`, day, dreamSource, title); err != nil {
 			return err
 		}
 		query := `SELECT a.owner FROM harness_agents a JOIN harness_users u ON u.id=a.owner AND u.active
@@ -211,8 +203,8 @@ func (s *Server) queueDreamsAt(ctx context.Context, day string, failedOnly bool,
   AND NOT EXISTS(SELECT 1 FROM harness_dreams d WHERE d.owner=a.owner AND d.last_day>=$3)`
 		args := []any{mainbot, dreamSource, day}
 		if failedOnly {
-			query += ` AND EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=a.owner AND i.source=$2 AND i.status='FAILED' AND i.created>=$4 AND i.created<$5)`
-			args = append(args, start, end)
+			query += ` AND EXISTS(SELECT 1 FROM harness_inbox i JOIN harness_sessions s ON s.owner=i.owner AND s.id=i.session WHERE i.owner=a.owner AND i.source=$2 AND i.status='FAILED' AND s.title=$4)`
+			args = append(args, title)
 		}
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
@@ -232,9 +224,8 @@ func (s *Server) queueDreamsAt(ctx context.Context, day string, failedOnly bool,
 			return err
 		}
 		for _, owner := range owners {
-			var failures int
-			var latest int64
-			if err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(created),0) FROM harness_inbox WHERE owner=$1 AND source=$2 AND status='FAILED' AND created>=$3 AND created<$4`, owner, dreamSource, start, end).Scan(&failures, &latest); err != nil {
+			failures, latest, err := dreamFailureStats(ctx, tx, owner, day)
+			if err != nil {
 				return err
 			}
 			if failures >= dreamRetryLimit {
@@ -243,7 +234,7 @@ func (s *Server) queueDreamsAt(ctx context.Context, day string, failedOnly bool,
 			if failures > 0 && now.Before(time.UnixMilli(latest).Add(dreamRetryWait)) {
 				continue
 			}
-			chat, err := newConversation(ctx, tx, owner, mainbot, "Dreaming · "+day)
+			chat, err := newConversation(ctx, tx, owner, mainbot, dreamTitle(day))
 			if err != nil {
 				return err
 			}
@@ -259,6 +250,37 @@ func (s *Server) queueDreamsAt(ctx context.Context, day string, failedOnly bool,
 		return nil
 	})
 	return queued, err
+}
+
+// dreamFailureStats counts every failed attempt for this night's dream, including
+// retries queued after midnight. The wait is measured from failedAt, not enqueue time.
+func dreamFailureStats(ctx context.Context, tx *sql.Tx, owner, day string) (int, int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT i.body, i.created FROM harness_inbox i
+ JOIN harness_sessions s ON s.owner=i.owner AND s.id=i.session
+ WHERE i.owner=$1 AND i.source=$2 AND i.status='FAILED' AND s.title=$3`, owner, dreamSource, dreamTitle(day))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	n := 0
+	var latest int64
+	for rows.Next() {
+		var body string
+		var created int64
+		if err = rows.Scan(&body, &created); err != nil {
+			return 0, 0, err
+		}
+		n++
+		var r receipt
+		at := created
+		if json.Unmarshal([]byte(body), &r) == nil && r.FailedAt > 0 {
+			at = r.FailedAt
+		}
+		if at > latest {
+			latest = at
+		}
+	}
+	return n, latest, rows.Err()
 }
 
 func (s *Server) dream(ctx context.Context, owner string, r receipt) (string, error) {

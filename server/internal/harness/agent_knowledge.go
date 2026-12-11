@@ -129,6 +129,9 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 			return err
 		}
 		old := wiki.Text(docs)
+		if expected, ok := a["expected"].(string); ok && old != expected {
+			return fail(409, "REVISION_CONFLICT", "Memory has changed since this edit")
+		}
 		before = &old
 		after = &value
 		if err = replaceWikiText(ctx, tx, owner, agent, value); err != nil {
@@ -497,6 +500,9 @@ func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj)
 		}
 		if p.Memory != v["afterContent"] {
 			return nil, fail(409, "REVISION_CONFLICT", "Memory has changed since this edit")
+		}
+		if text, ok := v["afterContent"].(string); ok {
+			a["expected"] = text
 		}
 		action = "memory.restore"
 	} else if a["content"] == nil {

@@ -44,6 +44,23 @@ func reviewAction(op obj) (string, error) {
 	return action, nil
 }
 
+// recordLearningFailure stores the dream failure time on the receipt. The inbox
+// created column stays the enqueue time, so retry waits are not shortened by a long run.
+func (s *Server) recordLearningFailure(ctx context.Context, owner string, r receipt, cause error, at time.Time) error {
+	r.ReviewOutcome = "failed"
+	var bad *problem
+	var timeout net.Error
+	if errors.As(cause, &timeout) && timeout.Timeout() {
+		r.ReviewOutcome = "timeout"
+	} else if errors.As(cause, &bad) && bad.Status == 400 {
+		r.ReviewOutcome = "invalid_submission"
+	}
+	if r.Source == dreamSource {
+		r.FailedAt = at.UnixMilli()
+	}
+	_, err := s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error=$1,body=$4 WHERE owner=$2 AND id=$3 AND status='RUNNING'", cause.Error(), owner, r.ID, jsonString(r))
+	return err
+}
 func learningEnabled() bool {
 	return !strings.EqualFold(os.Getenv("JAGENT_PERSONAL_LEARNING_ENABLED"), "false")
 }
@@ -75,15 +92,7 @@ func (s *Server) startLearning(ctx context.Context, owner string, r receipt) err
 		}
 
 		if err != nil {
-			r.ReviewOutcome = "failed"
-			var bad *problem
-			var timeout net.Error
-			if errors.As(err, &timeout) && timeout.Timeout() {
-				r.ReviewOutcome = "timeout"
-			} else if errors.As(err, &bad) && bad.Status == 400 {
-				r.ReviewOutcome = "invalid_submission"
-			}
-			if _, saveErr := s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error=$1,body=$4 WHERE owner=$2 AND id=$3 AND status='RUNNING'", err.Error(), owner, r.ID, jsonString(r)); saveErr != nil && ctx.Err() == nil {
+			if saveErr := s.recordLearningFailure(ctx, owner, r, err, time.Now()); saveErr != nil && ctx.Err() == nil {
 				log.Printf("record learning failure: %v", saveErr)
 			}
 		}

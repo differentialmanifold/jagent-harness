@@ -66,6 +66,7 @@ type receipt struct {
 	Error            string          `json:"error"`
 	Images           []imageRef      `json:"images,omitempty"`
 	Created          int64           `json:"createdAt"`
+	FailedAt         int64           `json:"failedAt,omitempty"`
 	ProjectRun       string          `json:"projectRunId,omitempty"`
 	Task             string          `json:"taskId,omitempty"`
 
