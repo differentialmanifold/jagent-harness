@@ -4,6 +4,7 @@
       <summary>Injected memory · shared across agents</summary>
       <p>{{ insights }}</p>
     </details>
+    <p class="wiki-note">Shared with every Agent in this account.</p>
     <form class="wiki-search" @submit.prevent="search">
       <el-input v-model="query" clearable maxlength="256" aria-label="Wiki keywords"
         placeholder="Search wiki entries by keyword" @clear="search" />
@@ -12,7 +13,7 @@
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <el-empty v-else-if="!loading && !entries.length"
-      :description="filter ? 'No matching wiki entries.' : 'This agent’s wiki is empty.'" :image-size="64" />
+      :description="filter ? 'No matching wiki entries.' : 'This account’s wiki is empty.'" :image-size="64" />
     <article v-for="entry in entries" :key="entry.id" class="wiki-entry">
       <header><strong>{{ entry.topic || 'Wiki entry' }}</strong>
         <el-button link @click="openEditor(entry)">Edit</el-button>
@@ -115,4 +116,5 @@ onBeforeUnmount(() => sequence++)
 .wiki-keywords { flex-wrap: wrap; }
 .wiki-keywords button { margin: 0; }
 .wiki-insights summary { cursor: pointer; font-weight: 600; }
+.wiki-note { margin: 0; color: var(--el-text-color-secondary); }
 </style>

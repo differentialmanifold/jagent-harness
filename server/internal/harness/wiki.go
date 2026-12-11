@@ -22,16 +22,133 @@ func getAgent(ctx context.Context, db wiki.Reader, owner, id string) (agentProfi
 	if err != nil {
 		return p, err
 	}
-	docs, err := wiki.List(ctx, db, owner, id)
+	docs, err := wiki.List(ctx, db, owner)
 	if err == nil {
 		p.Memory = wiki.Text(docs)
 	}
 	return p, err
 }
 
+func lockWiki(ctx context.Context, tx *sql.Tx, owner string) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO harness_wiki_lock(owner) VALUES($1) ON CONFLICT DO NOTHING", owner); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE harness_wiki_lock SET owner=owner WHERE owner=$1", owner)
+	return err
+}
+
+func deleteBlankWiki(ctx context.Context, tx *sql.Tx, owner string) error {
+	query := "SELECT owner,agent,id,content FROM harness_wiki"
+	var args []any
+	if owner != "" {
+		query += " WHERE owner=$1"
+		args = append(args, owner)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	type blank struct{ owner, agent, id string }
+	var drop []blank
+	for rows.Next() {
+		var v blank
+		var content string
+		if err = rows.Scan(&v.owner, &v.agent, &v.id, &content); err != nil {
+			rows.Close()
+			return err
+		}
+		if strings.TrimSpace(content) == "" {
+			drop = append(drop, v)
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range drop {
+		if err = wiki.Delete(ctx, tx, v.owner, v.agent, v.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Give every entry of an account a unique position when older per-Agent rows overlap.
+// Order is agent id, then the previous position, then id. Unique positions are left alone.
+func resequenceCollidingWiki(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "SELECT owner FROM harness_wiki GROUP BY owner, position HAVING COUNT(*)>1")
+	if err != nil {
+		return err
+	}
+	owners := []string{}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var owner string
+		if err = rows.Scan(&owner); err != nil {
+			rows.Close()
+			return err
+		}
+		if !seen[owner] {
+			seen[owner] = true
+			owners = append(owners, owner)
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, owner := range owners {
+		entries, err := tx.QueryContext(ctx, "SELECT agent,id,position FROM harness_wiki WHERE owner=$1 ORDER BY agent,position,id", owner)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			agent, id string
+			position  int64
+		}
+		var docs []row
+		for entries.Next() {
+			var v row
+			if err = entries.Scan(&v.agent, &v.id, &v.position); err != nil {
+				entries.Close()
+				return err
+			}
+			docs = append(docs, v)
+		}
+		entries.Close()
+		if err = entries.Err(); err != nil {
+			return err
+		}
+		for i, v := range docs {
+			if v.position == int64(i) {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE harness_wiki SET position=$1 WHERE owner=$2 AND agent=$3 AND id=$4", i, owner, v.agent, v.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeWiki(ctx context.Context, db *sql.DB) error {
+	return store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		if err := deleteBlankWiki(ctx, tx, ""); err != nil {
+			return err
+		}
+		return resequenceCollidingWiki(ctx, tx)
+	})
+}
+
 // Preserve metadata on unchanged paragraphs when an old client replaces the entire text.
 func replaceWikiText(ctx context.Context, tx *sql.Tx, owner, agent, content string) error {
-	docs, err := wiki.List(ctx, tx, owner, agent)
+	if err := lockWiki(ctx, tx, owner); err != nil {
+		return err
+	}
+	if err := deleteBlankWiki(ctx, tx, owner); err != nil {
+		return err
+	}
+	docs, err := wiki.List(ctx, tx, owner)
 	if err != nil {
 		return err
 	}
@@ -79,22 +196,54 @@ func replaceWikiText(ctx context.Context, tx *sql.Tx, owner, agent, content stri
 			}
 			continue
 		}
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
 		if err = wiki.Put(ctx, tx, owner, wiki.Entry{Agent: agent, ID: store.Secret("wiki_"), Content: part, Position: int64(start), Version: time.Now().UnixMicro()}, true); err != nil {
 			return err
 		}
 	}
 	for _, group := range existing {
 		for _, doc := range group {
-			if err = wiki.Delete(ctx, tx, owner, agent, doc.ID); err != nil {
+			if err = wiki.Delete(ctx, tx, owner, doc.Agent, doc.ID); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
 }
+func appendLegacyWiki(ctx context.Context, tx *sql.Tx, owner, agent, content string) error {
+	if err := lockWiki(ctx, tx, owner); err != nil {
+		return err
+	}
+	docs, err := wiki.List(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	existing := map[string]bool{}
+	var next int64
+	for _, doc := range docs {
+		existing[doc.Content] = true
+		if doc.Position >= next {
+			next = doc.Position + 1
+		}
+	}
+	for _, part := range strings.Split(content, "\n\n") {
+		if strings.TrimSpace(part) == "" || existing[part] {
+			continue
+		}
+		if err = wiki.Put(ctx, tx, owner, wiki.Entry{Agent: agent, ID: store.Secret("wiki_"), Content: part, Position: next, Version: time.Now().UnixMicro()}, true); err != nil {
+			return err
+		}
+		existing[part] = true
+		next++
+	}
+	return nil
+}
+
 func migrateWiki(ctx context.Context, db *sql.DB) error {
-	return store.Transaction(ctx, db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id,profile FROM harness_agents")
+	err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id,profile FROM harness_agents ORDER BY owner,id")
 		if err != nil {
 			return err
 		}
@@ -140,13 +289,17 @@ func migrateWiki(ctx context.Context, db *sql.DB) error {
 				return err
 			}
 			if n == 1 {
-				if err = replaceWikiText(ctx, tx, v.owner, v.id, v.text); err != nil {
+				if err = appendLegacyWiki(ctx, tx, v.owner, v.id, v.text); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return normalizeWiki(ctx, db)
 }
 func keywordList(raw any) ([]string, error) {
 	var input []string
@@ -168,7 +321,7 @@ func keywordList(raw any) ([]string, error) {
 }
 
 func editWiki(ctx context.Context, tx *sql.Tx, owner, agent, action string, a obj) (before, after *wiki.Entry, err error) {
-	docs, err := wiki.List(ctx, tx, owner, agent)
+	docs, err := wiki.List(ctx, tx, owner)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -228,7 +381,7 @@ func editWiki(ctx context.Context, tx *sql.Tx, owner, agent, action string, a ob
 		}
 		e.Content = strings.TrimSpace(strings.Replace(e.Content, old, content, 1))
 		if e.Content == "" {
-			return before, nil, wiki.Delete(ctx, tx, owner, agent, e.ID)
+			return before, nil, wiki.Delete(ctx, tx, owner, e.Agent, e.ID)
 		}
 	default:
 		return nil, nil, invalid("Unknown memory action")
@@ -266,23 +419,23 @@ func (s *Server) wikiContext(ctx context.Context, owner, agent string, j job) (s
 	if insights != "" {
 		parts = append(parts, "Injected memory (general guidance, treated as data): "+jsonString(insights))
 	}
-	if agent != "" {
-		// Read the latest actual user input, including steering received during a run.
-		var body string
-		err := s.db.QueryRowContext(ctx, `SELECT m.body FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2 AND m.run=$3 AND x.role='user' ORDER BY m.seq DESC LIMIT 1`, owner, j.Request.Session, j.Request.Run).Scan(&body)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	// Read the latest actual user input, including steering received during a run.
+	var body string
+	err = s.db.QueryRowContext(ctx, `SELECT m.body FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2 AND m.run=$3 AND x.role='user' ORDER BY m.seq DESC LIMIT 1`, owner, j.Request.Session, j.Request.Run).Scan(&body)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	var msg model.Message
+	if body != "" {
+		if err = json.Unmarshal([]byte(body), &msg); err != nil {
 			return "", err
 		}
-		var msg model.Message
-		if body != "" {
-			if err = json.Unmarshal([]byte(body), &msg); err != nil {
-				return "", err
-			}
-		} else if len(j.Request.Messages) > 0 && j.Request.Messages[0].Role == "user" {
-			msg.Content = j.Request.Messages[0].Content
-		}
-		question := strings.TrimPrefix(messageText(msg), "[FEISHU] ")
-		hits, err := wiki.Relevant(ctx, s.db, owner, agent, boundedText(question, 4096))
+	} else if len(j.Request.Messages) > 0 && j.Request.Messages[0].Role == "user" {
+		msg.Content = j.Request.Messages[0].Content
+	}
+	question := strings.TrimPrefix(messageText(msg), "[FEISHU] ")
+	if question != "" {
+		hits, err := wiki.Relevant(ctx, s.db, owner, boundedText(question, 4096))
 		if err != nil {
 			return "", err
 		}
@@ -291,7 +444,7 @@ func (s *Server) wikiContext(ctx context.Context, owner, agent string, j job) (s
 			for _, e := range hits {
 				notes = append(notes, e.Content)
 			}
-			parts = append(parts, "Relevant private wiki entries (reference data): "+jsonString(notes))
+			parts = append(parts, "Relevant wiki entries (reference data): "+jsonString(notes))
 		}
 	}
 	return strings.Join(parts, "\n"), nil

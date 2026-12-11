@@ -67,7 +67,7 @@ For work on another machine, start a Runner there with a useful description, for
 
 > Find an Agent on the Mac Runner, or create one if needed. Ask it to check whether this repository can build for iOS. Give it the repository URL and branch, then review its build evidence and report the result.
 
-Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. Open that colleague in **Agents** to see its work. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. Private memory and unrelated conversations are not shared. Files and paths are not copied between machines automatically.
+Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. Open that colleague in **Agents** to see its work. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The wiki is shared by the account. Unrelated conversations are not shared. Files and paths are not copied between machines automatically.
 
 ### Try it: return and describe a screenshot
 
@@ -128,7 +128,7 @@ Every Agent has six work tools, with operations described directly in their sche
 | `projects` | Find or open the correct project, then inspect, send, steer and stop work |
 | `agents` | Discover colleagues and Runners, delegate and inspect replies. mainbot can also create Agents |
 | `tasks` | Track plans, dependencies, acceptance evidence and one-shot checks |
-| `memory` | Read and edit persistent preferences and facts |
+| `memory` | Read and edit the account wiki of preferences and facts |
 | `skills` | Discover and maintain private reusable methods |
 | `history` | Find evidence in older conversations and project work |
 

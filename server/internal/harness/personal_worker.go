@@ -112,6 +112,9 @@ func (s *Server) startPersonal() error {
 	return nil
 }
 func (s *Server) personalTick(ctx context.Context) error {
+	if err := s.retryDueDreams(ctx); err != nil {
+		return err
+	}
 	if err := s.dueTasks(ctx); err != nil {
 		return err
 	}

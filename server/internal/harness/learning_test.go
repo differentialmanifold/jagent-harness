@@ -374,7 +374,7 @@ func TestReviewerWikiKeywordsAndUndo(t *testing.T) {
 	ctx := t.Context()
 	search := func(want int) {
 		t.Helper()
-		entries, err := wiki.Search(ctx, f.db, reviewOwner, reviewAgent, "telemetry", 0, 5)
+		entries, err := wiki.Search(ctx, f.db, reviewOwner, "telemetry", 0, 5)
 		if err != nil || len(entries) != want {
 			t.Fatalf("keyword search: %v %v", entries, err)
 		}

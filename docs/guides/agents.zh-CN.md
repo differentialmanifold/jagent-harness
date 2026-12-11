@@ -104,7 +104,7 @@ mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 
 ## 想继续体验时
 
-- **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Wiki** 查看，后续新对话也能使用。
+- **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Wiki** 查看。同一账号里的 Agent 共用这份 Wiki，后续新对话也能使用。
 - **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Knowledge → Skills & learning** 查看。
 - **飞书**：以后需要时，再从 Agent 的 **Configuration → Channels** 页按[连接指引](feishu.md)配置。
 
@@ -120,7 +120,7 @@ Agent 在创建时绑定一个 Runner，创建项目时自动使用它。其他�
 
 > 查找 Mac Runner 上合适的 Agent，没有就创建一个。把这个仓库的 URL、分支和验收要求交给它，请它验证 iOS 构建。检查它返回的构建证据后告诉我结果。
 
-请提供真实的仓库 URL 和分支。委托通过普通会话异步执行，对方回复后会自动唤醒原 Agent。不同 Agent 的项目、任务和私有记忆保持独立；文件不会自动跨机器同步。可以切换到对应 Agent 查看其会话和项目。`agents` 工具提供查找、创建、发送和查看回复四种操作。
+请提供真实的仓库 URL 和分支。委托通过普通会话异步执行，对方回复后会自动唤醒原 Agent。不同 Agent 的项目、任务和会话保持独立；同一账号的 Wiki 是共享的。文件不会自动跨机器同步。可以切换到对应 Agent 查看其会话和项目。`agents` 工具提供查找、创建、发送和查看回复四种操作。
 
 ## 向 mainbot 询问 JAgentHarness 本身
 
@@ -146,7 +146,7 @@ JAgent 先发现已有的 Runner 和 Agent，再通过自己当前 Runner 上的
 
 | 需求或现象 | JAgent 的处理方式 |
 | --- | --- |
-| 同一机器上需要独立角色或记忆 | `agents create` 不传 `runnerId`，复用自己当前的 Runner |
+| 同一机器上需要独立角色 | `agents create` 不传 `runnerId`，复用自己当前的 Runner。Wiki 仍与账号内其他 Agent 共享 |
 | 新仓库或新任务 | 创建 Project 或会话，通常不需要额外 Runner |
 | 不同机器、工具集或独立管理的进程 | 通过 Project 准备环境，确认 Runner 注册后再按其 ID 创建 Agent |
 | Runner 状态目录被占用 | 复用已有进程；明确需要第二个 Runner 时使用独立、持久的 `--home` |

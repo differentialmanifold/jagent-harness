@@ -1,4 +1,4 @@
-// Package wiki stores and ranks private agent documents in the harness SQL database.
+// Package wiki stores and ranks one account's shared documents in the harness SQL database.
 package wiki
 
 import (
@@ -51,23 +51,29 @@ func entries(ctx context.Context, db Reader, query string, args ...any) ([]Entry
 		if err != nil {
 			return nil, err
 		}
+		if strings.TrimSpace(e.Content) == "" {
+			continue
+		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
 }
-func List(ctx context.Context, db Reader, owner, agent string) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 ORDER BY position,id", owner, agent)
+func List(ctx context.Context, db Reader, owner string) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY position,agent,id", owner)
 }
-func Page(ctx context.Context, db Reader, owner, agent string, offset, limit int) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 ORDER BY position DESC,id LIMIT $3 OFFSET $4", owner, agent, limit, offset)
+func Page(ctx context.Context, db Reader, owner string, offset, limit int) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY position DESC,agent,id LIMIT $2 OFFSET $3", owner, limit, offset)
 }
 func Pending(ctx context.Context, db Reader, owner string, limit int, through int64) ([]Entry, error) {
 	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND pending AND version<=$3 ORDER BY version,agent,id LIMIT $2", owner, limit, through)
 }
 func Text(docs []Entry) string {
-	parts := make([]string, len(docs))
-	for i, e := range docs {
-		parts[i] = e.Content
+	parts := make([]string, 0, len(docs))
+	for _, e := range docs {
+		if strings.TrimSpace(e.Content) == "" {
+			continue
+		}
+		parts = append(parts, e.Content)
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -160,13 +166,13 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) e
 
 var stop = strings.Fields("a an and are as at be by can could did do does for from had has have how i if in into is it its me my of on or our please should so some than that the their them then there these they this to us use using was we were what when where which who why will with would you your tell about help explain fact lesson preference")
 
-func Search(ctx context.Context, db Reader, owner, agent, query string, offset, limit int) ([]Entry, error) {
-	return search(ctx, db, owner, agent, query, offset, limit, false)
+func Search(ctx context.Context, db Reader, owner, query string, offset, limit int) ([]Entry, error) {
+	return search(ctx, db, owner, query, offset, limit, false)
 }
-func Relevant(ctx context.Context, db Reader, owner, agent, query string) ([]Entry, error) {
-	return search(ctx, db, owner, agent, query, 0, 4, true)
+func Relevant(ctx context.Context, db Reader, owner, query string) ([]Entry, error) {
+	return search(ctx, db, owner, query, 0, 4, true)
 }
-func search(ctx context.Context, db Reader, owner, agent, query string, offset, limit int, relevant bool) ([]Entry, error) {
+func search(ctx context.Context, db Reader, owner, query string, offset, limit int, relevant bool) ([]Entry, error) {
 	terms := []string{}
 	tokenize(query, func(term string) {
 		if len(terms) < 48 && !slices.Contains(stop, term) && !slices.Contains(terms, term) {
@@ -176,16 +182,16 @@ func search(ctx context.Context, db Reader, owner, agent, query string, offset, 
 	if len(terms) == 0 {
 		return []Entry{}, nil
 	}
-	args := []any{owner, agent}
+	args := []any{owner}
 	bindings := make([]string, len(terms))
 	for i, term := range terms {
 		args = append(args, term)
 		bindings[i] = fmt.Sprintf("$%d", len(args))
 	}
-	// Rank postings against statistics from the same corpus snapshot.
-	rows, err := db.QueryContext(ctx, `WITH corpus AS (SELECT COUNT(*) AS n,AVG(length) AS avglen FROM harness_wiki WHERE owner=$1 AND agent=$2),
- matches AS (SELECT id,term,frequency,keyword,COUNT(*) OVER(PARTITION BY term) AS df FROM harness_wiki_terms WHERE owner=$1 AND agent=$2 AND term IN (`+strings.Join(bindings, ",")+`))
- SELECT m.id,m.term,frequency,keyword,df,n,avglen,w.length,w.version FROM matches m JOIN harness_wiki w ON w.owner=$1 AND w.agent=$2 AND w.id=m.id CROSS JOIN corpus`, args...)
+	// Rank postings against statistics from the account's shared corpus.
+	rows, err := db.QueryContext(ctx, `WITH corpus AS (SELECT COUNT(*) AS n,AVG(length) AS avglen FROM harness_wiki WHERE owner=$1),
+ matches AS (SELECT agent,id,term,frequency,keyword,COUNT(*) OVER(PARTITION BY term) AS df FROM harness_wiki_terms WHERE owner=$1 AND term IN (`+strings.Join(bindings, ",")+`))
+ SELECT m.agent,m.id,m.term,frequency,keyword,df,n,avglen,w.length,w.version FROM matches m JOIN harness_wiki w ON w.owner=$1 AND w.agent=m.agent AND w.id=m.id CROSS JOIN corpus`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -198,18 +204,19 @@ func search(ctx context.Context, db Reader, owner, agent, query string, offset, 
 	}
 	matches := map[string]*match{}
 	for rows.Next() {
-		var id, term string
+		var agent, id, term string
 		var tf, df, n, avg, length float64
 		var keyword bool
 		var version int64
-		if err = rows.Scan(&id, &term, &tf, &keyword, &df, &n, &avg, &length, &version); err != nil {
+		if err = rows.Scan(&agent, &id, &term, &tf, &keyword, &df, &n, &avg, &length, &version); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		m := matches[id]
+		key := agent + "\x00" + id
+		m := matches[key]
 		if m == nil {
 			m = &match{version: version}
-			matches[id] = m
+			matches[key] = m
 		}
 		contribution := math.Log1p((n-df+0.5)/(df+0.5)) * tf * 2.2 / (tf + 1.2*(0.25+0.75*length/avg))
 		m.score += contribution
@@ -240,19 +247,20 @@ func search(ctx context.Context, db Reader, owner, agent, query string, offset, 
 	}
 	// The browser exposes all lexical matches. Automatic injection also requires
 	// support from multiple question terms or an explicit keyword for partial hits.
-	for _, id := range ids[offset:] {
-		if relevant && matches[id].score < 0.25*matches[ids[0]].score {
+	for _, key := range ids[offset:] {
+		if relevant && matches[key].score < 0.25*matches[ids[0]].score {
 			break
 		}
-		e, err := scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 AND id=$3 AND version=$4", owner, agent, id, matches[id].version))
-		if err == sql.ErrNoRows {
+		agent, id, _ := strings.Cut(key, "\x00")
+		e, err := scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 AND id=$3 AND version=$4", owner, agent, id, matches[key].version))
+		if err == sql.ErrNoRows || err == nil && strings.TrimSpace(e.Content) == "" {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
 		if relevant {
-			e.Content = excerpt(e.Content, matches[id].bestTerm, 400)
+			e.Content = excerpt(e.Content, matches[key].bestTerm, 400)
 		}
 		out = append(out, e)
 		if len(out) == limit {

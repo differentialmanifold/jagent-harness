@@ -157,7 +157,7 @@
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. discover: Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Private memory and conversations are not exposed. create: Create a persistent Agent in this Harness for a separate role, memory or project ownership. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents. Required: name, description. send: Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal. Required: agentId, text. inspect: Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning. Required: agentId, sessionId.",
+          "description": "Choose an operation. discover: Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Wiki text and conversations are not included. create: Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared by the account. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents. Required: name, description. send: Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal. Required: agentId, text. inspect: Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning. Required: agentId, sessionId.",
           "enum": [
             "discover",
             "create",
@@ -225,7 +225,7 @@
     "actions": [
       {
         "name": "discover",
-        "description": "Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Private memory and conversations are not exposed.",
+        "description": "Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Wiki text and conversations are not included.",
         "enabled": true,
         "disabledKeys": [
           "agents_discover"
@@ -233,7 +233,7 @@
       },
       {
         "name": "create",
-        "description": "Create a persistent Agent in this Harness for a separate role, memory or project ownership. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents.",
+        "description": "Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared by the account. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents.",
         "enabled": true,
         "disabledKeys": [
           "agents_create"
@@ -389,14 +389,14 @@
   },
   {
     "name": "memory",
-    "description": "Maintain durable preferences, facts and verified lessons. Search your wiki with a query. Relevant entries appear in your prompt. Use the knowledge revision in your prompt or search result when editing.",
+    "description": "Maintain durable preferences, facts and verified lessons in the account wiki shared by every Agent. Search it with a query. Relevant entries appear in every Agent's prompt. Use the knowledge revision in your prompt or search result when editing.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. read: Search the wiki with query and get the current revision. Omit query only to request the full wiki text. add: Append one durable entry; preserve unrelated memory. Required: category, content, reason, revision. edit: Replace exactly one matching span. Empty content removes it. Required: oldText, content, reason, revision.",
+          "description": "Choose an operation. read: Search the shared account wiki with query and get the current revision. Omit query only to request the full wiki text. add: Append one durable entry; preserve unrelated memory. Required: category, content, reason, revision. edit: Replace exactly one matching span. Empty content removes it. Required: oldText, content, reason, revision.",
           "enum": [
             "read",
             "add",
@@ -443,7 +443,7 @@
     "actions": [
       {
         "name": "read",
-        "description": "Search wiki entries with an optional keyword query, or read the complete text and revision.",
+        "description": "Search the shared account wiki with an optional keyword query, or read the complete text and revision.",
         "enabled": true,
         "disabledKeys": [
           "memory_read"

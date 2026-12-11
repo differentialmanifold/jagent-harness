@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -92,6 +93,13 @@ func (s *Server) editKnowledge(ctx context.Context, owner, agent, session, actio
 }
 
 func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, action, origin string, a obj, p *agentProfile) error {
+	// Wiki edits share one account lock, taken before the acting Agent's row, so
+	// two Agents cannot interleave a read-modify-write of the same entries.
+	if strings.HasPrefix(action, "memory.") {
+		if err := lockWiki(ctx, tx, owner); err != nil {
+			return err
+		}
+	}
 	// Serialize edits with bulk profile changes and dream organization before
 	// reading document versions or checking the shared knowledge revision.
 	if _, err := tx.ExecContext(ctx, "UPDATE harness_agents SET revision=revision WHERE owner=$1 AND id=$2", owner, agent); err != nil {
@@ -124,7 +132,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 	value := str(a, "content")
 	switch {
 	case action == "memory.restore" && origin == "UNDO":
-		docs, err := wiki.List(ctx, tx, owner, agent)
+		docs, err := wiki.List(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -139,7 +147,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		if action == "memory.undo" && origin == "UNDO" {
 			// The undo caller supplies the saved entry from the audited change.
 			id := strings.TrimPrefix(str(a, "path"), "wiki/")
-			docs, err := wiki.List(ctx, tx, owner, agent)
+			docs, err := wiki.List(ctx, tx, owner)
 			if err != nil {
 				return err
 			}
@@ -157,7 +165,11 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 				next.Version = time.Now().UnixMicro()
 				err = wiki.Put(ctx, tx, owner, *next, true)
 			} else {
-				err = wiki.Delete(ctx, tx, owner, agent, id)
+				writer := agent
+				if previous != nil {
+					writer = previous.Agent
+				}
+				err = wiki.Delete(ctx, tx, owner, writer, id)
 			}
 			if err != nil {
 				return err
@@ -288,9 +300,9 @@ func (s *Server) agentKnowledgeRoutes() {
 		}
 		var entries []wiki.Entry
 		if q != "" {
-			entries, err = wiki.Search(c.Context(), s.db, c.id(), p.ID, boundedText(q, 1024), offset, pageSize+1)
+			entries, err = wiki.Search(c.Context(), s.db, c.id(), boundedText(q, 1024), offset, pageSize+1)
 		} else {
-			entries, err = wiki.Page(c.Context(), s.db, c.id(), p.ID, offset, pageSize+1)
+			entries, err = wiki.Page(c.Context(), s.db, c.id(), offset, pageSize+1)
 		}
 		return obj{"entries": entries[:min(len(entries), pageSize)], "injectedMemory": insights, "hasMore": len(entries) > pageSize, "revision": p.Revision}, err
 	})
@@ -371,14 +383,17 @@ func (s *Server) agentKnowledgeRoutes() {
 	})
 }
 
-func (s *Server) changes(ctx context.Context, owner, agent string, before int64) (any, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC", owner, agent)
+func sharedKnowledgePath(path string) bool {
+	return path == "memory" || strings.HasPrefix(path, "wiki/")
+}
+
+func loadKnowledgeChanges(ctx context.Context, db *sql.DB, owner, agent string) ([]obj, error) {
+	rows, err := db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1", owner)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []obj{}
-	latest := map[string]bool{}
 	for rows.Next() {
 		var raw string
 		var v obj
@@ -388,12 +403,42 @@ func (s *Server) changes(ctx context.Context, owner, agent string, before int64)
 		if err = json.Unmarshal([]byte(raw), &v); err != nil {
 			return nil, err
 		}
-		path := str(v, "path")
-		v["canUndo"] = !latest[path]
-		latest[path] = true
-		if before > 0 && asInt(v["revision"]) >= before {
+		if str(v, "agentId") != agent && !sharedKnowledgePath(str(v, "path")) {
 			continue
 		}
+		out = append(out, v)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b obj) int {
+		return cmp.Or(cmp.Compare(asInt(b["createdAt"]), asInt(a["createdAt"])), cmp.Compare(asInt(b["revision"]), asInt(a["revision"])), strings.Compare(str(b, "id"), str(a, "id")))
+	})
+	return out, nil
+}
+
+func (s *Server) changes(ctx context.Context, owner, agent string, before int64) (any, error) {
+	all, err := loadKnowledgeChanges(ctx, s.db, owner, agent)
+	if err != nil {
+		return nil, err
+	}
+	out := []obj{}
+	latest := map[string]bool{}
+	for _, v := range all {
+		path := str(v, "path")
+		canUndo := !latest[path]
+		latest[path] = true
+		// A millisecond cursor pages the merged account history. A small revision
+		// cursor remains the previous per-Agent page token.
+		created := asInt(v["createdAt"])
+		if before > 1_000_000_000_000 {
+			if created >= before {
+				continue
+			}
+		} else if before > 0 && (str(v, "agentId") != agent || asInt(v["revision"]) >= before) {
+			continue
+		}
+		v["canUndo"] = canUndo
 		delete(v, "beforeEntry")
 		delete(v, "beforeContent")
 		delete(v, "afterContent")
@@ -402,17 +447,23 @@ func (s *Server) changes(ctx context.Context, owner, agent string, before int64)
 			break
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Server) change(ctx context.Context, owner, agent, id string) (obj, error) {
 	var raw string
 	var v obj
-	err := s.db.QueryRowContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 AND id=$3", owner, agent, id).Scan(&raw)
-	if err == nil {
-		err = json.Unmarshal([]byte(raw), &v)
+	err := s.db.QueryRowContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND id=$2", owner, id).Scan(&raw)
+	if err != nil {
+		return nil, err
 	}
-	return v, err
+	if err = json.Unmarshal([]byte(raw), &v); err != nil {
+		return nil, err
+	}
+	if str(v, "agentId") != agent && !sharedKnowledgePath(str(v, "path")) {
+		return nil, sql.ErrNoRows
+	}
+	return v, nil
 }
 
 func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj) (any, error) {
@@ -420,28 +471,16 @@ func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj)
 	if err != nil {
 		return nil, err
 	}
-	var recent string
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC", owner, agent)
+	all, err := loadKnowledgeChanges(ctx, s.db, owner, agent)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var raw string
-		var row obj
-		if err = rows.Scan(&raw); err != nil {
-			break
-		}
-		if err = json.Unmarshal([]byte(raw), &row); err != nil {
-			break
-		}
+	var recent string
+	for _, row := range all {
 		if row["path"] == v["path"] {
 			recent = str(row, "id")
 			break
 		}
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
 	}
 	if recent != str(v, "id") {
 		return nil, fail(409, "REVISION_CONFLICT", "A newer edit exists for this path")

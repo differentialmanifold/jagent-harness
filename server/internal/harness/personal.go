@@ -50,6 +50,7 @@ type receipt struct {
 	Review           *reviewEvidence `json:"reviewEvidence,omitempty"`
 	Parent           string          `json:"-"`
 	ReplyTo          obj             `json:"replyTo,omitempty"`
+	DreamDay         string          `json:"dreamDay,omitempty"`
 	Delivered        bool            `json:"delivered"`
 	DeliveryError    string          `json:"deliveryError,omitempty"`
 	DeliveryAttempts int             `json:"deliveryAttempts"`
@@ -135,6 +136,11 @@ func saveAgent(ctx context.Context, tx *sql.Tx, owner string, p *agentProfile) e
 func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile, memory *string) error {
 	var runs []string
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		if memory != nil {
+			if err := lockWiki(ctx, tx, owner); err != nil {
+				return err
+			}
+		}
 		if err := saveAgent(ctx, tx, owner, p); err != nil {
 			return err
 		}
@@ -453,13 +459,19 @@ func (s *Server) agents(ctx context.Context, owner string, includeMemory bool) (
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	var memory string
+	if includeMemory {
+		docs, err := wiki.List(ctx, s.db, owner)
+		if err != nil {
+			return nil, err
+		}
+		memory = wiki.Text(docs)
+	}
 	out := []agentProfile{}
 	for _, id := range ids {
 		p, err := getProfile(ctx, s.db, owner, id)
 		if err == nil && includeMemory {
-			var docs []wiki.Entry
-			docs, err = wiki.List(ctx, s.db, owner, id)
-			p.Memory = wiki.Text(docs)
+			p.Memory = memory
 		}
 		if err != nil {
 			return nil, err

@@ -152,3 +152,8 @@ CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,ag
 CREATE TABLE IF NOT EXISTS harness_dreams (
  owner TEXT PRIMARY KEY, last_day TEXT NOT NULL, insights TEXT NOT NULL
 );
+-- last_day is the last successful dream. attempts/next_at schedule a same-day retry.
+CREATE TABLE IF NOT EXISTS harness_dream_attempts (
+ owner TEXT PRIMARY KEY, day TEXT NOT NULL, attempts INTEGER NOT NULL, next_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_wiki_lock (owner TEXT PRIMARY KEY);

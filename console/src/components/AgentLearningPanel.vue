@@ -91,8 +91,9 @@
       <el-tab-pane v-if="!skillsOnly" label="Learning history" name="changes">
         <div class="learning-heading">
           <p>
-            Every edit keeps its previous content and source. Undo is available
-            for the latest edit to each file.
+            Every edit keeps its previous content and source. Wiki edits from
+            any Agent in the account appear here. Undo is available for the
+            latest edit to each file.
           </p>
           <el-button
             :disabled="!conversationId || !enabled"
@@ -451,7 +452,7 @@ async function undo(change) {
 async function moreChanges() {
   await act(async () => {
     const rows = await request(
-      path() + "/learning?beforeRevision=" + changes.value.at(-1).revision,
+      path() + "/learning?beforeRevision=" + changes.value.at(-1).createdAt,
     );
     changes.value.push(...rows);
     hasMore.value = rows.length === 30;
