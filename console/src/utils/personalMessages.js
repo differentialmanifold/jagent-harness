@@ -15,6 +15,7 @@ function presentPersonalMessage(message, inboxMessage, agents) {
   const titles = {
     KNOWLEDGE_REVIEW: 'Learning review',
     WIKI_DREAM: 'Dreaming',
+    SCHEDULED: 'Scheduled task',
     AGENT: `Message from ${sender}`,
     AGENT_REPLY: `Reply from ${sender}`,
     PROJECT: 'Project result received',

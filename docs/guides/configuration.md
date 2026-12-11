@@ -12,7 +12,7 @@ Configure the Project or Agent where the behavior is needed. Use System Settings
 | One Project | That project's instructions, Skills, MCP configuration and enabled tools | Project → Configuration |
 | Agent defaults | Instructions, Skills and MCP servers available to personal Agents | System Settings → Agent defaults |
 | One Agent | Its instructions, tool operations, bound Runner and channels | Agent → Configuration |
-| Agent knowledge | Its persistent memory, private Skills and learned changes | Agent → Knowledge |
+| Agent knowledge | The account wiki, this Agent's private Skills and learned changes | Agent → Knowledge |
 
 Project and Agent defaults are separate. An Agent's private knowledge does not automatically become configuration for the Projects it creates; it passes requirements to those Projects through their conversations.
 

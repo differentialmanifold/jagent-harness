@@ -238,6 +238,8 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 	switch sc.Name {
 	case "projects":
 		return s.projectAction(ctx, owner, j, p, a)
+	case "schedules":
+		return s.scheduleAction(ctx, owner, p.ID, a)
 	case "tasks":
 		return s.taskAction(ctx, owner, j, a)
 	case "agents":
@@ -247,11 +249,11 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 	case "memory":
 		if action == "read" {
 			if q := str(a, "query"); q != "" {
-				hits, err := wiki.Search(ctx, s.db, owner, p.ID, q, 0, 10)
+				hits, err := wiki.Search(ctx, s.db, owner, q, 0, 10)
 				return obj{"entries": hits, "revision": p.Revision}, err
 			}
-			profile, err := getAgent(ctx, s.db, owner, p.ID)
-			return obj{"memory": profile.Memory, "revision": profile.Revision}, err
+			entries, err := wiki.Page(ctx, s.db, owner, 0, 24)
+			return obj{"entries": entries, "revision": p.Revision}, err
 		}
 	case "skill", "skills":
 		if action == "list" || action == "read" || sc.Name == "skill" {
@@ -564,7 +566,7 @@ func (s *Server) taskAction(ctx context.Context, owner string, j job, a obj) (an
 func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (any, error) {
 	action := str(a, "action")
 	if action == "discover" {
-		profiles, err := s.agents(ctx, owner, false)
+		profiles, err := s.agents(ctx, owner)
 		if err != nil {
 			return nil, err
 		}

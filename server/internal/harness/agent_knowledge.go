@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
@@ -81,11 +82,6 @@ func (s *Server) editKnowledge(ctx context.Context, owner, agent, session, actio
 		if err := editKnowledgeTx(ctx, tx, owner, agent, session, action, origin, a, &p); err != nil {
 			return err
 		}
-		if origin != "AGENT" {
-			var err error
-			p, err = getAgent(ctx, tx, owner, agent)
-			return err
-		}
 		return nil
 	})
 	return p, err
@@ -106,7 +102,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		return fail(409, "REVISION_CONFLICT", "Knowledge revision changed")
 	}
 	reason := strings.TrimSpace(str(a, "reason"))
-	if reason == "" || len(reason) > 512 {
+	if reason == "" || utf8.RuneCountInString(reason) > 512 {
 		return invalid("A reason for the knowledge change is required")
 	}
 	if mid := str(a, "messageId"); mid != "" {
@@ -118,46 +114,37 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 			return invalid("Evidence must belong to this conversation")
 		}
 	}
-	var previousEntry *wiki.Entry
+	var previousEntry, afterEntry *wiki.Entry
 	var before, after *string
-	path := "memory"
+	var path string
 	value := str(a, "content")
 	switch {
-	case action == "memory.restore" && origin == "UNDO":
-		docs, err := wiki.List(ctx, tx, owner, agent)
-		if err != nil {
-			return err
-		}
-		old := wiki.Text(docs)
-		before = &old
-		after = &value
-		if err = replaceWikiText(ctx, tx, owner, agent, value); err != nil {
-			return err
-		}
 	case strings.HasPrefix(action, "memory."):
 		var previous, next *wiki.Entry
+		if err := lockWiki(ctx, tx, owner); err != nil {
+			return err
+		}
 		if action == "memory.undo" && origin == "UNDO" {
 			// The undo caller supplies the saved entry from the audited change.
 			id := strings.TrimPrefix(str(a, "path"), "wiki/")
-			docs, err := wiki.List(ctx, tx, owner, agent)
-			if err != nil {
+			doc, err := wiki.Get(ctx, tx, owner, id)
+			if err == nil {
+				previous = &doc
+			} else if !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			for _, doc := range docs {
-				if doc.ID == id {
-					previous = &doc
-					break
-				}
-			}
-			if previous != nil && previous.Content != a["expected"] || previous == nil && a["expected"] != nil {
+			if previous != nil && (previous.Content != a["expected"] || previous.Version != asInt(a["expectedVersion"])) || previous == nil && a["expected"] != nil {
 				return fail(409, "REVISION_CONFLICT", "Wiki entry changed after this edit")
 			}
 			next, _ = a["restore"].(*wiki.Entry)
 			if next != nil {
+				if err := availableWikiPath(ctx, tx, owner, *next); err != nil {
+					return err
+				}
 				next.Version = time.Now().UnixMicro()
-				err = wiki.Put(ctx, tx, owner, *next, true)
+				err = wiki.Put(ctx, tx, owner, *next)
 			} else {
-				err = wiki.Delete(ctx, tx, owner, agent, id)
+				err = wiki.Delete(ctx, tx, owner, id)
 			}
 			if err != nil {
 				return err
@@ -180,6 +167,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 			path = "wiki/" + next.ID
 		}
 		previousEntry = previous
+		afterEntry = next
 	case strings.HasPrefix(action, "skills."):
 		path, err = normalized(str(a, "path"))
 		if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
@@ -230,6 +218,19 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 	default:
 		return invalid("Unknown knowledge operation")
 	}
+	resource := path
+	if !strings.HasPrefix(path, "wiki/") {
+		resource = "agent/" + agent + "/" + path
+	}
+	if origin == "UNDO" {
+		var latest string
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM harness_changes WHERE owner=$1 AND resource=$2 ORDER BY sequence DESC LIMIT 1", owner, resource).Scan(&latest); err != nil {
+			return err
+		}
+		if latest != str(a, "revertsId") {
+			return fail(409, "REVISION_CONFLICT", "A newer edit exists for this path")
+		}
+	}
 	if !strings.HasPrefix(path, "wiki/") && before != nil && after != nil && *before == *after {
 		return nil
 	}
@@ -239,11 +240,14 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 
 	id := store.Secret("change_")
 	change := obj{"id": id, "agentId": agent, "revision": p.Revision, "path": path, "reason": reason, "origin": origin, "sessionId": session, "messageId": a["messageId"], "beforeContent": before, "afterContent": after, "createdAt": now(), "revertsId": a["revertsId"]}
+	if afterEntry != nil {
+		change["afterVersion"] = afterEntry.Version
+	}
 	if previousEntry != nil {
 		change["beforeEntry"] = previousEntry
-		change["beforePosition"] = previousEntry.Position
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO harness_changes(owner,id,agent,revision,body) VALUES($1,$2,$3,$4,$5)", owner, id, agent, p.Revision, jsonString(change))
+	_, err = tx.ExecContext(ctx, `INSERT INTO harness_changes(owner,id,agent,revision,body,resource,sequence)
+ SELECT $1,$2,$3,$4,$5,$6,COALESCE(MAX(sequence),0)+1 FROM harness_changes WHERE owner=$1 AND resource=$6`, owner, id, agent, p.Revision, jsonString(change), resource)
 	return err
 }
 func agentSkillInfo(f file) obj {
@@ -272,6 +276,9 @@ func (s *Server) availableSkills(ctx context.Context, owner, agent string) ([]ob
 }
 func (s *Server) agentKnowledgeRoutes() {
 	const base = "/personal/agents/{agent}"
+	s.personalRoute("GET "+base+"/wiki/{file}", func(c *request, p agentProfile) (any, error) {
+		return wiki.Get(c.Context(), s.db, c.id(), c.PathValue("file"))
+	})
 	s.personalRoute("GET "+base+"/wiki", func(c *request, p agentProfile) (any, error) {
 		q := strings.TrimSpace(c.URL.Query().Get("q"))
 		insights, err := injected(c.Context(), s.db, c.id())
@@ -288,9 +295,10 @@ func (s *Server) agentKnowledgeRoutes() {
 		}
 		var entries []wiki.Entry
 		if q != "" {
-			entries, err = wiki.Search(c.Context(), s.db, c.id(), p.ID, boundedText(q, 1024), offset, pageSize+1)
+			entries, err = wiki.Search(c.Context(), s.db, c.id(), boundedText(q, 1024), offset, pageSize+1)
 		} else {
-			entries, err = wiki.Page(c.Context(), s.db, c.id(), p.ID, offset, pageSize+1)
+			files, err := wiki.Files(c.Context(), s.db, c.id())
+			return obj{"files": files, "injectedMemory": insights, "revision": p.Revision}, err
 		}
 		return obj{"entries": entries[:min(len(entries), pageSize)], "injectedMemory": insights, "hasMore": len(entries) > pageSize, "revision": p.Revision}, err
 	})
@@ -303,9 +311,6 @@ func (s *Server) agentKnowledgeRoutes() {
 			return nil, err
 		}
 		action := str(a, "action")
-		if action == "memory.restore" {
-			return nil, invalid("Unknown action")
-		}
 		return s.editKnowledge(c.Context(), c.id(), p.ID, "", action, "USER", a)
 	})
 	s.personalRoute("GET "+base+"/learning", func(c *request, p agentProfile) (any, error) {
@@ -372,35 +377,29 @@ func (s *Server) agentKnowledgeRoutes() {
 }
 
 func (s *Server) changes(ctx context.Context, owner, agent string, before int64) (any, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC", owner, agent)
+	rows, err := s.db.QueryContext(ctx, `SELECT body,NOT EXISTS(SELECT 1 FROM harness_changes newer WHERE newer.owner=c.owner AND newer.resource=c.resource AND newer.sequence>c.sequence)
+ FROM harness_changes c WHERE owner=$1 AND agent=$2 AND ($3=0 OR revision<$3) ORDER BY revision DESC LIMIT 40`, owner, agent, before)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []obj{}
-	latest := map[string]bool{}
+
 	for rows.Next() {
 		var raw string
 		var v obj
-		if err = rows.Scan(&raw); err != nil {
+		var canUndo bool
+		if err = rows.Scan(&raw, &canUndo); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &v); err != nil {
 			return nil, err
 		}
-		path := str(v, "path")
-		v["canUndo"] = !latest[path]
-		latest[path] = true
-		if before > 0 && asInt(v["revision"]) >= before {
-			continue
-		}
+		v["canUndo"] = canUndo
 		delete(v, "beforeEntry")
 		delete(v, "beforeContent")
 		delete(v, "afterContent")
 		out = append(out, v)
-		if len(out) >= 40 {
-			break
-		}
 	}
 	return out, rows.Err()
 }
@@ -420,32 +419,6 @@ func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj)
 	if err != nil {
 		return nil, err
 	}
-	var recent string
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC", owner, agent)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var raw string
-		var row obj
-		if err = rows.Scan(&raw); err != nil {
-			break
-		}
-		if err = json.Unmarshal([]byte(raw), &row); err != nil {
-			break
-		}
-		if row["path"] == v["path"] {
-			recent = str(row, "id")
-			break
-		}
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	if recent != str(v, "id") {
-		return nil, fail(409, "REVISION_CONFLICT", "A newer edit exists for this path")
-	}
 	a["path"] = v["path"]
 	a["content"] = v["beforeContent"]
 	a["reason"] = "Undo " + str(v, "reason")
@@ -454,23 +427,14 @@ func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj)
 	if strings.HasPrefix(str(a, "path"), "wiki/") {
 		action = "memory.undo"
 		a["expected"] = v["afterContent"]
+		a["expectedVersion"] = v["afterVersion"]
 		if v["beforeEntry"] != nil {
 			var entry wiki.Entry
 			if err = json.Unmarshal([]byte(jsonString(v["beforeEntry"])), &entry); err != nil {
 				return nil, err
 			}
-			entry.Position = asInt(v["beforePosition"])
 			a["restore"] = &entry
 		}
-	} else if a["path"] == "memory" {
-		p, err := getAgent(ctx, s.db, owner, agent)
-		if err != nil {
-			return nil, err
-		}
-		if p.Memory != v["afterContent"] {
-			return nil, fail(409, "REVISION_CONFLICT", "Memory has changed since this edit")
-		}
-		action = "memory.restore"
 	} else if a["content"] == nil {
 		action = "skills.remove"
 	}

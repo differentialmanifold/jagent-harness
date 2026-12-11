@@ -524,7 +524,7 @@
     }
   }, {
     "operation" : "agents.editKnowledge",
-    "description" : "Edit an Agent's private memory or Skill with revision checks and reversible change history. Use knowledge operations for project/default scopes.",
+    "description" : "Edit the account wiki or an Agent's private Skill with revision checks and reversible change history. Use knowledge operations for project/default scopes.",
     "argumentsSchema" : {
       "type" : "object",
       "properties" : {
@@ -551,6 +551,7 @@
               "type" : "string",
               "description" : "Private Skill file path, required for skills operations."
             },
+            "wikiPath" : {"type":"string","description":"Account-relative Markdown path for wiki writes."},
             "keywords" : {"type":"array","maxItems":16,"items":{"type":"string","maxLength":64}},
             "category" : {
               "type" : "string",

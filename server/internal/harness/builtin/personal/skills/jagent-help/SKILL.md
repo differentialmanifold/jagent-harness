@@ -45,7 +45,7 @@ Reuse the Project whose workspace matches the reported directory, or use `projec
 Start with `docs/README.md` and the relevant guide. For implementation questions, trace the actual code and relevant tests. Search narrowly by error text, endpoint, tool or class. Send only the necessary error messages, reproduction steps and business-session evidence; the source Project cannot automatically read another project's conversation.
 
 - `docs/guides/configuration.md`: models, instructions, tools and Skill scopes.
-- `docs/guides/knowledge.md`: private Agent memory and Skills.
+- `docs/guides/knowledge.md`: the account wiki, shared dream insights, and private Skills.
 - `docs/guides/skills-and-mcp.md`: Skill-activated MCP tools.
 - `docs/guides/agents.md`: Agent tasks, projects and delegation.
 - `QUICK_START.md`: startup and configuration reference.

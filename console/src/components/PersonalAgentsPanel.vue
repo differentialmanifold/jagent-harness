@@ -168,6 +168,9 @@
               @open-delegation="openDelegation"
             />
           </el-tab-pane>
+          <el-tab-pane label="Schedules" name="schedules">
+            <SchedulesPanel v-if="tab === 'schedules'" :key="selectedId" :agent-id="selectedId" />
+          </el-tab-pane>
           <el-tab-pane label="Knowledge" name="learning">
             <el-tabs v-model="knowledgeTab">
               <el-tab-pane label="Wiki" name="wiki">
@@ -491,6 +494,7 @@ import ChatActions from "./ChatActions.vue";
 import RenameDialog from "./RenameDialog.vue";
 import RuntimeContextPanel from "./RuntimeContextPanel.vue";
 import { useAgentHarness } from "../composables/useAgentHarness";
+import SchedulesPanel from "./SchedulesPanel.vue";
 import WikiPanel from "./WikiPanel.vue";
 import AgentLearningPanel from "./AgentLearningPanel.vue";
 import AgentTasksPanel from "./AgentTasksPanel.vue";
@@ -724,7 +728,7 @@ async function refresh() {
   if (polling || !active) return;
   polling = true;
   try {
-    const [profiles, preferences] = await Promise.all([request(base + "/agents?includeMemory=false"), request(base + "/defaults")]);
+    const [profiles, preferences] = await Promise.all([request(base + "/agents"), request(base + "/defaults")]);
     mainbotId.value = preferences.mainbotAgentId;
     agents.value = profiles;
     if (selectedId.value && !profiles.some((p) => p.id === selectedId.value)) {
@@ -878,7 +882,7 @@ async function saveProfile() {
   await action(async () => {
     const desiredSource = profile.value.sourceWorkspace || null;
     const sourceChanged = desiredSource !== (selected.value.sourceWorkspace || null);
-    let saved = await post("/agents", {...profile.value, memory: undefined});
+    let saved = await post("/agents", profile.value);
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     resetProfile();
     if (saved.id === mainbotId.value && saved.runnerId && sourceChanged) {
@@ -897,7 +901,6 @@ async function togglePause() {
   await action(async () => {
     const saved = await post("/agents", {
       ...selected.value,
-      memory: undefined,
       enabled: !selected.value.enabled,
     });
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));

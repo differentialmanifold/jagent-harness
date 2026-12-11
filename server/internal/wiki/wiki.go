@@ -1,4 +1,4 @@
-// Package wiki stores and ranks private agent documents in the harness SQL database.
+// Package wiki stores and ranks one account's shared documents in the harness SQL database.
 package wiki
 
 import (
@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -19,21 +20,22 @@ type Reader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 type Entry struct {
-	ID       string   `json:"id"`
-	Agent    string   `json:"agentId"`
-	Content  string   `json:"content"`
-	Keywords []string `json:"keywords"`
-	Topic    string   `json:"topic"`
-	Version  int64    `json:"version"`
-	Position int64    `json:"-"`
+	ID         string   `json:"id"`
+	Agent      string   `json:"agentId"`
+	Content    string   `json:"content"`
+	Keywords   []string `json:"keywords"`
+	Topic      string   `json:"topic"`
+	Version    int64    `json:"version"`
+	Path       string   `json:"path"`
+	ReviewedAt int64    `json:"reviewedAt"`
 }
 
-const columns = "id,agent,content,keywords,topic,version,position"
+const columns = "id,agent,content,keywords,topic,version,path,reviewed_at"
 
 func scan(row interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var keywords string
-	err := row.Scan(&e.ID, &e.Agent, &e.Content, &keywords, &e.Topic, &e.Version, &e.Position)
+	err := row.Scan(&e.ID, &e.Agent, &e.Content, &keywords, &e.Topic, &e.Version, &e.Path, &e.ReviewedAt)
 	if err == nil {
 		err = json.Unmarshal([]byte(keywords), &e.Keywords)
 	}
@@ -55,21 +57,11 @@ func entries(ctx context.Context, db Reader, query string, args ...any) ([]Entry
 	}
 	return out, rows.Err()
 }
-func List(ctx context.Context, db Reader, owner, agent string) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 ORDER BY position,id", owner, agent)
+func List(ctx context.Context, db Reader, owner string) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version,id", owner)
 }
-func Page(ctx context.Context, db Reader, owner, agent string, offset, limit int) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 ORDER BY position DESC,id LIMIT $3 OFFSET $4", owner, agent, limit, offset)
-}
-func Pending(ctx context.Context, db Reader, owner string, limit int, through int64) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND pending AND version<=$3 ORDER BY version,agent,id LIMIT $2", owner, limit, through)
-}
-func Text(docs []Entry) string {
-	parts := make([]string, len(docs))
-	for i, e := range docs {
-		parts[i] = e.Content
-	}
-	return strings.Join(parts, "\n\n")
+func Page(ctx context.Context, db Reader, owner string, offset, limit int) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version DESC,id LIMIT $2 OFFSET $3", owner, limit, offset)
 }
 
 // Visit lowercase words and overlapping CJK bigrams in document order.
@@ -111,16 +103,19 @@ func tokenize(text string, visit func(string)) {
 	}
 	flush()
 }
-func Delete(ctx context.Context, tx *sql.Tx, owner, agent, id string) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM harness_wiki_terms WHERE owner=$1 AND agent=$2 AND id=$3", owner, agent, id); err != nil {
+func Delete(ctx context.Context, tx *sql.Tx, owner, id string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM harness_wiki_terms WHERE owner=$1 AND id=$2", owner, id); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM harness_wiki WHERE owner=$1 AND agent=$2 AND id=$3", owner, agent, id)
+	_, err := tx.ExecContext(ctx, "DELETE FROM harness_wiki WHERE owner=$1 AND id=$2", owner, id)
 	return err
 }
 
 // Put replaces the document and postings in the caller's revision-checked transaction.
-func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) error {
+func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry) error {
+	if !ValidPath(e.Path) || strings.TrimSpace(e.Content) == "" {
+		return errors.New("wiki files require a relative Markdown path and content")
+	}
 	if e.Keywords == nil {
 		e.Keywords = []string{}
 	}
@@ -134,24 +129,25 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) e
 	add := func(term string) { freq[term]++; length++ }
 	tokenize(e.Content, add)
 	tokenize(e.Topic, add)
+	tokenize(strings.TrimSuffix(e.Path, ".md"), add)
 	for _, k := range e.Keywords {
 		tokenize(k, func(term string) { tags[term] = true; add(term); add(term) })
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO harness_wiki(owner,agent,id,position,content,keywords,topic,length,version,pending)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,agent,id) DO UPDATE SET position=excluded.position,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,pending=excluded.pending`, owner, e.Agent, e.ID, e.Position, e.Content, string(keywords), e.Topic, length, e.Version, pending)
+	_, err = tx.ExecContext(ctx, `INSERT INTO harness_wiki(owner,id,agent,path,content,keywords,topic,length,version,reviewed_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,id) DO UPDATE SET agent=excluded.agent,path=excluded.path,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,reviewed_at=excluded.reviewed_at`, owner, e.ID, e.Agent, e.Path, e.Content, string(keywords), e.Topic, length, e.Version, e.ReviewedAt)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM harness_wiki_terms WHERE owner=$1 AND agent=$2 AND id=$3", owner, e.Agent, e.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, "DELETE FROM harness_wiki_terms WHERE owner=$1 AND id=$2", owner, e.ID); err != nil {
 		return err
 	}
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO harness_wiki_terms(owner,agent,id,term,frequency,keyword) VALUES($1,$2,$3,$4,$5,$6)")
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO harness_wiki_terms(owner,id,term,frequency,keyword) VALUES($1,$2,$3,$4,$5)")
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for term, n := range freq {
-		if _, err = stmt.ExecContext(ctx, owner, e.Agent, e.ID, term, n, tags[term]); err != nil {
+		if _, err = stmt.ExecContext(ctx, owner, e.ID, term, n, tags[term]); err != nil {
 			return err
 		}
 	}
@@ -160,13 +156,13 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) e
 
 var stop = strings.Fields("a an and are as at be by can could did do does for from had has have how i if in into is it its me my of on or our please should so some than that the their them then there these they this to us use using was we were what when where which who why will with would you your tell about help explain fact lesson preference")
 
-func Search(ctx context.Context, db Reader, owner, agent, query string, offset, limit int) ([]Entry, error) {
-	return search(ctx, db, owner, agent, query, offset, limit, false)
+func Search(ctx context.Context, db Reader, owner, query string, offset, limit int) ([]Entry, error) {
+	return search(ctx, db, owner, query, offset, limit, false)
 }
-func Relevant(ctx context.Context, db Reader, owner, agent, query string) ([]Entry, error) {
-	return search(ctx, db, owner, agent, query, 0, 4, true)
+func Relevant(ctx context.Context, db Reader, owner, query string) ([]Entry, error) {
+	return search(ctx, db, owner, query, 0, 4, true)
 }
-func search(ctx context.Context, db Reader, owner, agent, query string, offset, limit int, relevant bool) ([]Entry, error) {
+func search(ctx context.Context, db Reader, owner, query string, offset, limit int, relevant bool) ([]Entry, error) {
 	terms := []string{}
 	tokenize(query, func(term string) {
 		if len(terms) < 48 && !slices.Contains(stop, term) && !slices.Contains(terms, term) {
@@ -176,16 +172,16 @@ func search(ctx context.Context, db Reader, owner, agent, query string, offset, 
 	if len(terms) == 0 {
 		return []Entry{}, nil
 	}
-	args := []any{owner, agent}
+	args := []any{owner}
 	bindings := make([]string, len(terms))
 	for i, term := range terms {
 		args = append(args, term)
 		bindings[i] = fmt.Sprintf("$%d", len(args))
 	}
 	// Rank postings against statistics from the same corpus snapshot.
-	rows, err := db.QueryContext(ctx, `WITH corpus AS (SELECT COUNT(*) AS n,AVG(length) AS avglen FROM harness_wiki WHERE owner=$1 AND agent=$2),
- matches AS (SELECT id,term,frequency,keyword,COUNT(*) OVER(PARTITION BY term) AS df FROM harness_wiki_terms WHERE owner=$1 AND agent=$2 AND term IN (`+strings.Join(bindings, ",")+`))
- SELECT m.id,m.term,frequency,keyword,df,n,avglen,w.length,w.version FROM matches m JOIN harness_wiki w ON w.owner=$1 AND w.agent=$2 AND w.id=m.id CROSS JOIN corpus`, args...)
+	rows, err := db.QueryContext(ctx, `WITH corpus AS (SELECT COUNT(*) AS n,AVG(length) AS avglen FROM harness_wiki WHERE owner=$1),
+ matches AS (SELECT id,term,frequency,keyword,COUNT(*) OVER(PARTITION BY term) AS df FROM harness_wiki_terms WHERE owner=$1 AND term IN (`+strings.Join(bindings, ",")+`))
+ SELECT m.id,m.term,frequency,keyword,df,n,avglen,w.length,w.version FROM matches m JOIN harness_wiki w ON w.owner=$1 AND w.id=m.id CROSS JOIN corpus`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +240,7 @@ func search(ctx context.Context, db Reader, owner, agent, query string, offset, 
 		if relevant && matches[id].score < 0.25*matches[ids[0]].score {
 			break
 		}
-		e, err := scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND agent=$2 AND id=$3 AND version=$4", owner, agent, id, matches[id].version))
+		e, err := scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND id=$2 AND version=$3", owner, id, matches[id].version))
 		if err == sql.ErrNoRows {
 			continue
 		}
@@ -282,4 +278,47 @@ func excerpt(content, term string, limit int) string {
 		text += "…"
 	}
 	return text
+}
+
+// Wiki paths are account-relative. Reserving .md for files prevents a name from
+// being both a file and a directory on either supported database.
+func ValidPath(p string) bool {
+	if !utf8.ValidString(p) || len(p) > 512 || !strings.HasSuffix(p, ".md") || strings.ContainsAny(p, "\\") || strings.IndexFunc(p, unicode.IsControl) >= 0 {
+		return false
+	}
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.TrimSpace(part) != part || part == ".md" || i < len(parts)-1 && strings.HasSuffix(part, ".md") {
+			return false
+		}
+	}
+	return true
+}
+
+type File struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
+func Files(ctx context.Context, db Reader, owner string) ([]File, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id,path FROM harness_wiki WHERE owner=$1 ORDER BY path", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := []File{}
+	for rows.Next() {
+		var f File
+		if err = rows.Scan(&f.ID, &f.Path); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+func Get(ctx context.Context, db Reader, owner, id string) (Entry, error) {
+	return scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND id=$2", owner, id))
+}
+func ForReview(ctx context.Context, db Reader, owner string, cutoff int64) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND reviewed_at<$2 AND version<=$2 ORDER BY CASE WHEN reviewed_at=0 THEN 0 WHEN version>reviewed_at THEN 1 ELSE 2 END,reviewed_at,version,id LIMIT 6", owner, cutoff)
 }

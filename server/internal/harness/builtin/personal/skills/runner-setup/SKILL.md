@@ -9,7 +9,7 @@ The Agent lives in this Harness; the Runner executes tools on the target machine
 
 ## Reuse the right environment
 
-Use `agents discover` to find existing Agents and registered Runners, including capabilities, workspace roots and online status. Reuse a suitable Agent before creating one. A new Agent is a separate persistent role or memory; omitting `runnerId` shares your own Runner. A new repository needs a Project; another task in that repository usually needs a session.
+Use `agents discover` to find existing Agents and registered Runners, including capabilities, workspace roots and online status. Reuse a suitable Agent before creating one. A new Agent is a separate persistent role. Agents in the account share one wiki. Omitting `runnerId` shares your own Runner. A new repository needs a Project; another task in that repository usually needs a session.
 
 Deploy another Runner for another machine, tool set, OS account/container, independently managed process, or an explicit request. Creating an Agent does not install software or create a Runner process.
 
