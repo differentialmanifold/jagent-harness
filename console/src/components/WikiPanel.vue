@@ -4,6 +4,7 @@
       <summary>Injected memory · shared across agents</summary>
       <p>{{ insights }}</p>
     </details>
+    <p class="wiki-shared">Shared by every Agent in this account.</p>
     <form class="wiki-search" @submit.prevent="search">
       <el-input v-model="query" clearable maxlength="256" aria-label="Wiki keywords"
         placeholder="Search wiki entries by keyword" @clear="search" />
@@ -12,9 +13,11 @@
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <el-empty v-else-if="!loading && !entries.length"
-      :description="filter ? 'No matching wiki entries.' : 'This agent’s wiki is empty.'" :image-size="64" />
+      :description="filter ? 'No matching wiki entries.' : 'This account’s wiki is empty.'" :image-size="64" />
     <article v-for="entry in entries" :key="entry.id" class="wiki-entry">
-      <header><strong>{{ entry.topic || 'Wiki entry' }}</strong>
+      <header>
+        <span><strong>{{ entry.topic || 'Wiki entry' }}</strong>
+          <small v-if="entry.agentId"> · {{ entry.agentId }}</small></span>
         <el-button link @click="openEditor(entry)">Edit</el-button>
       </header>
       <p>{{ entry.content }}</p>
@@ -108,6 +111,7 @@ onBeforeUnmount(() => sequence++)
 
 <style scoped>
 .wiki-panel { display: grid; gap: 14px; max-width: 900px; }
+.wiki-shared { margin: 0; color: var(--el-text-color-secondary); }
 .wiki-search, .wiki-entry header, .wiki-keywords { display: flex; align-items: center; gap: 8px; }
 .wiki-entry, .wiki-insights { padding: 14px 16px; border: 1px solid var(--el-border-color); border-radius: 8px; }
 .wiki-entry header { justify-content: space-between; }

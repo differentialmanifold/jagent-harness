@@ -247,7 +247,7 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 	case "memory":
 		if action == "read" {
 			if q := str(a, "query"); q != "" {
-				hits, err := wiki.Search(ctx, s.db, owner, p.ID, q, 0, 10)
+				hits, err := wiki.Search(ctx, s.db, owner, q, 0, 10)
 				return obj{"entries": hits, "revision": p.Revision}, err
 			}
 			profile, err := getAgent(ctx, s.db, owner, p.ID)

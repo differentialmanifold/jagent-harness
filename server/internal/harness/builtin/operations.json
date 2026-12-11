@@ -524,7 +524,7 @@
     }
   }, {
     "operation" : "agents.editKnowledge",
-    "description" : "Edit an Agent's private memory or Skill with revision checks and reversible change history. Use knowledge operations for project/default scopes.",
+    "description" : "Edit the account wiki or an Agent's private Skill with revision checks and reversible change history. Use knowledge operations for project/default scopes.",
     "argumentsSchema" : {
       "type" : "object",
       "properties" : {

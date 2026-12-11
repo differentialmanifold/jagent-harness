@@ -454,12 +454,21 @@ func (s *Server) agents(ctx context.Context, owner string, includeMemory bool) (
 		return nil, err
 	}
 	out := []agentProfile{}
+	var shared string
+	var loaded bool
 	for _, id := range ids {
 		p, err := getProfile(ctx, s.db, owner, id)
 		if err == nil && includeMemory {
-			var docs []wiki.Entry
-			docs, err = wiki.List(ctx, s.db, owner, id)
-			p.Memory = wiki.Text(docs)
+			if !loaded {
+				var docs []wiki.Entry
+				docs, err = wiki.List(ctx, s.db, owner)
+				if err != nil {
+					return nil, err
+				}
+				shared = wiki.Text(docs)
+				loaded = true
+			}
+			p.Memory = shared
 		}
 		if err != nil {
 			return nil, err

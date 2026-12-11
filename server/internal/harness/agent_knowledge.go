@@ -124,7 +124,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 	value := str(a, "content")
 	switch {
 	case action == "memory.restore" && origin == "UNDO":
-		docs, err := wiki.List(ctx, tx, owner, agent)
+		docs, err := wiki.List(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -139,7 +139,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		if action == "memory.undo" && origin == "UNDO" {
 			// The undo caller supplies the saved entry from the audited change.
 			id := strings.TrimPrefix(str(a, "path"), "wiki/")
-			docs, err := wiki.List(ctx, tx, owner, agent)
+			docs, err := wiki.List(ctx, tx, owner)
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 				next.Version = time.Now().UnixMicro()
 				err = wiki.Put(ctx, tx, owner, *next, true)
 			} else {
-				err = wiki.Delete(ctx, tx, owner, agent, id)
+				err = wiki.Delete(ctx, tx, owner, id)
 			}
 			if err != nil {
 				return err
@@ -288,9 +288,9 @@ func (s *Server) agentKnowledgeRoutes() {
 		}
 		var entries []wiki.Entry
 		if q != "" {
-			entries, err = wiki.Search(c.Context(), s.db, c.id(), p.ID, boundedText(q, 1024), offset, pageSize+1)
+			entries, err = wiki.Search(c.Context(), s.db, c.id(), boundedText(q, 1024), offset, pageSize+1)
 		} else {
-			entries, err = wiki.Page(c.Context(), s.db, c.id(), p.ID, offset, pageSize+1)
+			entries, err = wiki.Page(c.Context(), s.db, c.id(), offset, pageSize+1)
 		}
 		return obj{"entries": entries[:min(len(entries), pageSize)], "injectedMemory": insights, "hasMore": len(entries) > pageSize, "revision": p.Revision}, err
 	})
@@ -415,31 +415,59 @@ func (s *Server) change(ctx context.Context, owner, agent, id string) (obj, erro
 	return v, err
 }
 
+func wikiHistoryPath(path string) bool {
+	return path == "memory" || strings.HasPrefix(path, "wiki/")
+}
+
+// latestEdit is the newest change for a path. Wiki paths are shared, so a later
+// edit by any Agent in the account blocks undo. Skill history stays with the
+// Agent that made it because those files are private and the console pages by
+// that Agent's revision.
+func (s *Server) latestEdit(ctx context.Context, owner, agent, path string) (string, error) {
+	query := "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC"
+	args := []any{owner, agent}
+	if wikiHistoryPath(path) {
+		query = "SELECT body FROM harness_changes WHERE owner=$1"
+		args = []any{owner}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var id string
+	var best int64
+	found := false
+	for rows.Next() {
+		var raw string
+		var row obj
+		if err = rows.Scan(&raw); err != nil {
+			return "", err
+		}
+		if err = json.Unmarshal([]byte(raw), &row); err != nil {
+			return "", err
+		}
+		if str(row, "path") != path {
+			continue
+		}
+		if !wikiHistoryPath(path) {
+			return str(row, "id"), rows.Err()
+		}
+		at := asInt(row["createdAt"])
+		if !found || at > best {
+			best = at
+			id = str(row, "id")
+			found = true
+		}
+	}
+	return id, rows.Err()
+}
 func (s *Server) undoChange(ctx context.Context, owner, agent, id string, a obj) (any, error) {
 	v, err := s.change(ctx, owner, agent, id)
 	if err != nil {
 		return nil, err
 	}
-	var recent string
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_changes WHERE owner=$1 AND agent=$2 ORDER BY revision DESC", owner, agent)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var raw string
-		var row obj
-		if err = rows.Scan(&raw); err != nil {
-			break
-		}
-		if err = json.Unmarshal([]byte(raw), &row); err != nil {
-			break
-		}
-		if row["path"] == v["path"] {
-			recent = str(row, "id")
-			break
-		}
-	}
-	rows.Close()
+	recent, err := s.latestEdit(ctx, owner, agent, str(v, "path"))
 	if err != nil {
 		return nil, err
 	}

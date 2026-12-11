@@ -67,7 +67,7 @@ For work on another machine, start a Runner there with a useful description, for
 
 > Find an Agent on the Mac Runner, or create one if needed. Ask it to check whether this repository can build for iOS. Give it the repository URL and branch, then review its build evidence and report the result.
 
-Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. Open that colleague in **Agents** to see its work. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. Private memory and unrelated conversations are not shared. Files and paths are not copied between machines automatically.
+Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. Open that colleague in **Agents** to see its work. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The account wiki is shared. Conversations, tasks, private Skills and unrelated history are not. Files and paths are not copied between machines automatically.
 
 ### Try it: return and describe a screenshot
 
@@ -138,7 +138,7 @@ Core planning rules are always present; no Skill must be read to enable these to
 
 ## Explore when ready
 
-- **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Wiki**; it is available in later chats too.
+- **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Wiki**; every Agent in the account can use it in later chats.
 - **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Knowledge → Skills & learning**.
 - **Feishu:** connect later from the Agent's **Configuration → Channels** using the [connection guide](feishu.md).
 

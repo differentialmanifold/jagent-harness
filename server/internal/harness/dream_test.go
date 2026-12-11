@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,109 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	var count int
 	if err := f.db.QueryRow("SELECT count(*) FROM harness_inbox WHERE source=$1", dreamSource).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("duplicate nightly receipt %d %v", count, err)
+	}
+}
+
+func TestFailedDreamRetriesSameDay(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: db}
+	if err = s.ensureMain(ctx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const day = "2030-06-02"
+	slot := time.Date(2030, 6, 2, 3, 30, 0, 0, time.Local)
+	if n, err := s.queueDreamsAt(ctx, day, true, slot); err != nil || n != 0 {
+		t.Fatalf("retry without a failure: %d %v", n, err)
+	}
+	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 1 {
+		t.Fatalf("first queue %d %v", n, err)
+	}
+	var last string
+	if err = db.QueryRow("SELECT last_day FROM harness_dreams WHERE owner='local'").Scan(&last); err != sql.ErrNoRows {
+		t.Fatalf("last_day set before success: %q %v", last, err)
+	}
+	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 0 {
+		t.Fatalf("concurrent dream %d %v", n, err)
+	}
+	failAt := func(when time.Time) {
+		t.Helper()
+		res, err := db.Exec("UPDATE harness_inbox SET status='FAILED', error='model down', created=$1 WHERE owner='local' AND source=$2 AND status='PENDING'", when.UnixMilli(), dreamSource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n != 1 {
+			t.Fatalf("failed %d receipts: %v", n, err)
+		}
+	}
+	failAt(slot)
+	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(time.Minute)); err != nil || n != 0 {
+		t.Fatalf("retried inside the backoff window: %d %v", n, err)
+	}
+	due := slot.Add(dreamRetryWait + time.Minute)
+	if n, err := s.queueDreamsAt(ctx, day, true, due); err != nil || n != 1 {
+		t.Fatalf("same-day retry %d %v", n, err)
+	}
+	if n, err := s.queueDreamsAt(ctx, day, false, due); err != nil || n != 0 {
+		t.Fatalf("duplicate retry %d %v", n, err)
+	}
+	failAt(due)
+	later := due.Add(dreamRetryWait + time.Minute)
+	if n, err := s.queueDreamsAt(ctx, day, false, later); err != nil || n != 1 {
+		t.Fatalf("second retry %d %v", n, err)
+	}
+	failAt(later)
+	if n, err := s.queueDreamsAt(ctx, day, false, later.Add(dreamRetryWait+time.Minute)); err != nil || n != 0 {
+		t.Fatalf("retry past the daily cap: %d %v", n, err)
+	}
+	var count int
+	if err = db.QueryRow("SELECT count(*) FROM harness_inbox WHERE source=$1", dreamSource).Scan(&count); err != nil || count != dreamRetryLimit {
+		t.Fatalf("attempts %d %v", count, err)
+	}
+}
+
+func TestFailedDreamDayIsNotFinal(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: db}
+	if err = s.ensureMain(ctx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const day = "2030-06-02"
+	slot := time.Date(2030, 6, 2, 3, 30, 0, 0, time.Local)
+	if _, err = db.Exec("INSERT INTO harness_dreams(owner,last_day,insights) VALUES('local',$1,'old')", day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES('local','dream_old',$1,'ses',$2,'{}','FAILED','','model down',$3,'run_old')`, mainbot, dreamSource, slot.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(dreamRetryWait+time.Minute)); err != nil || n != 1 {
+		t.Fatalf("queued day blocked a failed dream: %d %v", n, err)
 	}
 }
 

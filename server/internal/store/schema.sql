@@ -137,18 +137,19 @@ CREATE TABLE IF NOT EXISTS harness_problems (
 );
 CREATE INDEX IF NOT EXISTS harness_problems_pending ON harness_problems(reviewed,answered_run);
 
+-- One wiki per account. agent records which Agent authored the entry.
 CREATE TABLE IF NOT EXISTS harness_wiki (
- owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, position BIGINT NOT NULL,
+ owner TEXT NOT NULL, id TEXT NOT NULL, agent TEXT NOT NULL, position BIGINT NOT NULL,
  content TEXT NOT NULL, keywords TEXT NOT NULL, topic TEXT NOT NULL, length INTEGER NOT NULL,
- version BIGINT NOT NULL, pending BOOLEAN NOT NULL, PRIMARY KEY(owner,agent,id)
+ version BIGINT NOT NULL, pending BOOLEAN NOT NULL, PRIMARY KEY(owner,id)
 );
-CREATE INDEX IF NOT EXISTS harness_wiki_pending ON harness_wiki(owner,pending,version,agent,id);
+CREATE INDEX IF NOT EXISTS harness_wiki_pending ON harness_wiki(owner,pending,version,id);
 CREATE TABLE IF NOT EXISTS harness_wiki_terms (
- owner TEXT NOT NULL, agent TEXT NOT NULL, term TEXT NOT NULL, id TEXT NOT NULL, frequency INTEGER NOT NULL, keyword BOOLEAN NOT NULL,
- PRIMARY KEY(owner,agent,term,id),
- FOREIGN KEY(owner,agent,id) REFERENCES harness_wiki(owner,agent,id) ON DELETE CASCADE
+ owner TEXT NOT NULL, id TEXT NOT NULL, term TEXT NOT NULL, frequency INTEGER NOT NULL, keyword BOOLEAN NOT NULL,
+ PRIMARY KEY(owner,id,term),
+ FOREIGN KEY(owner,id) REFERENCES harness_wiki(owner,id) ON DELETE CASCADE
 );
-CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,agent,id);
+CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,id);
 CREATE TABLE IF NOT EXISTS harness_dreams (
  owner TEXT PRIMARY KEY, last_day TEXT NOT NULL, insights TEXT NOT NULL
 );

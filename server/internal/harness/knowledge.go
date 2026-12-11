@@ -176,24 +176,18 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 		if err != nil {
 			return tools, prompt, err
 		}
-		agent := j.Agent
-		if j.RepairTarget != "" {
-			agent = ""
-		}
-		memory, err := s.wikiContext(ctx, owner, agent, j)
+		memory, err := s.wikiContext(ctx, owner, j)
 		if memory != "" {
 			prompt += "\n" + memory
 		}
 		return tools, prompt, err
 	}
-	agent := ""
 	scope := "global"
 	if j.Request.Session != "" {
 		ss, err := getSession(ctx, s.db, owner, j.Request.Session)
 		if err != nil {
 			return nil, "", err
 		}
-		agent = ss.Agent
 		scope = "project/" + ss.Project
 	}
 	files, err := s.files(ctx, owner, scope, true)
@@ -229,7 +223,7 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	if enabled && !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
 		tools = append(tools, skillTool)
 	}
-	memory, err := s.wikiContext(ctx, owner, agent, j)
+	memory, err := s.wikiContext(ctx, owner, j)
 	if err != nil {
 		return nil, "", err
 	}
