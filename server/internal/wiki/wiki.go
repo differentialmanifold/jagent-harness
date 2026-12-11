@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -19,21 +20,22 @@ type Reader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 type Entry struct {
-	ID       string   `json:"id"`
-	Agent    string   `json:"agentId"`
-	Content  string   `json:"content"`
-	Keywords []string `json:"keywords"`
-	Topic    string   `json:"topic"`
-	Version  int64    `json:"version"`
-	Position int64    `json:"-"`
+	ID         string   `json:"id"`
+	Agent      string   `json:"agentId"`
+	Content    string   `json:"content"`
+	Keywords   []string `json:"keywords"`
+	Topic      string   `json:"topic"`
+	Version    int64    `json:"version"`
+	Path       string   `json:"path"`
+	ReviewedAt int64    `json:"reviewedAt"`
 }
 
-const columns = "id,agent,content,keywords,topic,version,position"
+const columns = "id,agent,content,keywords,topic,version,path,reviewed_at"
 
 func scan(row interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var keywords string
-	err := row.Scan(&e.ID, &e.Agent, &e.Content, &keywords, &e.Topic, &e.Version, &e.Position)
+	err := row.Scan(&e.ID, &e.Agent, &e.Content, &keywords, &e.Topic, &e.Version, &e.Path, &e.ReviewedAt)
 	if err == nil {
 		err = json.Unmarshal([]byte(keywords), &e.Keywords)
 	}
@@ -51,31 +53,15 @@ func entries(ctx context.Context, db Reader, query string, args ...any) ([]Entry
 		if err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(e.Content) == "" {
-			continue
-		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
 }
 func List(ctx context.Context, db Reader, owner string) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY position,id", owner)
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version,id", owner)
 }
 func Page(ctx context.Context, db Reader, owner string, offset, limit int) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY position DESC,id LIMIT $2 OFFSET $3", owner, limit, offset)
-}
-func Pending(ctx context.Context, db Reader, owner string, limit int, through int64) ([]Entry, error) {
-	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND pending AND version<=$3 ORDER BY version,id LIMIT $2", owner, limit, through)
-}
-func Text(docs []Entry) string {
-	parts := make([]string, 0, len(docs))
-	for _, e := range docs {
-		if strings.TrimSpace(e.Content) == "" {
-			continue
-		}
-		parts = append(parts, e.Content)
-	}
-	return strings.Join(parts, "\n\n")
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version DESC,id LIMIT $2 OFFSET $3", owner, limit, offset)
 }
 
 // Visit lowercase words and overlapping CJK bigrams in document order.
@@ -126,7 +112,10 @@ func Delete(ctx context.Context, tx *sql.Tx, owner, id string) error {
 }
 
 // Put replaces the document and postings in the caller's revision-checked transaction.
-func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) error {
+func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry) error {
+	if !ValidPath(e.Path) || strings.TrimSpace(e.Content) == "" {
+		return errors.New("wiki files require a relative Markdown path and content")
+	}
 	if e.Keywords == nil {
 		e.Keywords = []string{}
 	}
@@ -140,11 +129,12 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry, pending bool) e
 	add := func(term string) { freq[term]++; length++ }
 	tokenize(e.Content, add)
 	tokenize(e.Topic, add)
+	tokenize(strings.TrimSuffix(e.Path, ".md"), add)
 	for _, k := range e.Keywords {
 		tokenize(k, func(term string) { tags[term] = true; add(term); add(term) })
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO harness_wiki(owner,id,agent,position,content,keywords,topic,length,version,pending)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,id) DO UPDATE SET agent=excluded.agent,position=excluded.position,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,pending=excluded.pending`, owner, e.ID, e.Agent, e.Position, e.Content, string(keywords), e.Topic, length, e.Version, pending)
+	_, err = tx.ExecContext(ctx, `INSERT INTO harness_wiki(owner,id,agent,path,content,keywords,topic,length,version,reviewed_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,id) DO UPDATE SET agent=excluded.agent,path=excluded.path,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,reviewed_at=excluded.reviewed_at`, owner, e.ID, e.Agent, e.Path, e.Content, string(keywords), e.Topic, length, e.Version, e.ReviewedAt)
 	if err != nil {
 		return err
 	}
@@ -288,4 +278,47 @@ func excerpt(content, term string, limit int) string {
 		text += "…"
 	}
 	return text
+}
+
+// Wiki paths are account-relative. Reserving .md for files prevents a name from
+// being both a file and a directory on either supported database.
+func ValidPath(p string) bool {
+	if !utf8.ValidString(p) || len(p) > 512 || !strings.HasSuffix(p, ".md") || strings.ContainsAny(p, "\\") || strings.IndexFunc(p, unicode.IsControl) >= 0 {
+		return false
+	}
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.TrimSpace(part) != part || part == ".md" || i < len(parts)-1 && strings.HasSuffix(part, ".md") {
+			return false
+		}
+	}
+	return true
+}
+
+type File struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
+func Files(ctx context.Context, db Reader, owner string) ([]File, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id,path FROM harness_wiki WHERE owner=$1 ORDER BY path", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := []File{}
+	for rows.Next() {
+		var f File
+		if err = rows.Scan(&f.ID, &f.Path); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+func Get(ctx context.Context, db Reader, owner, id string) (Entry, error) {
+	return scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND id=$2", owner, id))
+}
+func ForReview(ctx context.Context, db Reader, owner string, cutoff int64) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND reviewed_at<$2 AND version<=$2 ORDER BY CASE WHEN reviewed_at=0 THEN 0 WHEN version>reviewed_at THEN 1 ELSE 2 END,reviewed_at,version,id LIMIT 6", owner, cutoff)
 }

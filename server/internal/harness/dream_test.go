@@ -1,17 +1,18 @@
 package harness
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
+	"github.com/differentialmanifold/jagent-harness/server/internal/schedule"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
@@ -37,7 +38,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 			t.Error("incorrect wiki scope")
 			return
 		}
-		args := obj{"insights": insights, "entries": []obj{{"id": input.WikiEntries[0].ID, "topic": "Calibration", "keywords": []string{"stargazer", "optics"}}}}
+		args := obj{"insights": insights, "entries": []obj{{"id": input.WikiEntries[0].ID, "reason": "Group by instrument", "topic": "Calibration", "keywords": []string{"stargazer", "optics"}}}}
 		reply := model.Message{Role: "assistant", Calls: []model.Call{{ID: "dream", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(args)}}}}
 		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply}}})
 	}))
@@ -52,17 +53,14 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	if code, body := f.bearer(t, "POST", "personal/agents/mainbot/knowledge", jsonString(edit)); code != 200 {
 		t.Fatalf("save: %d %s", code, body)
 	}
-	raw, err := getProfile(ctx, f.db, owner, mainbot)
-	if err != nil || raw.Memory != "" {
-		t.Fatal("wiki text stored in profile", err)
-	}
+	var err error
 	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
-		return wiki.Put(ctx, tx, "other", wiki.Entry{Agent: mainbot, ID: "private", Content: "private details"}, true)
+		return wiki.Put(ctx, tx, "other", wiki.Entry{Agent: mainbot, ID: "private", Path: "private.md", Content: "private details"})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const day = "2030-01-01"
-	if err := f.s.queueDreams(ctx, day); err != nil {
+	due := time.Now().Add(25 * time.Hour)
+	if err := schedule.DispatchDue(ctx, f.db, due, true, f.s.dispatchSchedule); err != nil {
 		t.Fatal(err)
 	}
 	f.s.signal("personal-work")
@@ -131,10 +129,10 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	if shared, err := injected(ctx, f.db, "other"); err != nil || shared != "" {
 		t.Fatal("cross-owner insights", err)
 	}
-	if _, err := f.s.editKnowledge(ctx, owner, mainbot, "", "memory.add", "USER", obj{"content": "new note", "category": "fact", "reason": "new information", "revision": 2}); err != nil {
+	if _, err := f.s.editKnowledge(ctx, owner, mainbot, "", "memory.add", "USER", obj{"content": "new note", "category": "fact", "reason": "new information", "revision": 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.queueDreams(ctx, day); err != nil {
+	if err := schedule.DispatchDue(ctx, f.db, due, true, f.s.dispatchSchedule); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -143,218 +141,11 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	}
 }
 
-func TestFailedDreamRetriesSameDay(t *testing.T) {
-	ctx := t.Context()
-	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{db: db}
-	if err = s.ensureMain(ctx, "local"); err != nil {
-		t.Fatal(err)
-	}
-	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
-		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	const day = "2030-06-02"
-	slot := time.Date(2030, 6, 2, 3, 30, 0, 0, time.Local)
-	if n, err := s.queueDreamsAt(ctx, day, true, slot); err != nil || n != 0 {
-		t.Fatalf("retry without a failure: %d %v", n, err)
-	}
-	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 1 {
-		t.Fatalf("first queue %d %v", n, err)
-	}
-	var last string
-	if err = db.QueryRow("SELECT last_day FROM harness_dreams WHERE owner='local'").Scan(&last); err != sql.ErrNoRows {
-		t.Fatalf("last_day set before success: %q %v", last, err)
-	}
-	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 0 {
-		t.Fatalf("concurrent dream %d %v", n, err)
-	}
-	// Enqueue time is an hour before the failure. The wait must use the failure.
-	var queuedID string
-	var enqueued int64
-	if err = db.QueryRow("SELECT id, created FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&queuedID, &enqueued); err != nil {
-		t.Fatal(err)
-	}
-	enqueued = slot.Add(-time.Hour).UnixMilli()
-	if _, err = db.Exec("UPDATE harness_inbox SET created=$1 WHERE owner='local' AND id=$2", enqueued, queuedID); err != nil {
-		t.Fatal(err)
-	}
-	failDream := func(when time.Time) {
-		t.Helper()
-		var id string
-		if err := db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		var created int64
-		if err := db.QueryRow("SELECT created FROM harness_inbox WHERE owner='local' AND id=$1", id).Scan(&created); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1 AND status='PENDING'", id); err != nil {
-			t.Fatal(err)
-		}
-		r, err := getReceipt(ctx, db, "local", id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), when); err != nil {
-			t.Fatal(err)
-		}
-		got, err := getReceipt(ctx, db, "local", id)
-		if err != nil || got.Status != "FAILED" || got.FailedAt != when.UnixMilli() {
-			t.Fatalf("failure receipt %+v %v", got, err)
-		}
-		var stored int64
-		if err = db.QueryRow("SELECT created FROM harness_inbox WHERE owner='local' AND id=$1", id).Scan(&stored); err != nil || stored != created {
-			t.Fatalf("failure rewrote enqueue time %d -> %d (%v)", created, stored, err)
-		}
-	}
-	failDream(slot)
-	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(time.Minute)); err != nil || n != 0 {
-		t.Fatalf("retried inside the backoff window: %d %v", n, err)
-	}
-	due := slot.Add(dreamRetryWait + time.Minute)
-	if n, err := s.queueDreamsAt(ctx, day, true, due); err != nil || n != 1 {
-		t.Fatalf("same-day retry %d %v", n, err)
-	}
-	if n, err := s.queueDreamsAt(ctx, day, false, due); err != nil || n != 0 {
-		t.Fatalf("duplicate retry %d %v", n, err)
-	}
-	failDream(due)
-	later := due.Add(dreamRetryWait + time.Minute)
-	if n, err := s.queueDreamsAt(ctx, day, false, later); err != nil || n != 1 {
-		t.Fatalf("second retry %d %v", n, err)
-	}
-	failDream(later)
-	if n, err := s.queueDreamsAt(ctx, day, false, later.Add(dreamRetryWait+time.Minute)); err != nil || n != 0 {
-		t.Fatalf("retry past the daily cap: %d %v", n, err)
-	}
-	var count int
-	if err = db.QueryRow("SELECT count(*) FROM harness_inbox WHERE source=$1", dreamSource).Scan(&count); err != nil || count != dreamRetryLimit {
-		t.Fatalf("attempts %d %v", count, err)
-	}
-}
-
-func TestFailedDreamDayIsNotFinal(t *testing.T) {
-	ctx := t.Context()
-	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{db: db}
-	if err = s.ensureMain(ctx, "local"); err != nil {
-		t.Fatal(err)
-	}
-	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
-		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	const day = "2030-06-02"
-	slot := time.Date(2030, 6, 2, 3, 30, 0, 0, time.Local)
-	if n, err := s.queueDreamsAt(ctx, day, false, slot); err != nil || n != 1 {
-		t.Fatalf("queue %d %v", n, err)
-	}
-	if _, err = db.Exec("INSERT INTO harness_dreams(owner,last_day,insights) VALUES('local',$1,'old')", day); err != nil {
-		t.Fatal(err)
-	}
-	var id string
-	if err = db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1", id); err != nil {
-		t.Fatal(err)
-	}
-	r, err := getReceipt(ctx, db, "local", id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), slot); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.queueDreamsAt(ctx, day, false, slot.Add(dreamRetryWait+time.Minute)); err != nil || n != 1 {
-		t.Fatalf("queued day blocked a failed dream: %d %v", n, err)
-	}
-}
-
-func TestDreamRetryCapSurvivesMidnight(t *testing.T) {
-	ctx := t.Context()
-	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash("token")); err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{db: db}
-	if err = s.ensureMain(ctx, "local"); err != nil {
-		t.Fatal(err)
-	}
-	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
-		return wiki.Put(ctx, tx, "local", wiki.Entry{Agent: mainbot, ID: "pending", Content: "Remember the tide table.", Version: 1}, true)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	const day = "2030-06-02"
-	failPending := func(when time.Time) {
-		t.Helper()
-		var id string
-		if err := db.QueryRow("SELECT id FROM harness_inbox WHERE owner='local' AND source=$1 AND status='PENDING'", dreamSource).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner='local' AND id=$1 AND status='PENDING'", id); err != nil {
-			t.Fatal(err)
-		}
-		r, err := getReceipt(ctx, db, "local", id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = s.recordLearningFailure(ctx, "local", r, errors.New("model down"), when); err != nil {
-			t.Fatal(err)
-		}
-	}
-	first := time.Date(2030, 6, 2, 23, 50, 0, 0, time.Local)
-	if n, err := s.queueDreamsAt(ctx, day, false, first); err != nil || n != 1 {
-		t.Fatalf("evening queue %d %v", n, err)
-	}
-	failPending(first)
-	// Attempts after midnight still belong to the 2030-06-02 night.
-	when := time.Date(2030, 6, 3, 0, 10, 0, 0, time.Local)
-	for attempt := 2; attempt <= dreamRetryLimit; attempt++ {
-		if n, err := s.queueDreamsAt(ctx, day, true, when); err != nil || n != 1 {
-			t.Fatalf("attempt %d after midnight: %d %v", attempt, n, err)
-		}
-		failPending(when)
-		when = when.Add(dreamRetryWait + time.Minute)
-	}
-	if n, err := s.queueDreamsAt(ctx, day, true, when); err != nil || n != 0 {
-		t.Fatalf("cap leaked after midnight: %d %v", n, err)
-	}
-	start := time.Date(2030, 6, 2, 0, 0, 0, 0, time.Local).UnixMilli()
-	end := time.Date(2030, 6, 3, 0, 0, 0, 0, time.Local).UnixMilli()
-	var outside int
-	if err = db.QueryRow("SELECT count(*) FROM harness_inbox WHERE owner='local' AND source=$1 AND (created<$2 OR created>=$3)", dreamSource, start, end).Scan(&outside); err != nil || outside == 0 {
-		t.Fatalf("expected attempts outside the calendar day, got %d (%v)", outside, err)
-	}
-}
-
 func TestDreamClockAndValidation(t *testing.T) {
 	zone := time.FixedZone("test", 8*60*60)
 	before := time.Date(2030, 2, 3, 2, 59, 59, 0, zone)
-	next := nextDream(before, 3, 0)
-	if next.Sub(before) != time.Second || nextDream(next, 3, 0).Day() != 4 {
+	next := (schedule.Spec{DailyAt: "03:00"}).Next(before)
+	if next.Sub(before) != time.Second || (schedule.Spec{DailyAt: "03:00"}).Next(next).Day() != 4 {
 		t.Fatal("unexpected nightly schedule")
 	}
 	docs := []wiki.Entry{{ID: "known"}}
@@ -399,9 +190,113 @@ func TestDreamSynthesizesWholeLongEntry(t *testing.T) {
 	}))
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "test", Window: 1800, Attempts: 1}, HTTP: provider.Client()}
 	doc := wiki.Entry{ID: "long", Agent: mainbot, Content: strings.Repeat("核对。", 2500) + marker}
-	batch, result, err := synthesize(t.Context(), client, "", []wiki.Entry{doc})
+	batch, result, err := synthesize(t.Context(), client, "", []wiki.Entry{doc}, "Curate")
 	provider.Close()
 	if err != nil || requests < 2 || text.String() != doc.Content || len(batch) != 1 || *result.Insights != "Final guidance" {
 		t.Fatalf("incomplete synthesis (%d requests, %v)", requests, err)
+	}
+}
+
+func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
+	for _, concurrent := range []bool{false, true} {
+		t.Run(map[bool]string{false: "consolidate", true: "stale evidence"}[concurrent], func(t *testing.T) {
+			const owner = "local"
+			const principle = "Check each assumption against current evidence."
+			input := make(chan []wiki.Entry, 1)
+			answer := make(chan struct{})
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var q struct{ Messages []model.Message }
+				var payload struct{ WikiEntries []wiki.Entry }
+				if err := json.NewDecoder(r.Body).Decode(&q); err != nil || len(q.Messages) != 2 {
+					t.Error("invalid model request")
+					return
+				}
+				if err := json.Unmarshal([]byte(messageText(q.Messages[1])), &payload); err != nil {
+					t.Error(err)
+					return
+				}
+				select {
+				case input <- payload.WikiEntries:
+				case <-r.Context().Done():
+					return
+				}
+				select {
+				case <-answer:
+				case <-r.Context().Done():
+					return
+				}
+				changes := []obj{{"id": "old", "reason": "The latest observation corrects the calibration.", "content": "The optic needs blue calibration.", "wikiPath": "Atlas/calibration.md"}, {"id": "new", "reason": "The corrected file includes the new observation.", "remove": true}}
+				msg := model.Message{Role: "assistant", Calls: []model.Call{{ID: "tool", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": principle, "entries": changes})}}}}
+				json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": msg}}})
+			}))
+			defer provider.Close()
+			f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{BaseURL: provider.URL, Model: "curator", Window: 128000, Attempts: 1}, HTTP: provider.Client()})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := f.s.ensureMain(ctx, owner); err != nil {
+				t.Fatal(err)
+			}
+			var dream receipt
+			err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+				for _, file := range []wiki.Entry{{ID: "old", Path: "Notes/optics.md", Content: "The optic needs red calibration.", ReviewedAt: 3, Version: 1}, {ID: "new", Path: "Atlas/calibration.md", Content: "Recheck confirms blue calibration for the optic.", Version: 4}} {
+					file.Agent = mainbot
+					if err := wiki.Put(ctx, tx, owner, file); err != nil {
+						return err
+					}
+				}
+				id, err := f.s.dispatchSchedule(ctx, tx, schedule.Execution{Owner: owner, Agent: mainbot, Task: schedule.Task{Spec: schedule.Spec{Title: "Curate", Prompt: "Review updates"}, Builtin: true}})
+				if err != nil {
+					return err
+				}
+				dream, err = getReceipt(ctx, tx, owner, id)
+				if err != nil {
+					return err
+				}
+				return claimDecision(ctx, tx, owner, dream)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { _, err := f.s.dream(ctx, owner, dream); done <- err }()
+			select {
+			case batch := <-input:
+				if len(batch) != 2 || batch[0].ID != "new" || batch[1].ID != "old" {
+					t.Fatalf("expected new file then related old file, got %+v", batch)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if concurrent {
+				_, err = f.s.editKnowledge(ctx, owner, mainbot, "", "memory.edit", "USER", obj{"id": "old", "oldText": "red", "content": "green", "revision": 1, "version": 1, "reason": "New measurement"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(answer)
+			err = <-done
+			old, readErr := wiki.Get(ctx, f.db, owner, "old")
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			_, newErr := wiki.Get(ctx, f.db, owner, "new")
+			insights, readErr := injected(ctx, f.db, owner)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if concurrent {
+				if err == nil || newErr != nil || !strings.Contains(old.Content, "green") || insights != "" {
+					t.Fatalf("stale publication: %+v %v %q %v", old, newErr, insights, err)
+				}
+				return
+			}
+			if err != nil || !errors.Is(newErr, sql.ErrNoRows) || old.Path != "Atlas/calibration.md" || old.Content != "The optic needs blue calibration." || insights != principle {
+				t.Fatalf("consolidation: %+v %v %q %v", old, newErr, insights, err)
+			}
+			var audits int
+			if err = f.db.QueryRow("SELECT count(*) FROM harness_changes WHERE owner=$1", owner).Scan(&audits); err != nil || audits != 2 {
+				t.Fatalf("audit entries %d: %v", audits, err)
+			}
+		})
 	}
 }

@@ -16,7 +16,7 @@ Export `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and, if required by the provider
 
 ## Storage and credentials
 
-Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup.
+Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup. This wiki format requires a fresh database or an externally converted schema. Startup does not import older wiki or profile memory.
 
 Use the executable with `users create`, `list`, `reset`, `revoke` or `link` against the same database. [Access guide](../docs/guides/access.md)
 
@@ -26,7 +26,7 @@ The first model configuration uses the service environment. The Console stores l
 
 - Tool output snapshots are stored in `data/tool-outputs` under the state directory. Set `JAGENT_OUTPUT_DIR` to choose a persistent volume. Back up this volume together with the database.
 - Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
-- Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews and dreaming. Set `JAGENT_DREAM_TIME` to a local time in `HH:MM` format (default `03:00`). The running server schedules mainbot in its process timezone, which can be set with `TZ`. If the server is offline at that time, pending entries carry over to the next scheduled night. A dream that fails retries at least 15 minutes after the failure, up to 3 attempts for that night, including retries after midnight and before the next scheduled time. It does not start a second dream while one is still queued or running. Each review attempt uses the model HTTP timeout, with a two-minute fallback when unset. Set `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` for a shorter deadline.
+- Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews and dreaming. Configure mainbot’s built-in Dream schedule in **Agent Chat → Schedules**. It defaults to 03:00 in the server timezone, configurable with `TZ`. Custom schedules continue to run with learning disabled. Each review attempt uses the model HTTP timeout, with a two-minute fallback when unset. Set `JAGENT_PERSONAL_LEARNING_TIMEOUT_MS` for a shorter deadline.
 - `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
 - Run one host per application namespace. Optional `JAGENT_APPLICATION_ID` isolates deployments using a separate PostgreSQL schema or a namespaced SQLite filename. Use a distinct local credential output for each deployment. `JAGENT_DATASOURCE_MAX_POOL_SIZE` defaults to five PostgreSQL connections.
 

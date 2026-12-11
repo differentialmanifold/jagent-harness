@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Personal Agents](agents.md)
 
-The account has one searchable wiki, shared by every Agent the same way injected memory is. On upgrade, existing per-Agent wiki entries are kept, including duplicate paragraphs, and ordered by Agent id then their previous order. Blank entries are removed. Legacy profile text is still imported by paragraph, in Agent id order, and a paragraph that is already present keeps the earlier entry. Use the wiki for stable preferences and facts, Skills for reusable procedures, and tasks for unfinished work. Skills, conversations and learning reviews stay with the Agent that owns them.
+Every Agent in an account shares one searchable wiki. Reviewers, users and Agents publish Markdown files directly into it. Each save updates the BM25 index in the same transaction, so the file is immediately available to other sessions. Use directories such as `projects/atlas/` to group related files. Skills, conversations and learning reviews belong to the Agent that owns them.
 
 ## Try it
 
@@ -16,13 +16,13 @@ No introductory Skill is required to enable planning or tools. Private Skills ad
 
 | View | Use it to… |
 | --- | --- |
-| Knowledge → Wiki | Browse, search and edit the account wiki. The same entries appear for every Agent. Expand Injected memory to see shared insights |
+| Knowledge → Wiki | Browse the directory tree, open a file, search by keyword, or edit a file and its path. Expand Injected memory to see shared insights |
 | Knowledge → Skills & learning | Browse private Skills and their supporting resources |
 | Learning history → View change | Compare edits, follow source conversations, or undo the latest edit to a resource |
 | Search history | Find a phrase in this Agent's own conversations and projects and read nearby evidence |
 | Review latest answered problem | Review the most recently answered problem in the selected conversation |
 
-Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. A wiki edit appears in the learning history of the Agent that made it, because that history is paged by the Agent's own revision and also lists its private Skills. Undoing it changes the shared wiki, and it is refused when any Agent has a newer edit of that same entry. Replacing the whole wiki text cannot remove an entry written by another Agent. Reload before saving if another edit changed the revision. Each wiki entry holds up to 24,000 characters and 16 keywords. Blank paragraphs are not stored. Each Skill file holds up to 40,000 characters.
+Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. A wiki edit appears in the learning history of the Agent that made it, because that history is paged by the Agent's own revision and also lists its private Skills. Undoing it changes the shared wiki, and it is refused when any Agent has a newer edit of that same entry. Reload before saving if another edit changed the revision. Each wiki entry holds up to 24,000 characters and 16 keywords. Each Skill file holds up to 40,000 characters.
 
 History search matches literal phrases, including Chinese substrings, without an embedding service. It is useful when the relevant evidence is in another conversation or no longer in active model context. Other Agents' private history is excluded.
 
@@ -38,6 +38,14 @@ The reviewer receives bounded excerpts from the original question, related turns
 
 For each question, BM25 ranks the account wiki by matching words, keywords and topics. The index supports overlapping bigrams for Chinese, Japanese and Korean text. Personal chats and project sessions in the account receive up to four matching passages, including projects that are not assigned to an Agent. Weak matches are filtered, and a question with no qualifying matches adds no wiki text. The Wiki tab also supports broader keyword searches.
 
-At 03:00 in the server’s local timezone, mainbot opens a **Dreaming** chat under **Internal chats** for each active account with pending wiki entries. In batches, it assigns topics, refines keywords and updates a shared memory of up to 2,400 characters. The dreamer is instructed to retain only verified insights that apply across projects. All Agents and project sessions in that account receive those insights and the same wiki. The day counts only after the dream succeeds. A failure is retried at least 15 minutes after it fails, not after it was queued, up to 3 attempts for that night. Retries after midnight still count toward those 3, until the next scheduled time. A second dream is not started while one is still queued or running. If the server is offline at the scheduled time, pending entries carry over to the next night.
+By default, mainbot opens a dedicated **Dreaming** session at 03:00 in the server timezone. Dream reviews new files first, followed by changed files and older material. It reads related files together to consolidate duplicates, incorporate new evidence, correct errors and remove obsolete content. Each edit has an audit trail. A version check protects files changed while Dream was reading them.
+
+Dream also maintains up to 1,200 characters of injected memory. It selects transferable principles that can guide decisions across unrelated sessions. Project details belong in the searchable wiki. All personal Agents and Project sessions in the account receive the principles.
+
+## Scheduled tasks
+
+Open **Agent Chat → Schedules** to create a daily task at a server-local time or repeat a task every N minutes. Set its instructions, edit its cadence, or pause it. Agents can manage their own schedules through the `schedules` tool. A custom task starts a new conversation under the Agent that owns it. The built-in Dream schedule accepts edits and can be paused. It is protected from deletion.
+
+After downtime, an overdue schedule runs once when its Agent becomes available. Runs of the same schedule do not overlap. A failed Dream can retry after 15 minutes, up to three attempts before the next scheduled occurrence.
 
 The server host can configure automatic learning using the [Personal Agent settings](../../server/README.md). Foreground memory and Skill editing remain available when automatic learning is disabled.

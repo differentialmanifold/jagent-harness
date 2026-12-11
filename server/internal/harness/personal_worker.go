@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/differentialmanifold/jagent-harness/server/internal/schedule"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
@@ -112,6 +113,7 @@ func (s *Server) startPersonal() error {
 	return nil
 }
 func (s *Server) personalTick(ctx context.Context) error {
+	scheduleErr := schedule.DispatchDue(ctx, s.db, time.Now(), learningEnabled(), s.dispatchSchedule)
 	if err := s.dueTasks(ctx); err != nil {
 		return err
 	}
@@ -144,7 +146,7 @@ func (s *Server) personalTick(ctx context.Context) error {
 			dispatchErr = errors.Join(dispatchErr, err)
 		}
 	}
-	return errors.Join(dispatchErr, s.queueFinishedReviews(ctx))
+	return errors.Join(scheduleErr, dispatchErr, s.queueFinishedReviews(ctx))
 }
 
 func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {

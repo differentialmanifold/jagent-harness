@@ -186,14 +186,14 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		hidden, _ := args["hidden"].(bool)
 		return s.visibility(ctx, owner, str(args, "runnerId"), hidden)
 	case "agents.list":
-		agents, err := s.agents(ctx, owner, true)
+		agents, err := s.agents(ctx, owner)
 		return obj{"agents": agents, "mainbotAgentId": mainbot}, err
 	case "agents.create":
 		a := maps.Clone(args)
 		a["action"] = "create"
 		return s.agentAction(ctx, owner, j, a)
 	case "agents.read":
-		return getAgent(ctx, s.db, owner, agent)
+		return getProfile(ctx, s.db, owner, agent)
 	case "agents.tasks":
 		return s.cards(ctx, owner, agent)
 	case "agents.update":
@@ -207,11 +207,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err = json.Unmarshal([]byte(jsonString(args["changes"])), &p); err != nil {
 			return nil, invalid("Invalid profile changes")
 		}
-		var memory *string
-		if changes, _ := args["changes"].(obj); changes["memory"] != nil {
-			memory = &p.Memory
-		}
-		err = s.updateAgent(ctx, owner, &p, memory)
+		err = s.updateAgent(ctx, owner, &p)
 		return p, err
 	case "agents.tools":
 		p, err := getProfile(ctx, s.db, owner, agent)

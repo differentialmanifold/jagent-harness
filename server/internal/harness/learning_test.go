@@ -3,6 +3,7 @@ package harness
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -36,11 +37,21 @@ func newReviewFixture(t *testing.T, memory, skill, reply string) *reviewFixture 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	profile := agentProfile{ID: reviewAgent, Name: "Review Agent", Revision: 3, Enabled: true, Disabled: []string{}, Memory: memory}
+	profile := agentProfile{ID: reviewAgent, Name: "Review Agent", Revision: 3, Enabled: true, Disabled: []string{}}
 	if _, err = db.Exec("INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,$3,$4,true)", reviewOwner, reviewAgent, profile.Revision, jsonString(profile)); err != nil {
 		t.Fatal(err)
 	}
-	if err = migrateWiki(t.Context(), db); err != nil {
+	if err = store.Transaction(t.Context(), db, func(tx *sql.Tx) error {
+		for i, part := range strings.Split(memory, "\n\n") {
+			if part != "" {
+				id := fmt.Sprint(i)
+				if err := wiki.Put(t.Context(), tx, reviewOwner, wiki.Entry{Agent: reviewAgent, ID: id, Path: "Notes/" + id + ".md", Content: part, Version: int64(i + 1)}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	body := jsonString(model.Message{Role: "user", Content: "Deploy notes."})
@@ -98,13 +109,27 @@ func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 	return f.server.review(ctx, reviewOwner, r)
 }
 
-func (f *reviewFixture) profile(t *testing.T) agentProfile {
+func (f *reviewFixture) profile(t *testing.T) struct {
+	agentProfile
+	Memory string
+} {
 	t.Helper()
-	p, err := getAgent(t.Context(), f.db, reviewOwner, reviewAgent)
+	p, err := getProfile(t.Context(), f.db, reviewOwner, reviewAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	docs, err := wiki.List(t.Context(), f.db, reviewOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for _, d := range docs {
+		parts = append(parts, d.Content)
+	}
+	return struct {
+		agentProfile
+		Memory string
+	}{p, strings.Join(parts, "\n\n")}
 }
 
 func (f *reviewFixture) changes(t *testing.T) int {
@@ -183,7 +208,7 @@ func TestReviewAcceptsSupportedOperations(t *testing.T) {
 			name:       "memory.add",
 			memory:     "Keep this.",
 			op:         obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "Supported by evidence", "evidenceRef": 1},
-			wantMemory: "Keep this.\n\n[fact] added fact",
+			wantMemory: "Keep this.\n\nadded fact",
 		},
 		{
 			name:       "memory.edit",
@@ -390,11 +415,5 @@ func TestReviewerWikiKeywordsAndUndo(t *testing.T) {
 	search(0)
 	if got := f.profile(t).Memory; got != "Old project context." {
 		t.Fatalf("undo affected migrated entry: %q", got)
-	}
-	if err := migrateWiki(ctx, f.db); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.profile(t).Memory; got != "Old project context." {
-		t.Fatalf("migration replay: %q", got)
 	}
 }

@@ -551,6 +551,7 @@
               "type" : "string",
               "description" : "Private Skill file path, required for skills operations."
             },
+            "wikiPath" : {"type":"string","description":"Account-relative Markdown path for wiki writes."},
             "keywords" : {"type":"array","maxItems":16,"items":{"type":"string","maxLength":64}},
             "category" : {
               "type" : "string",

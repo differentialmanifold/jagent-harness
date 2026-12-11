@@ -19,7 +19,7 @@ func TestBM25Index(t *testing.T) {
 	put := func(owner, agent, id, content string, keywords ...string) {
 		t.Helper()
 		err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
-			return wiki.Put(ctx, tx, owner, wiki.Entry{Agent: agent, ID: id, Content: content, Keywords: keywords, Version: 1}, true)
+			return wiki.Put(ctx, tx, owner, wiki.Entry{Agent: agent, ID: id, Path: id + ".md", Content: content, Keywords: keywords, Version: 1})
 		})
 		if err != nil {
 			t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
-	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
 const mainbot = "agent_mainbot"
@@ -20,7 +19,6 @@ type agentProfile struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description"`
 	Instructions string   `json:"instructions"`
-	Memory       string   `json:"memory"`
 	Runner       string   `json:"runnerId,omitempty"`
 	Workspace    string   `json:"workspacePath,omitempty"`
 	Source       string   `json:"sourceWorkspace,omitempty"`
@@ -66,7 +64,6 @@ type receipt struct {
 	Error            string          `json:"error"`
 	Images           []imageRef      `json:"images,omitempty"`
 	Created          int64           `json:"createdAt"`
-	FailedAt         int64           `json:"failedAt,omitempty"`
 	ProjectRun       string          `json:"projectRunId,omitempty"`
 	Task             string          `json:"taskId,omitempty"`
 
@@ -83,6 +80,9 @@ func (s *Server) ensureMain(ctx context.Context, owner string) error {
 		}
 		n, err := res.RowsAffected()
 		if err != nil || n == 0 {
+			return err
+		}
+		if err := ensureDream(ctx, tx, owner); err != nil {
 			return err
 		}
 		_, err = newConversation(ctx, tx, owner, p.ID, "Chat 1")
@@ -117,9 +117,8 @@ func saveAgent(ctx context.Context, tx *sql.Tx, owner string, p *agentProfile) e
 	}
 	old := p.Revision
 	p.Revision++
-	stored := *p
-	stored.Memory = ""
-	res, err := tx.ExecContext(ctx, `INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,profile=excluded.profile,enabled=excluded.enabled WHERE harness_agents.revision=excluded.revision-1`, owner, p.ID, p.Revision, jsonString(stored), p.Enabled)
+
+	res, err := tx.ExecContext(ctx, `INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,profile=excluded.profile,enabled=excluded.enabled WHERE harness_agents.revision=excluded.revision-1`, owner, p.ID, p.Revision, jsonString(p), p.Enabled)
 	if err != nil {
 		return err
 	}
@@ -133,17 +132,11 @@ func saveAgent(ctx context.Context, tx *sql.Tx, owner string, p *agentProfile) e
 
 // Pausing the profile blocks future claims and stops active personal conversations.
 // Delegated project runs belong to their own sessions.
-func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile, memory *string) error {
+func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile) error {
 	var runs []string
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		if err := saveAgent(ctx, tx, owner, p); err != nil {
 			return err
-		}
-		if memory != nil {
-			if err := replaceWikiText(ctx, tx, owner, p.ID, *memory); err != nil {
-				return err
-			}
-			p.Memory = *memory
 		}
 		if p.Enabled {
 			return nil
@@ -313,17 +306,13 @@ func (s *Server) personalRoutes() {
 		return obj{"mainbotAgentId": mainbot, "mainbotRunnerId": nullableString(p.Runner)}, nil
 	})
 	s.personalRoute("GET /personal/agents", func(c *request, p agentProfile) (any, error) {
-		return s.agents(c.Context(), c.id(), c.URL.Query().Get("includeMemory") != "false")
+		return s.agents(c.Context(), c.id())
 	})
 	s.personalRoute("POST /personal/agents", func(c *request, _ agentProfile) (any, error) {
-		var input struct {
-			agentProfile
-			MemoryText *string `json:"memory"`
-		}
-		if err := c.body(&input); err != nil {
+		var p agentProfile
+		if err := c.body(&p); err != nil {
 			return nil, err
 		}
-		p := input.agentProfile
 		if p.ID == "" {
 			return nil, invalid("Ask mainbot to create an Agent")
 		}
@@ -345,7 +334,7 @@ func (s *Server) personalRoutes() {
 		}
 		p.Source, p.Version, p.RevisionID = old.Source, old.Version, old.RevisionID
 		p.Workspace = ""
-		err = s.updateAgent(c.Context(), c.id(), &p, input.MemoryText)
+		err = s.updateAgent(c.Context(), c.id(), &p)
 		return p, err
 	})
 	s.personalRoute("POST /personal/mainbot/setup", func(c *request, p agentProfile) (any, error) {
@@ -376,7 +365,7 @@ func (s *Server) personalRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return getAgent(c.Context(), s.db, c.id(), p.ID)
+		return getProfile(c.Context(), s.db, c.id(), p.ID)
 	})
 	s.personalRoute("GET "+base+"/conversations", func(c *request, p agentProfile) (any, error) {
 		rows, err := s.db.QueryContext(c.Context(), conversationsSQL+" ORDER BY c.created,c.id", c.id(), p.ID)
@@ -434,7 +423,7 @@ func (s *Server) personalRoutes() {
 	s.personalRoute("GET "+base+"/cards", func(c *request, p agentProfile) (any, error) { return s.cards(c.Context(), c.id(), p.ID) })
 	s.personalRoute("GET "+base+"/tools", func(c *request, p agentProfile) (any, error) { return personalCatalog(p), nil })
 }
-func (s *Server) agents(ctx context.Context, owner string, includeMemory bool) ([]agentProfile, error) {
+func (s *Server) agents(ctx context.Context, owner string) ([]agentProfile, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id FROM harness_agents WHERE owner=$1 ORDER BY id", owner)
 	if err != nil {
 		return nil, err
@@ -455,22 +444,9 @@ func (s *Server) agents(ctx context.Context, owner string, includeMemory bool) (
 		return nil, err
 	}
 	out := []agentProfile{}
-	var shared string
-	var loaded bool
 	for _, id := range ids {
 		p, err := getProfile(ctx, s.db, owner, id)
-		if err == nil && includeMemory {
-			if !loaded {
-				var docs []wiki.Entry
-				docs, err = wiki.List(ctx, s.db, owner)
-				if err != nil {
-					return nil, err
-				}
-				shared = wiki.Text(docs)
-				loaded = true
-			}
-			p.Memory = shared
-		}
+
 		if err != nil {
 			return nil, err
 		}
