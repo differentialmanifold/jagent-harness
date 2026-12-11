@@ -79,11 +79,16 @@ func (s *Server) ensureMain(ctx context.Context, owner string) error {
 			return err
 		}
 		n, err := res.RowsAffected()
-		if err != nil || n == 0 {
+		if err != nil {
 			return err
 		}
+		// Accounts that had mainbot before schedules shipped have no built-in
+		// Dream schedule yet. Create leaves an existing schedule alone.
 		if err := ensureDream(ctx, tx, owner); err != nil {
 			return err
+		}
+		if n == 0 {
+			return nil
 		}
 		_, err = newConversation(ctx, tx, owner, p.ID, "Chat 1")
 		return err

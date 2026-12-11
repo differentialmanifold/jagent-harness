@@ -84,6 +84,9 @@ func Open(ctx context.Context, address string) (*sql.DB, error) {
 			_, err = tx.ExecContext(ctx, schema)
 		}
 		if err == nil {
+			err = migrate(ctx, tx, driver)
+		}
+		if err == nil {
 			err = tx.Commit()
 		} else {
 			_ = tx.Rollback()
@@ -94,6 +97,32 @@ func Open(ctx context.Context, address string) (*sql.DB, error) {
 		return nil, fmt.Errorf("initialize %s database: %w", driver, err)
 	}
 	return db, nil
+}
+
+// migrate upgrades tables created by earlier releases. CREATE TABLE IF NOT
+// EXISTS leaves the shape of an existing table untouched, so columns added to
+// a released table need an explicit step here.
+func migrate(ctx context.Context, tx *sql.Tx, driver string) error {
+	// The wiki release added per-resource sequence numbers to harness_changes.
+	column := `SELECT EXISTS(SELECT 1 FROM pragma_table_info('harness_changes') WHERE name='resource')`
+	if driver == "postgres" {
+		column = `SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='harness_changes' AND column_name='resource')`
+	}
+	var present bool
+	if err := tx.QueryRowContext(ctx, column).Scan(&present); err != nil || present {
+		return err
+	}
+	for _, q := range []string{
+		`ALTER TABLE harness_changes ADD COLUMN resource TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE harness_changes ADD COLUMN sequence BIGINT NOT NULL DEFAULT 0`,
+		`UPDATE harness_changes SET sequence=(SELECT COUNT(*) FROM harness_changes older WHERE older.owner=harness_changes.owner AND older.resource=harness_changes.resource AND older.id<=harness_changes.id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS harness_changes_resource ON harness_changes(owner,resource,sequence)`,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func Transaction(ctx context.Context, db *sql.DB, run func(*sql.Tx) error) error {
