@@ -67,7 +67,7 @@
             },
             "timeoutSeconds" : {
               "type" : "integer",
-              "description" : "Request timeout, 1–3600 seconds."
+              "description" : "Model idle timeout, 1–3600 seconds."
             },
             "streamEnabled" : {
               "type" : "boolean",
@@ -161,7 +161,7 @@
             },
             "timeoutSeconds" : {
               "type" : "integer",
-              "description" : "Request timeout, 1–3600 seconds."
+              "description" : "Model idle timeout, 1–3600 seconds."
             },
             "streamEnabled" : {
               "type" : "boolean",

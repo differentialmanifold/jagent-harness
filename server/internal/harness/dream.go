@@ -199,9 +199,7 @@ func dreamMessages(insights string, docs []wiki.Entry, instruction string) []mod
 	return []model.Message{{Role: "system", Content: dreamPrompt}, {Role: "user", Content: jsonString(obj{"scheduleInstructions": instruction, "previousInsights": insights, "wikiEntries": docs})}}
 }
 func submitDream(ctx context.Context, client model.Client, insights string, docs []wiki.Entry, instruction string) (dreamResult, error) {
-	attempt, cancel := context.WithTimeout(ctx, reviewTimeout(client))
-	defer cancel()
-	reply, err := client.Complete(attempt, dreamMessages(insights, docs, instruction), []model.Tool{dreamTool}, func(string, string) {})
+	reply, err := client.Complete(ctx, dreamMessages(insights, docs, instruction), []model.Tool{dreamTool}, func(string, string) {})
 	if err != nil {
 		return dreamResult{}, err
 	}

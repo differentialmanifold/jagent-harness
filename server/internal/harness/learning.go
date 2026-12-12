@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -165,16 +164,6 @@ func reviewOperation(reply model.Message, e *reviewEvidence) (obj, error) {
 	return op, nil
 }
 
-func reviewTimeout(client model.Client) time.Duration {
-	if n, err := strconv.ParseInt(os.Getenv("JAGENT_PERSONAL_LEARNING_TIMEOUT_MS"), 10, 32); err == nil && n > 0 {
-		return time.Duration(n) * time.Millisecond
-	}
-	if d := model.ConfiguredTimeout(client.HTTP); d > 0 {
-		return d
-	}
-	return 2 * time.Minute
-}
-
 func (s *Server) finishReview(ctx context.Context, owner, target string, r receipt, op obj) (string, error) {
 	e := r.Review
 	j := job{Agent: mainbot, Request: submission{Session: r.Session, Run: r.Run}}
@@ -287,9 +276,7 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 	client.RequireTool = true
 	client.Config.Attempts = 1 // A review gets one further attempt across transport and format failures.
 	for attempt := 0; attempt < 2; attempt++ {
-		attemptCtx, cancel := context.WithTimeout(ctx, reviewTimeout(client))
-		reply, err := client.Complete(attemptCtx, msgs, []model.Tool{submitReviewTool}, func(string, string) {})
-		cancel()
+		reply, err := client.Complete(ctx, msgs, []model.Tool{submitReviewTool}, func(string, string) {})
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

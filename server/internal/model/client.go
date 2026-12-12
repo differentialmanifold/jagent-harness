@@ -24,6 +24,28 @@ type Function struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
+
+// Some compatible endpoints return a complete arguments object instead of
+// a JSON-encoded string. Keep the same representation for both forms.
+func (f *Function) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Name      string
+		Arguments json.RawMessage
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*f = Function{Name: wire.Name}
+	if len(wire.Arguments) == 0 {
+		return nil
+	}
+	if wire.Arguments[0] == '{' {
+		f.Arguments = string(wire.Arguments)
+		return nil
+	}
+	return json.Unmarshal(wire.Arguments, &f.Arguments)
+}
+
 type Call struct {
 	ID       string   `json:"id"`
 	Type     string   `json:"type"`
@@ -151,13 +173,18 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 		}
 		resp, err := c.HTTP.Do(req)
 		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			resp.Body = withIdleTimeout(resp.Body, c.HTTP, ctx)
 			return resp, key, nil
 		}
 		retry := true
 		if err == nil {
-			detail, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+			detail, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
+			if ctx.Err() != nil {
+				return nil, "", ctx.Err()
+			}
+			if readErr != nil {
+				return nil, "", readErr
+			}
 			// Some compatible providers only accept their default choice.
 			if (resp.StatusCode == 400 || resp.StatusCode == 422) && request["tool_choice"] != nil && strings.Contains(strings.ToLower(string(detail)), "tool_choice") {
 				delete(request, "tool_choice")
@@ -189,16 +216,20 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 
 func readReply(resp *http.Response, emit func(string, string)) (Reply, error) {
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 		return readStream(resp.Body, emit)
 	}
 	var result struct {
+		Error   json.RawMessage `json:"error"`
 		Choices []struct {
 			Message Message `json:"message"`
 		} `json:"choices"`
 		Usage *Usage `json:"usage"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&result); err != nil {
+		return Reply{}, err
+	}
+	if err := providerError(result.Error); err != nil {
 		return Reply{}, err
 	}
 	if len(result.Choices) == 0 {
@@ -214,21 +245,110 @@ func readReply(resp *http.Response, emit func(string, string)) (Reply, error) {
 	return Reply{msg, result.Usage}, nil
 }
 
+func providerError(raw json.RawMessage) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	if contextRejection(400, []byte(`{"error":`+string(raw)+"}")) {
+		return ErrContextLimit
+	}
+	return errors.New("provider reported an error")
+}
+
+// An SSE event can span multiple data lines. Accept complete JSON lines
+// without an intervening blank line as well, as some gateways emit them.
+func streamData(scanner *bufio.Scanner) (string, error) {
+	var data strings.Builder
+	for scanner.Scan() {
+		line := scanner.Text()
+		if name, ok := strings.CutPrefix(line, "event:"); ok && strings.TrimSpace(name) == "error" {
+			return "", errors.New("provider reported a stream error")
+		}
+		if line == "" && data.Len() > 0 {
+			break
+		}
+		value, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if data.Len() == 0 && (value == "[DONE]" || json.Valid([]byte(value))) {
+			return value, nil
+		}
+		if data.Len() > 0 {
+			data.WriteByte('\n')
+		}
+		if data.Len()+len(value) > 8<<20 {
+			return "", errors.New("model stream event exceeds size limit")
+		}
+		data.WriteString(value)
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	if data.Len() == 0 {
+		return "", io.EOF
+	}
+	return data.String(), nil
+}
+
+type streamCall struct {
+	Index *int `json:"index"`
+	Call
+}
+
+// Providers can identify fragments by index, ID, or both. Never combine
+// fragments when the stream leaves more than one possible destination.
+func mergeCall(calls []*streamCall, part streamCall) ([]*streamCall, error) {
+	var target *streamCall
+	if part.Index == nil && part.ID == "" {
+		if len(calls) > 1 {
+			return nil, errors.New("ambiguous tool call fragment")
+		}
+		if len(calls) == 1 {
+			target = calls[0]
+		}
+	} else {
+		for _, call := range calls {
+			indexed := call.Index != nil && part.Index != nil
+			identified := call.ID != "" && part.ID != ""
+			if indexed && *call.Index == *part.Index || identified && call.ID == part.ID {
+				if target != nil || indexed && *call.Index != *part.Index || identified && call.ID != part.ID {
+					return nil, errors.New("conflicting streamed tool call identity")
+				}
+				target = call
+			}
+		}
+	}
+	if target == nil {
+		part.Type = "function"
+		return append(calls, &part), nil
+	}
+	if part.Index != nil {
+		target.Index = part.Index
+	}
+	if part.ID != "" {
+		target.ID = part.ID
+	}
+	target.Function.Name += part.Function.Name
+	target.Function.Arguments += part.Function.Arguments
+	return calls, nil
+}
+
 func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 8192), 8<<20)
 	var content, reason strings.Builder
-	calls := map[int]*Call{}
+	var calls []*streamCall
 	var reply Reply
 	complete := false
-	for scanner.Scan() {
-		data, ok := strings.CutPrefix(scanner.Text(), "data:")
-		if !ok {
-			continue
+	for {
+		data, err := streamData(scanner)
+		if err == io.EOF {
+			break
 		}
-		data = strings.TrimSpace(data)
-		if data == "" {
-			continue
+		if err != nil {
+			return reply, err
 		}
 		if data == "[DONE]" {
 			complete = true
@@ -238,12 +358,9 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 			Choices []struct {
 				Finish string `json:"finish_reason"`
 				Delta  struct {
-					Content string `json:"content"`
-					Reason  string `json:"reasoning_content"`
-					Calls   []struct {
-						Index int `json:"index"`
-						Call
-					} `json:"tool_calls"`
+					Content string       `json:"content"`
+					Reason  string       `json:"reasoning_content"`
+					Calls   []streamCall `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *Usage          `json:"usage"`
@@ -252,11 +369,8 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			return reply, err
 		}
-		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-			if contextRejection(400, []byte(data)) {
-				return reply, ErrContextLimit
-			}
-			return reply, errors.New("provider reported a stream error")
+		if err := providerError(chunk.Error); err != nil {
+			return reply, err
 		}
 		if chunk.Usage != nil {
 			reply.Usage = chunk.Usage
@@ -278,30 +392,25 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 			emit("message_reasoning_update", delta.Reason)
 		}
 		for _, part := range delta.Calls {
-			call := calls[part.Index]
-			if call == nil {
-				call = &Call{Type: "function"}
-				calls[part.Index] = call
+			calls, err = mergeCall(calls, part)
+			if err != nil {
+				return reply, err
 			}
-			call.ID += part.ID
-			call.Function.Name += part.Function.Name
-			call.Function.Arguments += part.Function.Arguments
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return reply, err
 	}
 	if !complete {
 		return reply, io.ErrUnexpectedEOF
 	}
 	reply.Message = Message{Role: "assistant", Content: content.String(), Reasoning: reason.String()}
-	indexes := make([]int, 0, len(calls))
-	for i := range calls {
-		indexes = append(indexes, i)
-	}
-	sort.Ints(indexes)
-	for _, i := range indexes {
-		reply.Message.Calls = append(reply.Message.Calls, *calls[i])
+	sort.SliceStable(calls, func(i, j int) bool {
+		a, b := calls[i].Index, calls[j].Index
+		return a != nil && (b == nil || *a < *b)
+	})
+	for i, call := range calls {
+		if call.ID == "" {
+			call.ID = fmt.Sprintf("call_stream_%d", i)
+		}
+		reply.Message.Calls = append(reply.Message.Calls, call.Call)
 	}
 	return reply, nil
 }

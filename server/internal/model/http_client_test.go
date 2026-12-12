@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/idlehttp"
 )
 
 func TestHTTPClientIdleTimeout(t *testing.T) {
@@ -70,7 +72,7 @@ func TestHTTPClientIdleTimeout(t *testing.T) {
 		start := time.Now()
 		_, err := client.Complete(ctx, messages, nil, func(string, string) {})
 		elapsed := time.Since(start)
-		var idleErr *idleTimeoutError
+		var idleErr *idlehttp.TimeoutError
 		if !errors.As(err, &idleErr) || !netTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("stalled body after %s: %v", elapsed, err)
 		}
@@ -94,7 +96,7 @@ func TestHTTPClientIdleTimeout(t *testing.T) {
 		start := time.Now()
 		_, err := client.Complete(ctx, messages, nil, func(string, string) {})
 		elapsed := time.Since(start)
-		if !netTimeout(err) || errors.As(err, new(*idleTimeoutError)) {
+		if !netTimeout(err) || errors.As(err, new(*idlehttp.TimeoutError)) {
 			t.Fatalf("stalled headers after %s: %v", elapsed, err)
 		}
 		if elapsed < idle/2 || elapsed > 5*idle {
@@ -188,4 +190,46 @@ func writeSSE(w http.ResponseWriter, data string) {
 func netTimeout(err error) bool {
 	var timeout net.Error
 	return errors.As(err, &timeout) && timeout.Timeout()
+}
+
+func TestStreamEventsAndToolIdentity(t *testing.T) {
+	body := strings.Join([]string{
+		`data: {"choices":[`,
+		`data: {"delta":{"tool_calls":[{"id":"one","function":{"name":"first","arguments":"{"}},{"id":"two","function":{"name":"second","arguments":{"value":2}}}]}}]}`,
+		"",
+		`data: {"choices":[{"delta":{"tool_calls":[{"id":"one","index":0,"function":{"arguments":"}"}}]}}]}`,
+		"",
+		"data: [DONE]",
+	}, "\n")
+	reply, err := readStream(strings.NewReader(body), func(string, string) {})
+	calls := reply.Message.Calls
+	if err != nil || len(calls) != 2 || calls[0].ID != "one" || calls[0].Function.Arguments != "{}" || calls[1].Function.Arguments != `{"value":2}` {
+		t.Fatalf("reconstructed tool calls: %+v %v", calls, err)
+	}
+	for _, bad := range []string{
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a"},{"index":0,"id":"b"}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"id":"a"},{"id":"b"},{"function":{"arguments":"{}"}}]}}]}`,
+		"event: error\ndata: {}",
+	} {
+		if _, err = readStream(strings.NewReader(bad+"\n\ndata: [DONE]\n\n"), func(string, string) {}); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestStalledErrorBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusBadRequest)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	client := idleModelClient(server.URL, 300*time.Millisecond, 1)
+	_, err := client.Complete(ctx, nil, nil, func(string, string) {})
+	if !errors.As(err, new(*idlehttp.TimeoutError)) {
+		t.Fatalf("error body: %v", err)
+	}
 }

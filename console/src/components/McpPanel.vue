@@ -87,7 +87,7 @@
             <div><dt>Transport</dt><dd>{{ selectedServer.config.transport }}</dd></div>
             <div><dt>Protocol</dt><dd>{{ selectedServer.protocolVersion || '-' }}</dd></div>
             <div><dt>Connect timeout</dt><dd>{{ selectedServer.config.connectTimeoutSeconds }}s</dd></div>
-            <div><dt>Request timeout</dt><dd>{{ selectedServer.config.requestTimeoutSeconds }}s</dd></div>
+            <div><dt>Request idle timeout</dt><dd>{{ selectedServer.config.requestTimeoutSeconds }}s</dd></div>
             <div><dt>Tool loading</dt><dd>
               <el-select v-model="serverExposureDraft" aria-label="MCP tool loading mode">
                 <el-option label="Always available" value="eager" />

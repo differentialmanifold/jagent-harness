@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStreamableSessionAndPagination(t *testing.T) {
@@ -68,5 +69,22 @@ func TestStreamableSessionAndPagination(t *testing.T) {
 	result, err := c.Call(context.Background(), "second", map[string]any{})
 	if err != nil || !strings.Contains(string(result), "verified") {
 		t.Fatalf("call %s %v", result, err)
+	}
+}
+
+func TestMCPKeepsProgressingResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for range 7 {
+			fmt.Fprint(w, ": progress\n\n")
+			w.(http.Flusher).Flush()
+			time.Sleep(200 * time.Millisecond)
+		}
+		fmt.Fprint(w, "data: {\"id\":1,\"result\":{}}\n\n")
+	}))
+	defer server.Close()
+	client := New(Config{URL: server.URL, Connect: 2, Timeout: 1})
+	if _, err := client.exchange(t.Context(), "tools/call", nil, false); err != nil {
+		t.Fatal(err)
 	}
 }

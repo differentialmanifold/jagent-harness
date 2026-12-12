@@ -1,7 +1,9 @@
 package harness
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -11,7 +13,6 @@ import (
 )
 
 func TestProfileTimeoutStaysIdleAcrossARun(t *testing.T) {
-	t.Setenv("JAGENT_PERSONAL_LEARNING_TIMEOUT_MS", "")
 	ctx := t.Context()
 	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "harness.db"))
 	if err != nil {
@@ -62,7 +63,39 @@ func TestProfileTimeoutStaysIdleAcrossARun(t *testing.T) {
 	if err = restored.HTTP.CheckRedirect(req, nil); err != http.ErrUseLastResponse {
 		t.Fatalf("redirect policy: %v", err)
 	}
-	if reviewTimeout(restored) != 9*time.Second {
-		t.Fatalf("review deadline %s", reviewTimeout(restored))
+}
+
+func TestBackgroundModelStreamsUseIdleLimit(t *testing.T) {
+	for _, name := range []string{"submit_review", "submit_dream"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for range 7 {
+					fmt.Fprint(w, ": working\n\n")
+					w.(http.Flusher).Flush()
+					time.Sleep(200 * time.Millisecond)
+				}
+				args := `{"action":"none"}`
+				if name == "submit_dream" {
+					args = `{"insights":"Test assumptions."}`
+				}
+				call := model.Call{ID: "test", Type: "function", Function: model.Function{Name: name, Arguments: args}}
+				fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", jsonString(obj{"choices": []obj{{"delta": obj{"tool_calls": []model.Call{call}}}}}))
+			}))
+			defer provider.Close()
+			client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "test", Stream: true, Window: 128000, Attempts: 1}, HTTP: model.NewHTTPClient(time.Second, provider.Client())}
+			if name == "submit_review" {
+				f := newReviewFixture(t, "", "", "")
+				f.server.model = client
+				if _, err := f.review(t, f.defaultEvidence()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := submitDream(t.Context(), client, "", nil, "Curate"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
