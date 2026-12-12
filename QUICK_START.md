@@ -38,7 +38,7 @@ Open **Knowledge → Wiki** to see saved project notes. Open **Schedules** to ch
 
 On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
 
-On the frontend host, install Node.js 22.18+ and extract `jagent-console-3.0.1.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mts`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
+On the frontend host, install Node.js 22.18+ and extract the matching `jagent-console-<version>.zip` from the same release, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mts`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
 
 On the execution machine, install the Runner once. Run:
 
