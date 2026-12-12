@@ -47,14 +47,15 @@
     </el-dialog>
   </section>
 </template>
-<script setup>
+<script setup lang="ts">
+import type { Runner, RunnerDetail } from '../types.ts'
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { ElCheckbox } from 'element-plus'
-import { request } from '../api/http.js'
+import { errorText, request } from '../api/http.ts'
 
-const runners = ref([]), mainbotRunnerId = ref(''), includeHidden = ref(false)
+const runners = ref<Runner[]>([]), mainbotRunnerId = ref(''), includeHidden = ref(false)
 const loading = ref(false), error = ref(''), pending = ref('')
-const detailOpen = ref(false), detailName = ref(''), detail = ref(null), detailError = ref('')
+const detailOpen = ref(false), detailName = ref(''), detail = ref<RunnerDetail | null>(null), detailError = ref('')
 const query = ref('')
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -71,32 +72,32 @@ async function load() {
   error.value = ''
   try {
     const [rows, defaults] = await Promise.all([
-      request('/api/v1/runners' + (includeHidden.value ? '?includeHidden=true' : '')),
-      request('/api/v1/personal/defaults').catch(() => null),
+      request<Runner[]>('/api/v1/runners' + (includeHidden.value ? '?includeHidden=true' : '')),
+      request<{ mainbotRunnerId?: string }>('/api/v1/personal/defaults').catch(() => null),
     ])
     if (version !== loadVersion) return
     runners.value = rows
     mainbotRunnerId.value = defaults?.mainbotRunnerId || ''
   } catch (e) {
-    if (version === loadVersion) error.value = e.message
+    if (version === loadVersion) error.value = errorText(e)
   } finally {
     if (version === loadVersion) loading.value = false
   }
 }
-async function inspect(runner) {
+async function inspect(runner: Runner) {
   const version = ++detailVersion
   detailOpen.value = true
   detailName.value = runner.name
   detail.value = null
   detailError.value = ''
   try {
-    const result = await request('/api/v1/runners/' + encodeURIComponent(runner.runnerId))
+    const result = await request<RunnerDetail>('/api/v1/runners/' + encodeURIComponent(runner.runnerId))
     if (version === detailVersion) detail.value = result
   } catch (e) {
-    if (version === detailVersion) detailError.value = e.message
+    if (version === detailVersion) detailError.value = errorText(e)
   }
 }
-async function setHidden(runner, hidden) {
+async function setHidden(runner: Runner, hidden: boolean) {
   pending.value = runner.runnerId
   error.value = ''
   try {
@@ -104,7 +105,7 @@ async function setHidden(runner, hidden) {
       method: 'PUT', body: JSON.stringify({ hidden }),
     })
     await load()
-  } catch (e) { error.value = e.message }
+  } catch (e) { error.value = errorText(e) }
   finally { pending.value = '' }
 }
 onMounted(load)

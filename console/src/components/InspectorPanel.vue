@@ -69,7 +69,9 @@
   </aside>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Metadata } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, ref } from 'vue'
 import FinalPromptPanel from './FinalPromptPanel.vue'
 
@@ -77,15 +79,15 @@ const activeTab = ref('preview')
 
 const props = defineProps({
   sessionId: { type: String, required: true },
-  provider: { type: Object, default: null },
-  tools: { type: Array, required: true },
-  agentContext: { type: Object, default: null }
+  provider: { type: Object as PropType<Metadata | null>, default: null },
+  tools: { type: Array as PropType<Metadata[]>, required: true },
+  agentContext: { type: Object as PropType<Metadata | null>, default: null }
 })
 
-const scopeLabel = scope => ({ global: 'Project defaults', 'agent-global': 'Agent defaults', project: 'Project', agent: 'Agent' })[scope] || scope || 'Provider'
+const scopeLabel = (scope: string) => ({ global: 'Project defaults', 'agent-global': 'Agent defaults', project: 'Project', agent: 'Agent' } as Record<string, string>)[scope] || scope || 'Provider'
 
 const promptFiles = computed(() => props.agentContext?.promptFiles || [])
-const loadedPromptFiles = computed(() => promptFiles.value.filter((file) => file.exists))
+const loadedPromptFiles = computed(() => promptFiles.value.filter((file: Metadata) => file.exists))
 const skills = computed(() => props.agentContext?.skills || [])
 const agentConfigRoot = computed(() => props.agentContext?.configRoot || '-')
 </script>

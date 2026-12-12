@@ -82,19 +82,21 @@
   </aside>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Agent, Project, Session, Metadata } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
 import ChatActions from './ChatActions.vue'
 import { Folder, FolderOpened, MoreFilled, Plus, User, Cpu, CaretBottom, Check } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { writeClipboard } from '../utils/clipboard'
+import { writeClipboard } from '../utils/clipboard.ts'
 
 const props = defineProps({
   ownerId: { type: String, default: '' },
-  agents: { type: Array, default: () => [] },
-  projectGroups: { type: Array, required: true },
+  agents: { type: Array as PropType<Agent[]>, default: () => [] },
+  projectGroups: { type: Array as PropType<Project[]>, required: true },
   currentProjectKey: { type: String, required: true },
-  currentSession: { type: Object, default: null },
+  currentSession: { type: Object as PropType<Metadata | null>, default: null },
   running: { type: Boolean, required: true }
 })
 
@@ -111,7 +113,7 @@ const emit = defineEmits([
 ])
 
 const ownerName = computed(() => props.ownerId ? props.agents.find(a => a.id === props.ownerId)?.name || 'Agent' : 'Personal')
-const collapsedProjectKeys = ref([])
+const collapsedProjectKeys = ref<string[]>([])
 
 watch(
   () => [props.currentProjectKey, props.projectGroups],
@@ -122,7 +124,7 @@ watch(
   { immediate: true }
 )
 
-function toggleProject(project) {
+function toggleProject(project: Project) {
   if (isCollapsed(project.key)) {
     collapsedProjectKeys.value = collapsedProjectKeys.value.filter((key) => key !== project.key)
     emit('select-project', project)
@@ -131,7 +133,7 @@ function toggleProject(project) {
   }
 }
 
-function selectSession(sessionId) {
+function selectSession(sessionId: string) {
   const project = props.projectGroups.find((item) => item.sessions.some((session) => session.sessionId === sessionId))
   if (project) {
     collapsedProjectKeys.value = collapsedProjectKeys.value.filter((key) => key !== project.key)
@@ -139,19 +141,19 @@ function selectSession(sessionId) {
   emit('select-session', sessionId)
 }
 
-function isCollapsed(projectKey) {
+function isCollapsed(projectKey: string) {
   return collapsedProjectKeys.value.includes(projectKey)
 }
 
-function projectTitle(project) {
+function projectTitle(project: Project) {
   return project.pathLabel ? `${project.name}\n${project.pathLabel}` : project.name
 }
 
-function runProjectAction(action, project) {
+function runProjectAction(action: 'create-session' | 'rename-project' | 'remove-project', project: Project) {
   emit(action, project)
 }
 
-async function copyProjectPath(project) {
+async function copyProjectPath(project: Project) {
   if (!project.workspacePath) return
   try {
     await writeClipboard(project.workspacePath)
@@ -161,7 +163,7 @@ async function copyProjectPath(project) {
   }
 }
 
-function runChatAction(action, session) {
+function runChatAction(action: 'rename-chat' | 'remove-chat', session: Session) {
   emit(action, session)
 }
 </script>

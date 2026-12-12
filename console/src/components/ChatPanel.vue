@@ -133,17 +133,19 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Metadata, ImageAttachment, Message, PendingInput } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Close, Picture, Top } from '@element-plus/icons-vue'
 import ContextUsageIndicator from './ContextUsageIndicator.vue'
 import ModelSelector from './ModelSelector.vue'
 import MessageItem from './MessageItem.vue'
 import CompletedReply from './CompletedReply.vue'
-import { groupCompletedReplies } from '../utils/chatTimeline'
-import { restoreReadingPosition } from '../utils/scrollRestore'
+import { groupCompletedReplies } from '../utils/chatTimeline.ts'
+import { restoreReadingPosition } from '../utils/scrollRestore.ts'
 import ComposerInput from './ComposerInput.vue'
-import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images'
+import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images.ts'
 
 const props = defineProps({
   modelId: { type: String, default: '' },
@@ -156,23 +158,23 @@ const props = defineProps({
   allowQueue: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   placeholder: { type: String, default: '' },
-  currentSession: { type: Object, default: null },
-  messages: { type: Array, required: true },
-  provider: { type: Object, default: null },
+  currentSession: { type: Object as PropType<Metadata | null>, default: null },
+  messages: { type: Array as PropType<Message[]>, required: true },
+  provider: { type: Object as PropType<Metadata | null>, default: null },
   statusText: { type: String, required: true },
   running: { type: Boolean, required: true },
   stopping: { type: Boolean, required: true },
   stopReady: { type: Boolean, required: true },
-  activeRunId: { type: String, default: '' },
-  pendingInputs: { type: Array, default: () => [] },
+  activeRunId: { type: String as PropType<string | null>, default: '' },
+  pendingInputs: { type: Array as PropType<PendingInput[]>, default: () => [] },
   submittingInput: { type: Boolean, default: false },
   messageRevision: { type: Number, default: 0 },
-  contextUsage: { type: Object, default: null },
+  contextUsage: { type: Object as PropType<Metadata | null>, default: null },
   draft: { type: String, required: true },
-  draftImages: { type: Array, default: () => [] },
+  draftImages: { type: Array as PropType<ImageAttachment[]>, default: () => [] },
   addingImages: { type: Boolean, default: false },
   imageError: { type: String, default: '' },
-  readingPositions: Map,
+  readingPositions: Map as PropType<Map<string, { id: string; offset: number }>>,
   historyReady: Boolean,
   loadHistoryPage: Function,
   hasEarlier: Boolean,
@@ -191,15 +193,15 @@ const emit = defineEmits([
   'load-earlier'
 ])
 const AUTO_SCROLL_THRESHOLD_PX = 16
-const messagesEl = ref(null)
-const imageInputEl = ref(null)
+const messagesEl = ref<HTMLElement | null>(null)
+const imageInputEl = ref<HTMLInputElement | null>(null)
 // Personal chat is keyed by session. Its parent retains only the row key and
 // viewport offset when the panel unmounts.
 const sessionId = props.currentSession?.sessionId
 let saved = props.readingPositions?.get(sessionId)
 let restoring = false
 const autoFollowMessages = ref(!saved)
-let scrollFrame = null
+let scrollFrame: number | null = null
 let lastScrollTop = 0
 
 const visibleMessages = computed(() => props.messages.filter((message) => {
@@ -244,9 +246,9 @@ function rememberPosition() {
     return
   }
   const top = el.getBoundingClientRect().top
-  for (const row of el.querySelectorAll('[data-entry]')) {
+  for (const row of el.querySelectorAll<HTMLElement>('[data-entry]')) {
     const rect = row.getBoundingClientRect()
-    if (rect.bottom > top) {
+    if (row.dataset.entry && rect.bottom > top) {
       props.readingPositions.set(sessionId, { id: row.dataset.entry, offset: rect.top - top })
       return
     }
@@ -254,7 +256,7 @@ function rememberPosition() {
 }
 
 function cancelRestore() {
-  saved = null
+  saved = undefined
 }
 
 watch(() => [props.historyReady, props.active, messagesEl.value], async () => {
@@ -273,14 +275,14 @@ watch(() => [props.historyReady, props.active, messagesEl.value], async () => {
       return true
     },
     async loadPage() {
-      if (!props.hasEarlier || !await props.loadHistoryPage()) return false
+      if (!props.hasEarlier || !await props.loadHistoryPage?.()) return false
       await nextTick()
       return true
     }
   })
   restoring = false
   if (cancelled()) return
-  saved = null
+  saved = undefined
   if (!found) scrollMessagesToBottom({ force: true })
 }, { flush: 'post' })
 
@@ -327,7 +329,7 @@ function submit() {
   emit('send')
 }
 
-function handleKeydown(event) {
+function handleKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter') return
   if (event.shiftKey || event.isComposing || event.keyCode === 229) return
   event.preventDefault()
@@ -339,8 +341,9 @@ function openImagePicker() {
   imageInputEl.value?.click()
 }
 
-function handleImageSelection(event) {
-  const files = Array.from(event.target?.files || [])
+function handleImageSelection(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return
+  const files = Array.from(event.target.files || [])
   if (files.length > 0) {
     emit('addImages', files)
   }
@@ -349,7 +352,7 @@ function handleImageSelection(event) {
   }
 }
 
-function handlePaste(event) {
+function handlePaste(event: ClipboardEvent) {
   if (!props.allowImages) return
   const files = Array.from(event.clipboardData?.files || [])
     .filter((file) => String(file.type || '').startsWith('image/'))
@@ -359,11 +362,11 @@ function handlePaste(event) {
   emit('addImages', files)
 }
 
-function pendingImageCount(input) {
+function pendingImageCount(input: PendingInput) {
   return Array.isArray(input?.images) ? input.images.length : 0
 }
 
-function pendingInputTitle(input) {
+function pendingInputTitle(input: PendingInput) {
   const content = String(input?.content || '').trim()
   return content || imageCountLabel(pendingImageCount(input))
 }
@@ -384,7 +387,7 @@ function handleMessagesScroll() {
   }
 }
 
-function scrollMessagesToBottom(options = {}) {
+function scrollMessagesToBottom(options: { force?: boolean } = {}) {
   if (!props.active) return
   if (!options.force && !autoFollowMessages.value) return
   if (scrollFrame) return
@@ -400,11 +403,11 @@ function scrollMessagesToBottom(options = {}) {
   })
 }
 
-function isAtBottom(el) {
+function isAtBottom(el: HTMLElement) {
   return distanceToBottom(el) <= AUTO_SCROLL_THRESHOLD_PX
 }
 
-function distanceToBottom(el) {
+function distanceToBottom(el: HTMLElement) {
   return el.scrollHeight - el.scrollTop - el.clientHeight
 }
 
@@ -420,13 +423,13 @@ watch(() => props.prependRevision, async () => {
   const el = messagesEl.value
   if (!el || saved || autoFollowMessages.value) return
   const top = el.getBoundingClientRect().top
-  const anchor = Array.from(el.querySelectorAll('[data-entry]')).find(row => row.getBoundingClientRect().bottom > top)
+  const anchor = Array.from(el.querySelectorAll<HTMLElement>('[data-entry]')).find(row => row.getBoundingClientRect().bottom > top)
   const anchorTop = anchor?.getBoundingClientRect().top
   const height = el.scrollHeight
   const scrollTop = el.scrollTop
   await nextTick()
   if (el !== messagesEl.value || autoFollowMessages.value) return
-  if (anchor?.isConnected) el.scrollTop += anchor.getBoundingClientRect().top - anchorTop
+  if (anchor?.isConnected && anchorTop !== undefined) el.scrollTop += anchor.getBoundingClientRect().top - anchorTop
   else el.scrollTop = scrollTop + el.scrollHeight - height
   lastScrollTop = el.scrollTop
 })

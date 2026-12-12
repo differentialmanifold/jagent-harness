@@ -172,7 +172,9 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { EditorPanel, Project } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, inject, markRaw, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { ArrowRight, CaretBottom, Close, Connection, Document, Files, FolderOpened, Menu, SetUp, View } from '@element-plus/icons-vue'
@@ -189,7 +191,7 @@ const personalAccess = inject('personalAccess', ref(false))
 const props = defineProps({
   mode: { type: String, default: 'project' },
   sessionId: { type: String, default: '' },
-  projectGroups: { type: Array, required: true },
+  projectGroups: { type: Array as PropType<Project[]>, required: true },
   currentProjectKey: { type: String, default: '' },
   mcpAvailable: { type: Boolean, default: false }
 })
@@ -199,7 +201,7 @@ defineEmits(['changed', 'rename-project'])
 const activeItem = ref(props.mode === 'global' ? 'system-models' : 'general')
 const globalScopes = [{ scope: 'global', label: 'Project defaults' }, { scope: 'agent-global', label: 'Agent defaults' }]
 const selectedProjectKey = ref('')
-const activePanelRef = ref(null)
+const activePanelRef = ref<EditorPanel | null>(null)
 const mobileNavOpen = ref(false)
 const projectSelectionTouched = ref(false)
 
@@ -277,7 +279,7 @@ watch(
   { immediate: true, deep: true }
 )
 
-async function navigate(item) {
+async function navigate(item: string) {
   if (item === activeItem.value) {
     mobileNavOpen.value = false
     return
@@ -288,7 +290,7 @@ async function navigate(item) {
   mobileNavOpen.value = false
 }
 
-async function selectProjectContext(projectKey) {
+async function selectProjectContext(projectKey: string) {
   if (projectKey === selectedProjectKey.value) return
   if (!await confirmDiscard()) return
   projectSelectionTouched.value = true

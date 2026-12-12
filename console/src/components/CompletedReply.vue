@@ -10,10 +10,10 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import MessageItem from './MessageItem.vue'
-import { formatDuration } from '../utils/format'
+import { formatDuration } from '../utils/format.ts'
 
 const props = defineProps({ entry: { type: Object, required: true } })
 const duration = computed(() => formatDuration(props.entry.duration))

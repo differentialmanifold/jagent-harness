@@ -8,7 +8,7 @@ The Go Harness and Node Runner exchange the JSON types specified in this directo
 
 Reference materials: [OpenAPI](openapi.json), [JSON Schema](schema.json), and [fixtures](fixtures/). The API prefix is `/api/v1`. The standard server requires `Authorization: Bearer <user-token>` for API clients. Browsers use individually revocable session cookies; business APIs return `503 MAINBOT_OFFLINE` while the user's mainbot Runner is offline, without signing the browser out; see [personal access](../docs/guides/access.md).
 
-The JSON files in `fixtures/` are protocol test samples: user messages, tool results, responses, stream events, runner registration, and polling. `schema.test.mjs` checks them against the JSON Schema during CI and release validation. They are not runtime configuration or installed tool implementations. Run `npm ci --prefix protocol` and `npm test --prefix protocol` from the repository root to validate them.
+The JSON files in `fixtures/` are protocol test samples: user messages, tool results, responses, stream events, runner registration, and polling. `schema.test.mts` checks them against the JSON Schema during CI and release validation. They are not runtime configuration or installed tool implementations. Run `npm ci --prefix protocol` and `npm test --prefix protocol` from the repository root to validate them.
 
 ## Coding Runner source discovery
 

@@ -4,7 +4,7 @@
 
 JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话的个人 Agent，能记住之前的工作，在多次对话之间持续推进同一个目标。你可以在网页或飞书里直接告诉它想完成什么。需要读文件、改代码或运行命令时，mainbot 会创建或复用 Project，检查执行结果，再回到原对话向你汇报。
 
-导出模型环境变量后，运行 `make run` 可构建并启动 Go Harness。需要同时运行 Console 和 Runner 时，使用 `node scripts/start.mjs local`。[Go 服务端](server/README.md)
+导出模型环境变量后，运行 `make run` 可构建并启动 Go Harness。要同时启动 Harness、Console 和 Runner，请安装 Node.js 22.18 或更高版本，然后运行 `node scripts/start.mts local`。[Go 服务端](server/README.md)
 
 ## 整体架构
 
@@ -21,7 +21,7 @@ JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话
 ## 第一次和 mainbot 对话
 
 1. 在源码仓库中，将 `.env.example` 复制为 `.env.local`，填入模型名称和服务地址。[运行环境和模型配置](QUICK_START.md#install-and-start)
-2. 运行 `node scripts/start.mjs local`。本地启动器打开控制台后，进入 **Agents → mainbot → Chat**。
+2. 运行 `node scripts/start.mts local`。本地启动器打开控制台后，进入 **Agents → mainbot → Chat**。
 3. 发一个能当场核对结果的请求：
 
    > 帮我在新工作目录准备一份发布清单。把“运行测试”和“写发布说明”写入 CHECKLIST.md，勾选“运行测试”，再读回文件，告诉我文件路径和剩下的一项。

@@ -4,14 +4,14 @@
 
 | Where you run it | What to start | Command |
 | --- | --- | --- |
-| One computer | Harness, web Console and Coding Runner | `node scripts/start.mjs local` |
+| One computer | Harness, web Console and Coding Runner | `node scripts/start.mts local` |
 | Harness host | Go executable | `./jagent-server` |
-| Frontend host | Extracted Console and API proxy | `node serve.mjs` |
+| Frontend host | Extracted Console and API proxy | `node serve.mts` |
 | Machine with the files or tools | Node.js Coding Runner | `jagent runner --server <url> --credentials <file>` |
 
 ## Install and start
 
-For a local source launch, use Go (see `server/go.mod`) and Node.js 22.12+ or 20.19+. Windows users need Git for Windows for the Runner’s `bash` tool. [Release assets](https://github.com/differentialmanifold/jagent-harness/releases)
+For a local source launch, use Go (see `server/go.mod`) and Node.js 22.18+. Windows users need Git for Windows for the Runner’s `bash` tool. [Release assets](https://github.com/differentialmanifold/jagent-harness/releases)
 
 1. Copy `.env.example` to `.env.local` next to the `scripts` directory. Enter your provider's model ID, OpenAI-compatible base URL and API key if required.
 
@@ -21,7 +21,7 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.12+ or 20
    JAGENT_OPENAI_API_KEY=your-api-key
    ```
 
-2. Run `node scripts/start.mjs local` from the project root, or double-click the macOS or Windows shortcut listed in the script guide. The launcher builds the Harness and Runner and installs Console dependencies on first use. [Script guide](scripts/README.md)
+2. Run `node scripts/start.mts local` from the project root, or double-click the macOS or Windows shortcut listed in the script guide. The launcher builds the Harness and Runner and installs Console dependencies on first use. [Script guide](scripts/README.md)
 3. The local launcher opens a signed-in Console. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
 
 For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).
@@ -38,7 +38,7 @@ Open **Knowledge → Wiki** to see saved project notes. Open **Schedules** to ch
 
 On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
 
-On the frontend host, extract `jagent-console-3.0.1.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mjs`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
+On the frontend host, install Node.js 22.18+ and extract `jagent-console-3.0.1.zip`, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mts`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
 
 On the execution machine, install the Runner once. Run:
 
@@ -81,7 +81,7 @@ The Harness initializes the schema on startup. An empty database creates a new u
 
 ## Run from source
 
-Use `node scripts/start.mjs local` for development. To start the processes manually, export the model settings in the Harness terminal, then run these from the repository root in separate terminals:
+Use `node scripts/start.mts local` for development. To start the processes manually, export the model settings in the Harness terminal, then run these from the repository root in separate terminals:
 
 1. **Harness** — `(cd server && go generate ./internal/source && go build -o bin/jagent-server ./cmd/jagent-server)`, then `./server/bin/jagent-server`.
 2. **Console** — `npm ci --prefix console`, then `npm --prefix console run dev`.

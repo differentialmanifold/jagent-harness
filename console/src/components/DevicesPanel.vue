@@ -35,48 +35,49 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Metadata } from '../types.ts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import QRCode from 'qrcode'
-import { request } from '../api/http.js'
-import { writeClipboard } from '../utils/clipboard.js'
+import { errorText, request } from '../api/http.ts'
+import { writeClipboard } from '../utils/clipboard.ts'
 
 const expiryFormat = new Intl.DateTimeFormat(undefined, {
   year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'
 })
-const devices = ref([]), loading = ref(false), creating = ref(false), revoking = ref(''), error = ref('')
+const devices = ref<Metadata[]>([]), loading = ref(false), creating = ref(false), revoking = ref(''), error = ref('')
 const sharing = ref(false), link = ref(''), qr = ref(''), expiresAt = ref(0), now = ref(Date.now()), copied = ref(false)
 const secondsLeft = computed(() => Math.max(0, Math.ceil((expiresAt.value - now.value) / 1000)))
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-let timer
+let timer: ReturnType<typeof setInterval> | undefined
 async function load() {
   loading.value = true
-  try { devices.value = await request('/api/v1/access/devices') } catch (e) { error.value = e.message }
+  try { devices.value = await request('/api/v1/access/devices') } catch (e) { error.value = errorText(e) }
   finally { loading.value = false }
 }
 async function createLink() {
   creating.value = true; error.value = ''; copied.value = false
   try {
-    const ticket = await request('/api/v1/access/devices/link', { method: 'POST', body: '{}' })
+    const ticket = await request<{ ticket: string; expiresAt: number }>('/api/v1/access/devices/link', { method: 'POST', body: '{}' })
     const url = new URL('/', location.origin); url.hash = new URLSearchParams({ 'jagent-ticket': ticket.ticket }).toString()
     link.value = url.toString(); expiresAt.value = ticket.expiresAt; now.value = Date.now()
     qr.value = await QRCode.toDataURL(link.value, { width: 224, margin: 1 })
     sharing.value = true
-  } catch (e) { error.value = e.message } finally { creating.value = false }
+  } catch (e) { error.value = errorText(e) } finally { creating.value = false }
 }
 async function copyLink() {
   try { await writeClipboard(link.value); copied.value = true } catch { error.value = 'Could not copy the link. Select and copy it manually.' }
 }
 function clearLink() { link.value = ''; qr.value = ''; expiresAt.value = 0; load() }
-async function revoke(device) {
+async function revoke(device: Metadata) {
   try { await ElMessageBox.confirm(device.current ? 'Sign out of this browser?' : 'Revoke access for this browser? Pair again or use a fresh link to sign in.', 'Browser access', { confirmButtonText: device.current ? 'Sign out' : 'Revoke access', type: 'warning' }) } catch { return }
   revoking.value = device.id; error.value = ''
   try {
     await request(`/api/v1/access/devices/${device.id}`, { method: 'DELETE' })
     if (device.current) location.reload()
     else await load()
-  } catch (e) { error.value = e.message } finally { revoking.value = '' }
+  } catch (e) { error.value = errorText(e) } finally { revoking.value = '' }
 }
 watch(sharing, open => {
   clearInterval(timer)

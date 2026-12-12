@@ -9,17 +9,17 @@
   />
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({ modelValue: { type: String, default: '' }, rows: { type: Number, default: 3 } })
 const emit = defineEmits(['update:modelValue'])
-const inputEl = ref(null)
+const inputEl = ref<HTMLTextAreaElement | null>(null)
 const text = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value)
 })
-let observer
+let observer: ResizeObserver | undefined
 let observedWidth = 0
 
 function resize() {
@@ -43,7 +43,7 @@ onMounted(() => {
       resize()
     }
   })
-  observer.observe(inputEl.value)
+  if (inputEl.value) observer.observe(inputEl.value)
   window.addEventListener('resize', resize)
 })
 onBeforeUnmount(() => {

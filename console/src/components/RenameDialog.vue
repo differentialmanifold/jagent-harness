@@ -31,7 +31,8 @@
   </el-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { FocusTarget } from '../types.ts'
 import { nextTick, ref, watch } from 'vue'
 
 const props = defineProps({
@@ -45,7 +46,7 @@ const props = defineProps({
 
 defineEmits(['update:modelValue', 'submit', 'close'])
 
-const inputEl = ref(null)
+const inputEl = ref<FocusTarget | null>(null)
 
 watch(
   () => props.open,

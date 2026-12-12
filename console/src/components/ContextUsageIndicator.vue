@@ -40,12 +40,14 @@
   </el-tooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { Metadata } from '../types.ts'
 import { computed } from 'vue'
 import { ElTooltip } from 'element-plus'
 
 const props = defineProps({
-  usage: { type: Object, default: null }
+  usage: { type: Object as PropType<Metadata | null>, default: null }
 })
 
 const radius = 8.5
@@ -73,12 +75,12 @@ const remainingText = computed(() => `${Math.max(0, 100 - percentage.value)}%`)
 const tooltipTitle = computed(() => `Context window ${percentText.value} used`)
 const sourceLabel = computed(() => 'Estimated independently from the full context')
 
-function positiveNumber(value) {
+function positiveNumber(value: number) {
   const number = Number(value)
   return Number.isFinite(number) && number > 0 ? number : 0
 }
 
-function formatTokens(value) {
+function formatTokens(value: number) {
   const number = positiveNumber(value)
   if (!number) return '-'
   if (number >= 1000000) return `${trimDecimal(number / 1000000)}m`
@@ -86,7 +88,7 @@ function formatTokens(value) {
   return `${number}`
 }
 
-function trimDecimal(value) {
+function trimDecimal(value: number) {
   const rounded = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10
   return Number.isInteger(rounded) ? `${rounded}` : `${rounded.toFixed(1)}`
 }

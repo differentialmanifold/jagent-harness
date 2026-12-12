@@ -6,7 +6,7 @@ Each user has their own mainbot, Agents, Projects, conversations, memory, Skills
 
 ## Local startup
 
-`node scripts/start.mjs local` starts the server and frontend, then the launcher opens your personal Console automatically. The standard server creates a local identity and writes its credential to `data/go-user.env` on first startup. The local launcher and the npm CLI read that file automatically. Keep the database and credential file across restarts.
+`node scripts/start.mts local` starts the server and frontend, then the launcher opens your personal Console automatically. The standard server creates a local identity and writes its credential to `data/go-user.env` on first startup. The local launcher and the npm CLI read that file automatically. Keep the database and credential file across restarts.
 
 For separate processes, start the server, frontend, then Runner. Use the repository root as the working directory for a source launch, or set `JAGENT_USER_CREDENTIALS` to the credential file's absolute path.
 

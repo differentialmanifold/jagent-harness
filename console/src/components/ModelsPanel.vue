@@ -131,7 +131,8 @@
     </div>
   </section>
 </template>
-<script setup>
+<script setup lang="ts">
+import type { Model, ModelCatalog } from "../types.ts";
 import { computed, onMounted, ref } from "vue";
 import {
   ElMessage,
@@ -142,13 +143,13 @@ import {
   ElCheckbox,
 } from "element-plus";
 import { Delete } from "@element-plus/icons-vue";
-import { request } from "../api/http.js";
+import { errorText, request } from "../api/http.ts";
 import {
   modelCatalog,
   loadModelCatalog,
-} from "../composables/useModelCatalog.js";
+} from "../composables/useModelCatalog.ts";
 const emit = defineEmits(["changed"]);
-const config = ref({
+const config = ref<ModelCatalog>({
     revision: 0,
     defaultModelId: "",
     models: [],
@@ -166,7 +167,7 @@ async function load() {
     saved.value = JSON.stringify(config.value);
     error.value = "";
   } catch (e) {
-    error.value = e.message;
+    error.value = errorText(e);
   }
 }
 function add() {
@@ -188,12 +189,12 @@ function add() {
     enabled: true,
   });
 }
-function remove(model) {
+function remove(model: Model) {
   config.value.models = config.value.models.filter((m) => m.id !== model.id);
   if (config.value.defaultModelId === model.id)
     config.value.defaultModelId = config.value.models[0]?.id || "";
 }
-function setImageInput(model, enabled) {
+function setImageInput(model: Model, enabled: boolean | string | number) {
   model.inputTypes = [
     ...new Set([
       "text",
@@ -227,12 +228,12 @@ async function save() {
     ElMessage.success("Model settings saved");
     emit("changed");
   } catch (e) {
-    error.value = e.message;
+    error.value = errorText(e);
   } finally {
     busy.value = false;
   }
 }
-async function test(model) {
+async function test(model: Model) {
   busy.value = true;
   try {
     await request(`/api/v1/models/${encodeURIComponent(model.id)}/test`, {
@@ -241,7 +242,7 @@ async function test(model) {
     error.value = "";
     ElMessage.success("Connection succeeded");
   } catch (e) {
-    error.value = e.message;
+    error.value = errorText(e);
   } finally {
     busy.value = false;
   }

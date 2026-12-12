@@ -27,10 +27,7 @@
           >
             <button
               class="session-main"
-              @click="
-                tab = 'chat';
-                openAgentConversation(conversation.sessionId);
-              "
+              @click="openAgentConversation(conversation.sessionId)"
             >
               <span>{{ conversation.title }}</span>
               <small v-if="conversation.internalKind">{{ internalLabels[conversation.internalKind] }}</small>
@@ -81,53 +78,19 @@
             <el-alert v-if="selectedId === mainbotId && !selected.runnerId"
               title="mainbot is ready to chat. Start the all-in-one launcher or select a Runner in Configuration to enable project work."
               type="info" :closable="false" show-icon />
-            <div class="personal-chat-layout">
-              <ChatPanel
-                :key="sessionId"
-                :active="tab === 'chat'"
-                :reading-positions="readingPositions"
-                :history-ready="pages?.history.headCursor !== undefined && pages?.inbox.headCursor !== undefined && pages?.events.headCursor !== undefined"
-                :load-history-page="loadEarlier"
-                :has-earlier="Boolean(pages?.history.nextBefore || pages?.inbox.nextBefore || pages?.events.nextBefore)"
-                :loading-earlier="pages?.loadingEarlier"
-                :prepend-revision="pages?.prependRevision"
-                @load-earlier="loadEarlier"
-                v-model:draft="draft"
-                v-model:model-id="modelId"
-                :draft-images="draftImages"
-                :adding-images="addingImages"
-                :image-error="imageError"
-                @add-images="addImages"
-                @remove-image="id => draftImages = draftImages.filter(image => image.imageId !== id)"
-                :current-session="activeConversation"
-                :messages="displayMessages"
-                :status-text="chatStatus"
-                :running="agentRunning"
-                :stopping="false"
-                :stop-ready="false"
-                :allow-stop="false"
-                :allow-queue="true"
-                :allow-images="true"
-                :show-model-status="false"
-                :composer-rows="2"
-                :disabled="!selected.enabled || ['dream', 'review'].includes(activeConversation?.internalKind)"
-                :submitting-input="busy"
-                :message-revision="chatRevision + inboxRevision"
-                :context-usage="chatUsage"
-                :placeholder="['dream', 'review'].includes(activeConversation?.internalKind) ? internalLabels[activeConversation.internalKind] + ' transcript' : 'Tell your Agent what you want to accomplish…'"
-                @send="send"
-              />
-            </div>
-            <div
-              v-for="message in messages.filter((m) => m.deliveryError)"
-              :key="message.id"
-              class="personal-error"
-            >
-              {{ message.deliveryError }}
-              <el-button size="small" @click="retryDelivery(message)"
-                >Retry delivery</el-button
-              >
-            </div>
+            <AgentConversation
+              :key="selectedId + '/' + (activeConversation?.sessionId || '')"
+              :agent="selected"
+              :agents="agents"
+              :session="activeConversation"
+              :transcript="transcript"
+              :active="active && tab === 'chat'"
+              :busy="busy"
+              :action="action"
+              :reading-positions="readingPositions"
+              @missing="chatMissing"
+              @error="error = $event"
+            />
           </el-tab-pane>
           <el-tab-pane label="Projects" name="projects">
             <p class="personal-muted">
@@ -221,7 +184,7 @@
                   /></el-form-item>
                   <el-form-item label="Bound Runner">
                     <select v-model="profile.runnerId" :disabled="!!selected.runnerId">
-                      <option v-if="selected.runnerId && !runners.some(r => r.runnerId === selected.runnerId)"
+                      <option v-if="selected.runnerId && !runners.some(r => r.runnerId === selected?.runnerId)"
                         :value="selected.runnerId">{{ boundRunner?.name || selected.runnerId }}{{ boundRunner?.hidden ? ' · Removed' : '' }}</option>
 
                       <option
@@ -253,42 +216,8 @@
                 </el-form>
               </el-tab-pane>
               <el-tab-pane label="Tools" name="tools">
-                <p class="personal-muted">
-                  These tools run on the server for this Agent. The default
-                  Runner is used by its projects, not directly by this chat.
-                  Other available server and MCP tools are listed in Runtime
-                  Context.
-                </p>
-                <el-button type="primary" :loading="busy" @click="saveProfile"
-                  >Save tool selection</el-button
-                >
-                <div
-                  v-for="tool in agentTools"
-                  :key="tool.name"
-                  class="personal-tool"
-                >
-                  <el-checkbox
-                    :model-value="!profile?.disabledTools?.includes(tool.name)"
-                    @change="toggleTool(tool.name, $event)"
-                    ><code>{{ tool.name }}</code></el-checkbox
-                  >
-                  <p>{{ tool.description }}</p>
-                  <div class="personal-tool-actions">
-                    <el-checkbox v-for="action in tool.actions" :key="action.name"
-                      :disabled="action.restricted || profile?.disabledTools?.includes(tool.name)"
-                      :model-value="toolActionEnabled(tool.name, action)"
-                      :title="action.description"
-                      @change="toggleToolAction(tool.name, action, $event)">
-                      {{ action.name }}
-                    </el-checkbox>
-                  </div>
-                  <details>
-                    <summary>Input schema</summary>
-                    <pre>{{
-                      JSON.stringify(tool.parametersSchema, null, 2)
-                    }}</pre>
-                  </details>
-                </div>
+                <AgentToolsPanel v-if="profile" v-model="profile.disabledTools" :tools="agentTools"
+                  :busy="busy" @save="saveProfile" />
               </el-tab-pane>
               <el-tab-pane label="Skills" name="skills">
                 <AgentLearningPanel
@@ -319,137 +248,8 @@
                 />
               </el-tab-pane>
               <el-tab-pane label="Channels" name="feishu">
-                <div class="personal-settings">
-                  <h3>Talk to this Agent from Feishu</h3>
-                  <p>
-                    Optional. Your Agent, memory, and projects work
-                    independently of this connection.
-                  </p>
-                  <template v-if="feishu.available">
-                    <p>
-                      <el-tag>{{ feishu.status }}</el-tag>
-                      <span v-if="feishu.appId">{{ feishu.appId }}</span>
-                    </p>
-                    <p v-if="feishu.error" class="personal-error">
-                      {{ feishu.error }}
-                    </p>
-                    <p v-if="feishu.reactionWarning" class="personal-muted">
-                      {{ feishu.reactionWarning }}
-                    </p>
-                    <div v-if="feishu.authorizationUrl" class="personal-qr">
-                      <img v-if="qrImage"
-                        :src="qrImage"
-                        alt="Scan with Feishu to authorize this Agent"
-                        width="220"
-                        height="220"
-                      /><a
-                        :href="feishu.authorizationUrl"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        >Open authorization page</a
-                      ><small
-                        >Confirm the app and permissions in Feishu. Tenant
-                        approval may be required.</small
-                      >
-                    </div>
-                    <p v-if="feishu.pairCode">
-                      Send <code>{{ feishu.pairCode }}</code> in a direct
-                      message to the bot within ten minutes to pair your
-                      account. Only that account can use this connection.
-                    </p>
-                    <el-button
-                      v-if="!feishu.configured"
-                      type="primary"
-                      :loading="busy"
-                      @click="registerFeishu"
-                      >{{
-                        feishu.status === "DISCONNECTED"
-                          ? "Connect with Feishu"
-                          : "Restart authorization"
-                      }}</el-button
-                    >
-                    <el-button
-                      v-if="
-                        feishu.configured &&
-                        ['DISCONNECTED', 'ERROR'].includes(feishu.status)
-                      "
-                      type="primary"
-                      :loading="busy"
-                      @click="reconnectFeishu"
-                      >{{
-                        feishu.status === "ERROR"
-                          ? "Retry connection"
-                          : "Reconnect"
-                      }}</el-button
-                    >
-                    <el-button
-                      v-if="feishu.status !== 'DISCONNECTED'"
-                      :loading="busy"
-                      @click="disconnectFeishu"
-                      >Disconnect</el-button
-                    >
-                    <p v-if="feishu.configured" class="personal-muted">
-                      Disconnect pauses messaging and keeps this bot's
-                      credentials, paired account, and conversation. Reconnect
-                      resumes the same bot without another QR authorization.
-                    </p>
-                    <details class="personal-manual">
-                      <summary>
-                        {{
-                          feishu.configured
-                            ? "Use another app"
-                            : "Use an existing app"
-                        }}
-                      </summary>
-                      <el-button
-                        v-if="feishu.configured"
-                        :loading="busy"
-                        @click="registerFeishu"
-                        >Create a new bot with Feishu</el-button
-                      >
-                      <p>
-                        Enable the bot, subscribe to
-                        <code>im.message.receive_v1</code> using a long
-                        connection, and grant <code>im:message:send_as_bot</code>
-                        and <code>im:message.p2p_msg:readonly</code>. Add
-                        <code>im:message.reactions:write_only</code> for the
-                        processing indicator, then publish the app.
-                      </p>
-                      <el-form
-                        label-position="top"
-                        @submit.prevent="connectFeishu"
-                        ><el-form-item label="App ID"
-                          ><el-input
-                            v-model="credentials.appId"
-                            autocomplete="off" /></el-form-item
-                        ><el-form-item label="App Secret"
-                          ><el-input
-                            v-model="credentials.appSecret"
-                            type="password"
-                            autocomplete="new-password"
-                            show-password /></el-form-item
-                        ><el-form-item label="Platform"
-                          ><select v-model="credentials.brand">
-                            <option value="feishu">Feishu</option>
-                            <option value="lark">Lark</option>
-                          </select></el-form-item
-                        ><el-button :loading="busy" @click="connectFeishu"
-                          >Connect existing app</el-button
-                        ></el-form
-                      >
-                    </details>
-                    <p class="personal-muted">
-                      Text direct messages are supported. Credentials stay in
-                      server storage and are never passed to the model. Replies
-                      and meaningful progress updates are also visible in the
-                      console.
-                    </p>
-                  </template>
-                  <p v-else>
-                    This server does not have the optional Feishu integration
-                    enabled.
-                  </p>
-                </div>
+                <AgentChannelsPanel v-if="tab === 'settings' && configTab === 'feishu'"
+                  :key="selectedId" :agent-id="selectedId" />
               </el-tab-pane>
             </el-tabs>
           </el-tab-pane>
@@ -469,7 +269,8 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Agent, AgentTool, EditorPanel, Runner, RunnerDetail, Session, Task } from '../types.ts'
 import {
   computed,
   onActivated,
@@ -483,48 +284,46 @@ import {
   ElMessageBox,
   ElSelect,
   ElOption,
-  ElCheckbox,
 } from "element-plus";
-import { personalChatMessages, mergeTimeline } from "../utils/personalMessages";
-import { personalConversation } from "../utils/personalConversation";
-import ChatPanel from "./ChatPanel.vue";
-import { validateImageFiles, readImageAttachment, toImageRequest } from "../utils/images.js";
+import AgentConversation from "./AgentConversation.vue";
 import ChatActions from "./ChatActions.vue";
 import RenameDialog from "./RenameDialog.vue";
 import RuntimeContextPanel from "./RuntimeContextPanel.vue";
-import { useAgentHarness } from "../composables/useAgentHarness";
 import SchedulesPanel from "./SchedulesPanel.vue";
 import WikiPanel from "./WikiPanel.vue";
 import AgentLearningPanel from "./AgentLearningPanel.vue";
+import AgentToolsPanel from "./AgentToolsPanel.vue";
+import AgentChannelsPanel from "./AgentChannelsPanel.vue";
 import AgentTasksPanel from "./AgentTasksPanel.vue";
-import { request } from "../api/http";
+import { errorText, request } from "../api/http.ts";
 
-const internalLabels = { dream: "Dreaming", review: "Learning review", recovery: "Context recovery" };
+const internalLabels: Record<string, string> = { dream: "Dreaming", review: "Learning review", recovery: "Context recovery" };
 const emit = defineEmits(["open-project"]);
-const learningPanelRef = ref(null);
-const configurationSkillsRef = ref(null);
-async function beforeTabLeave(next, previous) {
+const learningPanelRef = ref<EditorPanel | null>(null);
+const configurationSkillsRef = ref<EditorPanel | null>(null);
+async function beforeTabLeave(_next: string | number, previous: string | number) {
   const panel = previous === "learning" ? learningPanelRef : configurationSkillsRef;
   return (await panel.value?.beforeLeave?.()) !== false;
 }
-async function beforeKnowledgeTabLeave(next, previous) {
+async function beforeKnowledgeTabLeave(_next: string | number, previous: string | number) {
   return previous !== "skills" || (await learningPanelRef.value?.beforeLeave?.()) !== false;
 }
-async function beforeConfigTabLeave(next, previous) {
+async function beforeConfigTabLeave(_next: string | number, previous: string | number) {
   return previous !== "skills" || (await configurationSkillsRef.value?.beforeLeave?.()) !== false;
 }
 const configTab = ref("general"),
   knowledgeTab = ref("wiki"),
-  agentTools = ref([]);
-const renaming = ref(null),
+  agentTools = ref<AgentTool[]>([]);
+const renaming = ref<Session | null>(null),
   renameTitle = ref("");
-function renameChat(conversation) {
+function renameChat(conversation: Session) {
   renaming.value = conversation;
   renameTitle.value = conversation.title;
 }
 async function saveChatTitle() {
   await action(async () => {
-    const chat = await post(
+    if (!renaming.value) return;
+    const chat = await post<Session>(
       agentPath() + `/conversations/${renaming.value.sessionId}/rename`,
       { title: renameTitle.value },
     );
@@ -534,7 +333,7 @@ async function saveChatTitle() {
     renaming.value = null;
   });
 }
-async function removeChat(conversation) {
+async function removeChat(conversation: Session) {
   try {
     await ElMessageBox.confirm(
       "Delete this chat and its queued messages? Scheduled follow-ups will be detached. Projects, memory and Skills are kept. Feishu starts a new chat on the next message.",
@@ -554,31 +353,12 @@ async function removeChat(conversation) {
       (c) => c.sessionId !== conversation.sessionId,
     );
     if (sessionId.value === conversation.sessionId) {
-      stopObserving();
       sessionId.value = conversations.value.find(chat => !chat.internalKind)?.sessionId || "";
-      draft.value = "";
-      await loadConversation();
     }
     await refresh();
   });
 }
-function toggleTool(name, enabled) {
-  const disabled = new Set(profile.value.disabledTools || []);
-  if (enabled) disabled.delete(name);
-  else disabled.add(name);
-  profile.value.disabledTools = [...disabled];
-}
-function toolActionEnabled(name, action) {
-  const disabled = profile.value?.disabledTools || [];
-  return !action.restricted && !disabled.includes(name) && !action.disabledKeys.some(key => disabled.includes(key));
-}
-function toggleToolAction(name, action, enabled) {
-  const disabled = new Set(profile.value.disabledTools || []);
-  if (enabled) action.disabledKeys.forEach(key => disabled.delete(key));
-  else disabled.add(`${name}_${action.name}`);
-  profile.value.disabledTools = [...disabled];
-}
-async function chooseAgent(id) {
+async function chooseAgent(id: string) {
   const agent = agents.value.find((a) => a.id === id);
   if (agent) await selectAgent(agent);
 }
@@ -601,56 +381,26 @@ async function beforeLeave() {
 }
 defineExpose({ beforeLeave });
 const base = "/api/v1/personal";
-const {
-  currentSession: observedChat,
-  archivedMessages,
-  messages: timeline,
-  messageRevision: chatRevision,
-  contextUsage: chatUsage,
-  observeSession,
-  stopObserving,
-} = useAgentHarness({
-  autoStart: false,
-  onRecentSnapshot: (snapshot) => {
-    pages.value?.acceptSnapshot(snapshot);
-    refreshHistory(pages.value);
-  },
-  onSessionMissing: (id) => {
-    if (sessionId.value !== id) return;
-    sessionId.value = "";
-    conversations.value = conversations.value.filter((c) => c.sessionId !== id);
-    error.value =
-      "This chat no longer exists. Choose another chat or start a new one.";
-  },
-});
-const inboxRevision = ref(0);
 const activeConversation = computed(
   () =>
     conversations.value.find((c) => c.sessionId === sessionId.value) || null,
 );
-const agentRunning = computed(() =>
-  activeConversation.value?.running || messages.value.some((m) => ["PENDING", "RUNNING"].includes(m.status)),
-);
-const chatStatus = computed(() =>
-  !selected.value?.enabled
-    ? "Paused — resume this Agent to send messages"
-    : agentRunning.value
-      ? "Working on your request…"
-      : "Your personal Agent · projects, tools and memory",
-);
-const archivedTimeline = computed(() => pages.value?.hasArchivedEvents
-  ? archivedMessages(sessionId.value, pages.value.events.messages) : []);
-const persistedTimeline = computed(() => mergeTimeline(pages.value?.history.messages || [], archivedTimeline.value));
-const displayMessages = computed(() => activeConversation.value && pages.value
-  ? personalChatMessages(mergeTimeline(persistedTimeline.value,
-      observedChat.value?.sessionId === sessionId.value ? timeline.value : []), messages.value, agents.value)
-  : []);
-const boundRunner = ref(null), boundRunnerError = ref("");
+const transcript = computed(() => {
+  const kind = activeConversation.value?.internalKind;
+  return kind === 'dream' || kind === 'review' ? internalLabels[kind] : undefined;
+});
+function chatMissing(id: string) {
+  if (sessionId.value !== id) return;
+  sessionId.value = "";
+  conversations.value = conversations.value.filter(c => c.sessionId !== id);
+  error.value = "This chat no longer exists. Choose another chat or start a new one.";
+}
+const boundRunner = ref<RunnerDetail | null>(null), boundRunnerError = ref("");
 const mainbotId = ref("");
 const orderedAgents = computed(() => [...agents.value].sort((a, b) => Number(b.id === mainbotId.value) - Number(a.id === mainbotId.value)));
-const agents = ref([]),
+const agents = ref<Agent[]>([]),
   selectedId = ref(""),
-  conversations = ref([]),
+  conversations = ref<Session[]>([]),
   sessionId = ref("");
 const internalOpen = ref(false);
 const chatGroups = computed(() => [
@@ -658,12 +408,7 @@ const chatGroups = computed(() => [
   {kind: 'internal', chats: conversations.value.filter(chat => chat.internalKind)}
 ].filter(group => group.chats.length));
 watch(() => activeConversation.value?.internalKind, kind => { if (kind) internalOpen.value = true; });
-const readingPositions = new Map();
-const conversationPath = computed(() => sessionId.value
-  ? base + `/agents/${encodeURIComponent(selectedId.value)}/conversations/${encodeURIComponent(sessionId.value)}` : "");
-const pages = computed(() => conversationPath.value ? personalConversation(
-  conversationPath.value, request, `/api/v1/sessions/${encodeURIComponent(sessionId.value)}/events/before`) : null);
-const messages = computed(() => pages.value?.inbox.messages || []);
+const readingPositions = new Map<string, { id: string; offset: number }>();
 const defaultWorkspace = computed(() => {
   const root = boundRunner.value?.workspaceRoot || runners.value.find(
     (r) => r.runnerId === profile.value?.runnerId,
@@ -679,67 +424,62 @@ const loading = ref(true),
   busy = ref(false),
   error = ref(""),
   tab = ref("chat");
-const profile = ref(null),
-  draft = ref(""),
-  modelId = ref(""), draftImages = ref([]), addingImages = ref(false), imageError = ref(""),
-  cards = ref([]),
-  projectSessions = ref([]),
-  runners = ref([]);
+const profile = ref<Agent | null>(null),
+  cards = ref<Task[]>([]),
+  projectSessions = ref<Session[]>([]),
+  runners = ref<Runner[]>([]);
 const projectGroups = computed(() => {
-  const groups = new Map();
+  const groups = new Map<string, { id: string; name?: string; workspace?: string; sessions: Session[] }>();
   for (const session of projectSessions.value) {
-    if (!groups.has(session.projectId))
-      groups.set(session.projectId, {
-        id: session.projectId,
+    const id = session.projectId || "";
+    if (!groups.has(id))
+      groups.set(id, {
+        id,
         name: session.projectName,
         workspace: session.workspacePath,
         sessions: [],
       });
-    groups.get(session.projectId).sessions.push(session);
+    groups.get(id)!.sessions.push(session);
   }
   return [...groups.values()];
 });
-function openProject(id) {
+function openProject(id: string) {
   emit("open-project", id, selectedId.value);
 }
-const feishu = ref({ available: false }),
-  credentials = ref({ appId: "", appSecret: "", brand: "feishu" }),
-  qrImage = ref("");
-let timer,
+let timer: ReturnType<typeof setInterval>,
   polling = false,
-  active = false,
   lastProfile = "";
-const clone = (value) => JSON.parse(JSON.stringify(value));
-const post = (path, body = {}) =>
-  request(base + path, { method: "POST", body: JSON.stringify(body) });
+const active = ref(false);
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+const post = <T = void,>(path: string, body: object = {}) =>
+  request<T>(base + path, { method: "POST", body: JSON.stringify(body) });
 const agentPath = () => `/agents/${selectedId.value}`;
-async function action(fn) {
+async function action(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
     await fn();
   } catch (e) {
-    error.value = e.message;
-    ElMessage.error(e.message);
+    error.value = errorText(e);
+    ElMessage.error(errorText(e));
   } finally {
     busy.value = false;
   }
 }
 async function refresh() {
-  if (polling || !active || document.hidden) return;
+  if (polling || !active.value || document.hidden) return;
   polling = true;
   try {
     const [profiles, preferences, machines] = await Promise.all([
-      request(base + "/agents"),
-      mainbotId.value ? { mainbotAgentId: mainbotId.value } : request(base + "/defaults"),
-      request("/api/v1/runners").catch(() => runners.value),
+      request<Agent[]>(base + "/agents"),
+      mainbotId.value ? { mainbotAgentId: mainbotId.value } : request<{ mainbotAgentId: string }>(base + "/defaults"),
+      request<Runner[]>("/api/v1/runners").catch(() => runners.value),
     ]);
-    if (!active) return;
+    if (!active.value) return;
     mainbotId.value = preferences.mainbotAgentId;
     agents.value = profiles;
     if (selectedId.value && !profiles.some((p) => p.id === selectedId.value)) {
-      stopObserving();
       selectedId.value = "";
       sessionId.value = "";
       conversations.value = [];
@@ -760,54 +500,51 @@ async function refresh() {
     if (selectedId.value) {
       const id = selectedId.value;
       const [chats, tasks, projects] = await Promise.all([
-        request(base + `/agents/${id}/conversations`),
-        request(base + `/agents/${id}/cards`),
-        request(base + `/agents/${id}/projects`),
+        request<Session[]>(base + `/agents/${id}/conversations`),
+        request<Task[]>(base + `/agents/${id}/cards`),
+        request<Session[]>(base + `/agents/${id}/projects`),
       ]);
-      if (!active || id !== selectedId.value) return;
+      if (!active.value || id !== selectedId.value) return;
       conversations.value = chats;
       cards.value = tasks;
       projectSessions.value = projects;
       if (!chats.some((c) => c.sessionId === sessionId.value)) {
-        stopObserving();
         sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
       }
-      if (tab.value === "chat") await loadConversation();
-      if (channelsVisible.value) await loadFeishu();
     }
   } catch (e) {
-    error.value = e.message;
+    error.value = errorText(e);
   } finally {
     loading.value = false;
     polling = false;
   }
 }
 function resetProfile() {
-  profile.value = clone(selected.value);
+  profile.value = selected.value ? clone(selected.value) : null;
+  if (profile.value) profile.value.disabledTools ??= [];
   lastProfile = JSON.stringify(profile.value);
 }
-async function openDelegation(agentId, conversationId) {
+async function openDelegation(agentId: string, conversationId: string) {
   const agent = agents.value.find(a => a.id === agentId);
   if (!agent) { ElMessage.error('Delegated Agent is unavailable'); return }
   await selectAgent(agent);
   if (selectedId.value === agentId) await openAgentConversation(conversationId);
 }
-async function selectAgent(agent) {
+async function selectAgent(agent: Agent) {
   if (busy.value || !(await beforeLeave())) return;
-  stopObserving();
   selectedId.value = agent.id;
   sessionId.value = "";
+  conversations.value = [];
+  agentTools.value = [];
   cards.value = [];
   projectSessions.value = [];
-  draft.value = ""; draftImages.value = []; modelId.value = ""; imageError.value = "";
-  feishu.value = { available: false };
   resetProfile();
   const path = base + `/agents/${agent.id}`;
   const [chats, tasks, projects, catalog] = await Promise.all([
-    request(path + "/conversations"),
-    request(path + "/cards"),
-    request(path + "/projects"),
-    request(path + "/tools"),
+    request<Session[]>(path + "/conversations"),
+    request<Task[]>(path + "/cards"),
+    request<Session[]>(path + "/projects"),
+    request<AgentTool[]>(path + "/tools"),
   ]);
   if (selectedId.value !== agent.id) return;
   agentTools.value = catalog;
@@ -815,41 +552,11 @@ async function selectAgent(agent) {
   cards.value = tasks;
   projectSessions.value = projects;
   sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
-  if (tab.value === "chat") await loadConversation();
-  if (channelsVisible.value) await loadFeishu();
 }
-async function loadConversation() {
-  const page = pages.value;
-  if (!page || !active) return;
-  if (activeConversation.value) observeSession(activeConversation.value);
-  await Promise.all([page.refreshInbox(), page.history.headCursor === undefined && page.refreshHistory()]);
-  if (pages.value === page) inboxRevision.value++;
-}
-async function refreshHistory(page) {
-  if (!page) return;
-  try {
-    await page.refreshHistory();
-    if (pages.value === page) inboxRevision.value++;
-  } catch (e) {
-    if (pages.value === page) error.value = e.message;
-  }
-}
-async function loadEarlier() {
-  const page = pages.value;
-  if (!page || page.loadingEarlier) return false;
-  try {
-    await page.loadEarlier();
-    return pages.value === page;
-  } catch (e) {
-    if (pages.value === page) ElMessage.error(e.message);
-    return false;
-  }
-}
-async function createConversation(title) {
-  const c = await post(agentPath() + "/conversations", { title });
+async function createConversation(title: string) {
+  const c = await post<Session>(agentPath() + "/conversations", { title });
   conversations.value.push(c);
   sessionId.value = c.sessionId;
-  await loadConversation();
   tab.value = "chat";
 }
 async function newChat() {
@@ -857,51 +564,30 @@ async function newChat() {
     createConversation(`Chat ${conversations.value.length + 1}`),
   );
 }
-async function addImages(files) {
-  const result = validateImageFiles(files, draftImages.value); imageError.value = result.errors.join(' '); addingImages.value = true;
-  const current = sessionId.value;
-  try { const images = await Promise.all(result.accepted.map(readImageAttachment)); if (current === sessionId.value) draftImages.value.push(...images) } catch (e) { imageError.value = e.message } finally { addingImages.value = false }
-}
-async function send() {
-  if ((!draft.value.trim() && !draftImages.value.length) || !selected.value?.enabled || busy.value || addingImages.value) return;
-  await action(async () => {
-    await post(agentPath() + `/conversations/${sessionId.value}`, {
-      text: draft.value,
-      modelId: modelId.value || null, images: toImageRequest(draftImages.value),
-      messageId: crypto.randomUUID(),
-    });
-    draft.value = ""; draftImages.value = []; imageError.value = "";
-    await loadConversation();
-  });
-}
-function knowledgeSaved(saved) {
+function knowledgeSaved(saved: Agent) {
   agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
   if (JSON.stringify(profile.value) === lastProfile) resetProfile();
 }
-async function openAgentConversation(id) {
+async function openAgentConversation(id: string) {
   if (busy.value) return;
-  if (sessionId.value !== id) {
-    draft.value = ""; draftImages.value = []; modelId.value = ""; imageError.value = "";
-    stopObserving();
-  }
   sessionId.value = id;
   tab.value = "chat";
-  await loadConversation();
 }
 async function saveProfile() {
   await action(async () => {
+    if (!profile.value || !selected.value) return;
     const desiredSource = profile.value.sourceWorkspace || null;
     const sourceChanged = desiredSource !== (selected.value.sourceWorkspace || null);
-    let saved = await post("/agents", profile.value);
+    let saved = await post<Agent>("/agents", profile.value);
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     resetProfile();
     if (saved.id === mainbotId.value && saved.runnerId && sourceChanged) {
-      saved = await post("/mainbot/setup", { runnerId: saved.runnerId, sourceWorkspace: desiredSource });
+      saved = await post<Agent>("/mainbot/setup", { runnerId: saved.runnerId, sourceWorkspace: desiredSource });
       agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     }
     resetProfile();
     ElMessage.success("Saved");
-    agentTools.value = await request(base + agentPath() + "/tools");
+    agentTools.value = await request<AgentTool[]>(base + agentPath() + "/tools");
   });
 }
 async function reloadProfile() {
@@ -910,7 +596,8 @@ async function reloadProfile() {
 }
 async function togglePause() {
   await action(async () => {
-    const saved = await post("/agents", {
+    if (!selected.value) return;
+    const saved = await post<Agent>("/agents", {
       ...selected.value,
       enabled: !selected.value.enabled,
     });
@@ -918,29 +605,9 @@ async function togglePause() {
     if (JSON.stringify(profile.value) === lastProfile) resetProfile();
   });
 }
-async function openTaskConversation(id) {
+async function openTaskConversation(id: string) {
   if (!conversations.value.some(chat => chat.sessionId === id)) return;
-  stopObserving();
-  sessionId.value = id;
-  tab.value = "chat";
-  await loadConversation();
-}
-const channelsVisible = computed(() => tab.value === "settings" && configTab.value === "feishu");
-watch(channelsVisible, (visible) => {
-  if (visible && selectedId.value) void loadFeishu();
-});
-watch(tab, (next) => {
-  if (next !== "chat") stopObserving();
-  else if (active) void loadConversation().catch((e) => { error.value = e.message; });
-});
-async function loadFeishu() {
-  const id = selectedId.value;
-  try {
-    const data = await request(base + `/agents/${id}/feishu`);
-    if (id === selectedId.value) feishu.value = data;
-  } catch {
-    if (id === selectedId.value) feishu.value = { available: false };
-  }
+  await openAgentConversation(id);
 }
 watch(
   () => tab.value === "settings" && configTab.value === "general" ? selected.value?.runnerId : null,
@@ -951,71 +618,25 @@ watch(
     boundRunnerError.value = "";
     if (!id) return;
     try {
-      const detail = await request("/api/v1/runners/" + encodeURIComponent(id));
+      const detail = await request<RunnerDetail>("/api/v1/runners/" + encodeURIComponent(id));
       if (current) boundRunner.value = detail;
     } catch (e) {
-      if (current) boundRunnerError.value = e.message;
+      if (current) boundRunnerError.value = errorText(e);
     }
   },
   { immediate: true },
 );
-watch(
-  () => feishu.value.authorizationUrl,
-  async (url) => {
-    qrImage.value = "";
-    if (!url) return;
-    try {
-      const { default: QRCode } = await import("qrcode");
-      const image = await QRCode.toDataURL(url, { width: 220, margin: 2 });
-      if (url === feishu.value.authorizationUrl) qrImage.value = image;
-    } catch {
-      if (url === feishu.value.authorizationUrl) ElMessage.error("Could not display the QR code. Open the authorization link instead.");
-    }
-  },
-);
-async function registerFeishu() {
-  await action(async () => {
-    feishu.value = await post(agentPath() + "/feishu/register");
-  });
-}
-async function connectFeishu() {
-  await action(async () => {
-    feishu.value = await post(
-      agentPath() + "/feishu/connect",
-      credentials.value,
-    );
-    credentials.value.appSecret = "";
-  });
-}
-async function reconnectFeishu() {
-  await action(async () => {
-    feishu.value = await post(agentPath() + "/feishu/reconnect");
-  });
-}
-async function disconnectFeishu() {
-  await action(async () => {
-    await post(agentPath() + "/feishu/disconnect");
-    await loadFeishu();
-  });
-}
-async function retryDelivery(message) {
-  await action(async () => {
-    await post(agentPath() + "/feishu/retry", { messageId: message.id });
-    await loadConversation();
-  });
-}
 onActivated(() => {
-  active = true;
+  active.value = true;
   refresh();
   timer = setInterval(refresh, 1500);
 });
 onDeactivated(() => {
-  stopObserving();
-  active = false;
+  active.value = false;
   clearInterval(timer);
 });
 onBeforeUnmount(() => {
-  active = false;
+  active.value = false;
   clearInterval(timer);
 });
 </script>
@@ -1033,29 +654,6 @@ onBeforeUnmount(() => {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
-.personal-tool {
-  border-bottom: 1px solid var(--el-border-color);
-  padding: 16px 0;
-}
-.personal-tool-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
-  margin-bottom: 8px;
-}
-.personal-tool-actions .el-checkbox { margin-right: 0; }
-.personal-tool p {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-.personal-tool pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.personal-tool summary {
-  cursor: pointer;
-}
-
 .personal-panel {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);
@@ -1132,12 +730,6 @@ small {
 .personal-conversation-bar {
   padding: 6px 0 16px;
 }
-.personal-chat-layout {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  gap: 16px;
-}
 .chat-group > summary { cursor: pointer; padding: .5rem 0; }
 .personal-conversations {
   margin-top: 20px;
@@ -1160,25 +752,7 @@ small {
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
 }
-.personal-chat-layout :deep(.chat-panel) {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
-.personal-chat-layout :deep(.panel-header) {
-  padding: 10px 22px;
-}
-.personal-chat-layout :deep(.composer) {
-  margin: 12px 22px;
-  padding: 12px 16px;
-}
-.personal-chat-layout :deep(textarea.composer-input) {
-  min-height: 48px;
-}
 @media (max-width: 760px) {
-  .personal-chat-layout {
-    flex-direction: column;
-  }
   .personal-conversations {
     flex: 0 0 auto;
     flex-direction: row;
@@ -1234,26 +808,6 @@ input[type="datetime-local"] {
   color: var(--el-text-color-primary);
   max-width: 100%;
   min-width: 180px;
-}
-.personal-qr {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 20px 0;
-}
-.personal-qr img {
-  border-radius: 10px;
-}
-.personal-manual {
-  margin: 24px 0;
-}
-.personal-manual > summary {
-  cursor: pointer;
-}
-.personal-manual p {
-  font-size: 13px;
-  line-height: 1.6;
 }
 @media (max-width: 800px) {
   .personal-panel {

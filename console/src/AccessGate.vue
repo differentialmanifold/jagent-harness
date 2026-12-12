@@ -23,18 +23,21 @@
   </main>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import { errorText } from './api/http.ts'
 import { ref, provide, onMounted, onUnmounted } from 'vue'
 import App from './App.vue'
-import { setStorageUser } from './utils/storage.js'
+import { setStorageUser } from './utils/storage.ts'
 const ready = ref(false), checking = ref(true), insecure = ref(false), userId = ref(''), message = ref('')
 const authenticated = ref(false), userName = ref(''), personalAccess = ref(true)
 const manualCheck = ref(false), feedback = ref(''), linkError = ref('')
 provide('personalAccess', personalAccess)
-let timer, pending, disposed = false
-const pair = ref(null), starting = ref(false)
-let pollTimer
-async function pairRequest(action, body) {
+let timer: ReturnType<typeof setInterval>
+let pending: Promise<void> | null = null
+let disposed = false
+const pair = ref<{ code: string; expiresAt: number } | null>(null), starting = ref(false)
+let pollTimer: ReturnType<typeof setTimeout>
+async function pairRequest(action: string, body: object) {
   const response = await fetch('/api/v1/access/pair/' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' },
     body: JSON.stringify(body), cache: 'no-store'
@@ -64,13 +67,13 @@ async function startPair() {
           return
         }
       } catch (error) {
-        feedback.value = error.message
-        if (error.status >= 400 && error.status < 500) { pair.value = null; return }
+        feedback.value = errorText(error)
+        if (error instanceof Error && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500) { pair.value = null; return }
       }
       if (!disposed) pollTimer = setTimeout(poll, 2000)
     }
     pollTimer = setTimeout(poll, 2000)
-  } catch (error) { feedback.value = error.message }
+  } catch (error) { feedback.value = errorText(error) }
   finally { starting.value = false }
 }
 function refresh() {
@@ -96,7 +99,7 @@ async function loadStatus() {
       insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
       linkError.value = ''
     }
-  } catch (error) { ready.value = false; message.value = error.message }
+  } catch (error) { ready.value = false; message.value = errorText(error) }
   finally { checking.value = false }
 }
 async function checkConnection() {
@@ -121,7 +124,7 @@ async function connect() {
     try {
       const response = await fetch('/api/v1/access/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' }, body: JSON.stringify({ ticket }) })
       if (!response.ok) { const error = await response.json(); throw new Error(response.status === 401 ? 'This sign-in link has expired or was already used. Get a fresh link and open it here.' : error.message || 'Unable to use this sign-in link.') }
-    } catch (error) { linkError.value = error.message }
+    } catch (error) { linkError.value = errorText(error) }
     if (pending) await pending
   }
   await refresh()

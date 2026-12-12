@@ -31,7 +31,7 @@
         </template>
         <el-tree v-else-if="tree.length" :data="tree" node-key="path" highlight-current
           :current-node-key="opening || selected?.path" :default-expanded-keys="expanded"
-          @node-click="node => node.id && selectFile(node)">
+          @node-click="selectNode">
           <template #default="{ data }">
             <el-icon aria-hidden="true"><Document v-if="data.id" /><Folder v-else /></el-icon>
             <span class="wiki-label" :title="data.path">{{ data.label }}{{ data.id ? '' : '/' }}</span>
@@ -71,16 +71,18 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { WikiEntry, WikiFile } from '../types.ts'
 import { Document, Folder } from '@element-plus/icons-vue'
-import { useWikiBrowser } from '../composables/useWikiBrowser.js'
+import { useWikiBrowser } from '../composables/useWikiBrowser.ts'
 import MarkdownContent from './MarkdownContent.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 
-const props = defineProps({ agentId: String })
+const props = defineProps({ agentId: { type: String, required: true } })
 const emit = defineEmits(['saved'])
-const draft = ref({}), editing = ref(false), saving = ref(false), editError = ref('')
+const draft = ref({ wikiPath: '', id: undefined as string | undefined, version: undefined as number | undefined,
+  category: 'fact', oldText: undefined as string | undefined, content: '', keywordText: '', reason: '', revision: 0 }), editing = ref(false), saving = ref(false), editError = ref('')
 const path = '/api/v1/personal/agents/' + encodeURIComponent(props.agentId)
 const {
   query, filter, entries, more, insights, loading, error, revision, files, tree, selected, opening,
@@ -91,7 +93,8 @@ const expanded = computed(() => {
   return path ? [path] : []
 })
 
-function openEditor(entry) {
+function selectNode(node: WikiFile) { if (node.id) void selectFile(node) }
+function openEditor(entry?: WikiEntry) {
   draft.value = { wikiPath: entry?.path || '', id: entry?.id, version: entry?.version, category: 'fact', oldText: entry?.content,
     content: entry?.content || '', keywordText: (entry?.keywords || []).join('\n'), reason: '', revision: revision.value }
   editError.value = ''
@@ -111,7 +114,7 @@ async function save(remove = false) {
     if (remove) await search()
     else await browse({ id: entry.id, path: entry.wikiPath })
   } catch (e) {
-    editError.value = e.message
+    editError.value = errorText(e)
   } finally {
     saving.value = false
   }

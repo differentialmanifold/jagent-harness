@@ -55,33 +55,34 @@
     </el-dialog>
   </section>
 </template>
-<script setup>
+<script setup lang="ts">
+import type { Schedule } from '../types.ts'
 import { ref, onMounted } from 'vue'
 import { ElCheckbox } from 'element-plus'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const { format: formatTime } = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const props = defineProps({ agentId: String })
-const tasks = ref([]), draft = ref({ title: '', prompt: '', cron: '' }), open = ref(false)
+const props = defineProps({ agentId: { type: String, required: true } })
+const tasks = ref<Schedule[]>([]), draft = ref<Pick<Schedule, 'title' | 'prompt' | 'enabled' | 'cron'> & Partial<Schedule>>({ title: '', prompt: '', cron: '', enabled: true }), open = ref(false)
 const error = ref(''), editError = ref(''), busy = ref(false), loading = ref(true)
 const url = () => '/api/v1/personal/agents/' + encodeURIComponent(props.agentId) + '/schedules'
 async function load() {
   loading.value = true
   try {
-    tasks.value = await request(url())
+    tasks.value = await request<Schedule[]>(url())
     error.value = ''
   } catch (e) {
-    error.value = e.message
+    error.value = errorText(e)
   } finally {
     loading.value = false
   }
 }
-function edit(task) {
+function edit(task?: Schedule) {
   draft.value = task ? { ...task } : { title: '', prompt: '', cron: '', enabled: true }
   editError.value = ''
   open.value = true
 }
-async function submit(action, row) {
+async function submit(action: 'create' | 'update' | 'delete', row: typeof draft.value) {
   if (busy.value || loading.value) return
   busy.value = true
   try {
@@ -90,7 +91,7 @@ async function submit(action, row) {
     await request(url(), { method: 'POST', body: JSON.stringify({ action, id: row.id, revision: row.revision, task }) })
     open.value = false
     await load()
-  } catch (e) { if (open.value) editError.value = e.message; else error.value = e.message }
+  } catch (e) { if (open.value) editError.value = errorText(e); else error.value = errorText(e) }
   finally { busy.value = false }
 }
 onMounted(load)

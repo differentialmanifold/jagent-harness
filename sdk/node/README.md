@@ -53,12 +53,15 @@ The Runner keeps polling for cancellations and new work while other Projects run
 
 The package exports a typed SDK. Supply the tools available on the device. Add `workspaces` only if Projects choose a local directory.
 
-```js
+```ts
 import { AgentRunner, success } from 'jagent'
 
+const { JAGENT_SERVER_URL: server, JAGENT_USER_TOKEN: token } = process.env
+if (!server || !token) throw new Error('Set JAGENT_SERVER_URL and JAGENT_USER_TOKEN')
+
 const runner = await AgentRunner.create({
-  server: process.env.JAGENT_SERVER_URL,
-  token: process.env.JAGENT_USER_TOKEN,
+  server,
+  token,
   name: 'Device clock',
   tools: [{
     name: 'clock',
@@ -71,4 +74,4 @@ process.once('SIGINT', () => runner.stop())
 await runner.serve()
 ```
 
-Run `npm test` here for local tool and recovery tests. To include an end-to-end test against a packaged Harness, set `JAGENT_TEST_SERVER_BINARY` to its absolute executable path. The test uses a temporary Harness database and a local model fixture.
+Use Node.js 22.18+ for source tests. Run `npm test` here for local tool and recovery tests. To include an end-to-end test against a packaged Harness, set `JAGENT_TEST_SERVER_BINARY` to its absolute executable path. The test uses a temporary Harness database and a local model fixture.

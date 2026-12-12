@@ -4,7 +4,7 @@
 
 JAgentHarness gives each user **mainbot**, a personal Agent that remembers previous work and can see a goal through across conversations. Tell it what you want in the web Console or through Feishu. When a task needs files or commands, mainbot creates or reuses a Project, reviews the result and reports back in your chat.
 
-Build and start the native Go Harness with `make run` after exporting your model settings. For the Harness, Console and Runner together, use `node scripts/start.mjs local`. [Go host](server/README.md)
+Build and start the native Go Harness with `make run` after exporting your model settings. To start the Harness, Console and Runner together, install Node.js 22.18+ and run `node scripts/start.mts local`. [Go host](server/README.md)
 
 ## Architecture
 
@@ -21,7 +21,7 @@ Project results and scheduled checks bring mainbot back to a task while the Harn
 ## Try mainbot
 
 1. In the source checkout, copy `.env.example` to `.env.local` and enter your model connection. [Prerequisites and model settings](QUICK_START.md#install-and-start)
-2. Run `node scripts/start.mjs local`. The local launcher opens the Console at **Agents → mainbot → Chat**.
+2. Run `node scripts/start.mts local`. The local launcher opens the Console at **Agents → mainbot → Chat**.
 3. Send a request you can verify:
 
    > Make a release checklist in a new workspace. Write two items to CHECKLIST.md, “Run tests” and “Write release notes”. Mark “Run tests” complete, read the file back, and tell me its path and what is still open.

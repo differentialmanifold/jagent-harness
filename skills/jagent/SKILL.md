@@ -7,20 +7,20 @@ description: Delegate a goal to the user’s JAgentHarness mainbot and follow it
 
 Each user has one mainbot. It plans work, tracks tasks and uses Projects and Runners to carry it out. Give it a goal and acceptance criteria. You do not need to create a Project, select its tools, or implement the Runner protocol.
 
-Use the bundled `scripts/jagent.mjs`. It is both a CLI and an importable SDK, requires Node.js 20 (20.19 or later) or Node.js 22.12+, and needs no npm packages or MCP configuration. Resolve its path from **this skill directory**, not the user's working directory. All successful command output is JSON; errors go to stderr with a nonzero exit code.
+Use the bundled `scripts/jagent.mts`. It is both a CLI and an importable SDK, requires Node.js 22.18+, and needs no npm packages or MCP configuration. Resolve its path from **this skill directory**, not the user's working directory. All successful command output is JSON; errors go to stderr with a nonzero exit code.
 
 ## Connect to mainbot
 
 Use the intended user's existing `JAGENT_USER_TOKEN` with the Harness that issued it. `JAGENT_SERVER_URL` selects the server (default `http://127.0.0.1:18181`). The token selects the user's mainbot. If the token is already in the client's environment, list its chats directly.
 
 ```sh
-node "<skill-dir>/scripts/jagent.mjs" conversations
+node "<skill-dir>/scripts/jagent.mts" conversations
 ```
 
 **Local Harness.** The launcher writes the local user's credential to `data/go-user.env` in the checkout, extracted application or configured `JAGENT_STATE_DIR`. Use the operator-issued file for this Harness. From its state directory, run:
 
 ```sh
-node --env-file=data/go-user.env "<skill-dir>/scripts/jagent.mjs" conversations
+node --env-file=data/go-user.env "<skill-dir>/scripts/jagent.mts" conversations
 ```
 
 
@@ -37,16 +37,16 @@ State the desired outcome, relevant constraints, and observable acceptance crite
 For multiline requests, write a UTF-8 file and use `--file` so shell quoting cannot change the request:
 
 ```sh
-node "<skill-dir>/scripts/jagent.mjs" send --session <sessionId> --file /absolute/path/goal.txt
+node "<skill-dir>/scripts/jagent.mts" send --session <sessionId> --file /absolute/path/goal.txt
 ```
 
 The response contains `messageId`, `sessionId`, and acceptance status. Save them. Observe that message's decision turn:
 
 ```sh
-node "<skill-dir>/scripts/jagent.mjs" wait --session <sessionId> --message <messageId> --timeout 30
-node "<skill-dir>/scripts/jagent.mjs" status --session <sessionId>
-node "<skill-dir>/scripts/jagent.mjs" tasks --session <sessionId>
-node "<skill-dir>/scripts/jagent.mjs" history --session <sessionId>
+node "<skill-dir>/scripts/jagent.mts" wait --session <sessionId> --message <messageId> --timeout 30
+node "<skill-dir>/scripts/jagent.mts" status --session <sessionId>
+node "<skill-dir>/scripts/jagent.mts" tasks --session <sessionId>
+node "<skill-dir>/scripts/jagent.mts" history --session <sessionId>
 ```
 
 - `PENDING` and `RUNNING` describe message processing. `DONE` means that decision turn finished; the Agent may still have running Projects, open tasks, or scheduled reviews.
@@ -57,8 +57,8 @@ node "<skill-dir>/scripts/jagent.mjs" history --session <sessionId>
 
 An HTTP timeout or connection failure does not prove a write was rejected. The CLI reports the chosen `messageId` on a failed send. Inspect it with `status --message <messageId>` and check history before deciding to retry. If resending the same message, preserve its ID with `send --message <messageId>` and keep the same content; never automatically resend a goal with a new ID. If chat creation is uncertain, list mainbot’s conversations before trying again. Titles can repeat.
 
-For direct JavaScript use or exact API contracts, read [references/api.md](references/api.md). The SDK returns data; it does not itself keep an external Agent running or schedule future checks.
+For direct TypeScript use or exact API contracts, read [references/api.md](references/api.md). The SDK returns data; it does not itself keep an external Agent running or schedule future checks.
 
 ## Explicit model selection
 
-Use the system default unless the user explicitly requests a model. `node "<skill-dir>/scripts/jagent.mjs" models` lets you resolve that request to a configured ID, then use `send ... --model <id>`. Ask for clarification if the requested name is unavailable or ambiguous; do not substitute a model based on your own capability assessment. The receiving Agent does not switch its model. A model is selected per run, not attached to an Agent identity.
+Use the system default unless the user explicitly requests a model. `node "<skill-dir>/scripts/jagent.mts" models` lets you resolve that request to a configured ID, then use `send ... --model <id>`. Ask for clarification if the requested name is unavailable or ambiguous; do not substitute a model based on your own capability assessment. The receiving Agent does not switch its model. A model is selected per run, not attached to an Agent identity.

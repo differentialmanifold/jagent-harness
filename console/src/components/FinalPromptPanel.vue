@@ -44,12 +44,12 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { CopyDocument, Loading, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElRadioButton, ElRadioGroup } from 'element-plus'
-import { request } from '../api/http'
-import { countLines, markdownBlocks } from '../utils/markdown'
+import { errorText, request } from '../api/http.ts'
+import { countLines, markdownBlocks } from '../utils/markdown.ts'
 
 const props = defineProps({
   sessionId: { type: String, default: '' }
@@ -73,7 +73,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const preview = await request('/api/v1/agent/prompt-preview', {
+    const preview = await request<{ systemPrompt: string; workspaceRoot?: string }>('/api/v1/agent/prompt-preview', {
       method: 'POST',
       body: JSON.stringify(props.sessionId ? { sessionId: props.sessionId } : {})
     })
@@ -81,7 +81,7 @@ async function load() {
     prompt.value = preview?.systemPrompt || ''
     workspaceRoot.value = preview?.workspaceRoot || ''
   } catch (reason) {
-    if (version === loadVersion) error.value = reason.message
+    if (version === loadVersion) error.value = errorText(reason)
   } finally {
     if (version === loadVersion) loading.value = false
   }

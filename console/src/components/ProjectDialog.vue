@@ -26,13 +26,15 @@
   </el-dialog>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { FocusTarget, Runner } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElSelect, ElOption } from 'element-plus'
 import RunnerWorkspacePicker from './RunnerWorkspacePicker.vue'
 const props = defineProps({
   runnerId: { type: String, default: '' },
-  runners: { type: Array, default: () => [] },
+  runners: { type: Array as PropType<Runner[]>, default: () => [] },
   open: { type: Boolean, required: true },
   projectName: { type: String, required: true },
   submitting: { type: Boolean, required: true },
@@ -45,11 +47,11 @@ const autoProjectName = ref('')
 const canSubmit = computed(() => props.projectName.trim() && (!selectedRunner.value?.workspaces || selectedRunner.value.workspaceRoot || workspace.value.trim()))
 function reset() { updateWorkspacePath('') }
 watch(() => props.runnerId, reset)
-function updateProjectName(value) {
+function updateProjectName(value: string) {
   if (value !== autoProjectName.value) autoProjectName.value = ''
   emit('update:projectName', value)
 }
-function updateWorkspacePath(value) {
+function updateWorkspacePath(value: string) {
   workspace.value = value
   const currentName = props.projectName.trim()
   if (!currentName || currentName === autoProjectName.value) {
@@ -60,7 +62,7 @@ function updateWorkspacePath(value) {
   }
 }
 function submit() { if (canSubmit.value && !props.submitting) emit('submit', { workspacePath: workspace.value }) }
-const nameInputEl = ref(null)
+const nameInputEl = ref<FocusTarget | null>(null)
 watch(() => props.open, async open => {
   if (open) { reset(); await nextTick(); nameInputEl.value?.focus() }
 })

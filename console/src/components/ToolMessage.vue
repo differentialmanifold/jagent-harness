@@ -77,7 +77,7 @@
   </details>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
 import {
@@ -100,14 +100,14 @@ import {
   toolStderr,
   toolStdout,
   toolTextContent
-} from '../utils/toolDisplay'
+} from '../utils/toolDisplay.ts'
 
 const props = defineProps({
   message: { type: Object, required: true }
 })
 
 const now = ref(Date.now())
-let timer = null
+let timer: number | null = null
 
 const elapsedText = computed(() => {
   const startedAt = Number(props.message.startedAt) || now.value
