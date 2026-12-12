@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -292,5 +293,42 @@ func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
 				t.Fatalf("audit entries %d: %v", audits, err)
 			}
 		})
+	}
+}
+
+func TestDreamBatchPairsNewFilesAndSkipsCompletedWork(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := t.Context()
+	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+		for _, doc := range []wiki.Entry{
+			{ID: "new1", Path: "A/a.md", Version: 2, Content: "telescope"},
+			{ID: "new2", Path: "B/b.md", Version: 3, Content: "jetty"},
+			{ID: "old", Path: "C/c.md", Version: 1, ReviewedAt: 5, Content: "jetty"},
+			{ID: "done", Path: "A/d.md", Version: 1, ReviewedAt: 10, Content: "telescope"},
+			{ID: "later", Path: "A/e.md", Version: 11, Content: "telescope"},
+		} {
+			if err := wiki.Put(ctx, tx, "local", doc); err != nil {
+				return err
+			}
+		}
+		for _, id := range []string{"x", "y", "z", "w"} {
+			if err := wiki.Put(ctx, tx, "local", wiki.Entry{ID: id, Path: id + ".md", Content: "other", Version: 1, ReviewedAt: 4}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := dreamBatch(ctx, f.db, "local", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, e := range batch {
+		ids = append(ids, e.ID)
+	}
+	if len(ids) < 3 || ids[0] != "new1" || ids[1] != "new2" || ids[2] != "old" || slices.Contains(ids, "done") || slices.Contains(ids, "later") {
+		t.Fatalf("unexpected batch %v", ids)
 	}
 }

@@ -182,7 +182,7 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
 			}
-			if readErr != nil {
+			if readErr != nil && !HTTPError(resp.StatusCode).Retryable() {
 				return nil, "", readErr
 			}
 			// Some compatible providers only accept their default choice.
@@ -259,12 +259,14 @@ func providerError(raw json.RawMessage) error {
 // without an intervening blank line as well, as some gateways emit them.
 func streamData(scanner *bufio.Scanner) (string, error) {
 	var data strings.Builder
+	var errorEvent bool
 	for scanner.Scan() {
 		line := scanner.Text()
-		if name, ok := strings.CutPrefix(line, "event:"); ok && strings.TrimSpace(name) == "error" {
-			return "", errors.New("provider reported a stream error")
+		if name, ok := strings.CutPrefix(line, "event:"); ok {
+			errorEvent = strings.TrimSpace(name) == "error"
+			continue
 		}
-		if line == "" && data.Len() > 0 {
+		if line == "" && (data.Len() > 0 || errorEvent) {
 			break
 		}
 		value, ok := strings.CutPrefix(line, "data:")
@@ -272,7 +274,7 @@ func streamData(scanner *bufio.Scanner) (string, error) {
 			continue
 		}
 		value = strings.TrimSpace(value)
-		if data.Len() == 0 && (value == "[DONE]" || json.Valid([]byte(value))) {
+		if !errorEvent && data.Len() == 0 && (value == "[DONE]" || json.Valid([]byte(value))) {
 			return value, nil
 		}
 		if data.Len() > 0 {
@@ -285,6 +287,12 @@ func streamData(scanner *bufio.Scanner) (string, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return "", err
+	}
+	if errorEvent {
+		if contextRejection(400, []byte(data.String())) {
+			return "", ErrContextLimit
+		}
+		return "", errors.New("provider reported a stream error")
 	}
 	if data.Len() == 0 {
 		return "", io.EOF

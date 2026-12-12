@@ -150,7 +150,7 @@ CREATE TABLE IF NOT EXISTS harness_wiki_terms (
  PRIMARY KEY(owner,id,term),
  FOREIGN KEY(owner,id) REFERENCES harness_wiki(owner,id) ON DELETE CASCADE
 );
-CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,id);
+CREATE INDEX IF NOT EXISTS harness_wiki_lookup ON harness_wiki_terms(owner,term,id);
 CREATE TABLE IF NOT EXISTS harness_dreams (
  owner TEXT PRIMARY KEY, insights TEXT NOT NULL
 );

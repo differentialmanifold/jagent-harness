@@ -71,3 +71,32 @@ func TestBM25Index(t *testing.T) {
 		t.Fatalf("stale postings: %v %v", hits, err)
 	}
 }
+
+func TestLiteralKeywordsAndRanking(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, file := range []wiki.Entry{
+		{ID: "one", Path: "Atlas/library.md", Content: strings.Repeat("long reference ", 100), Keywords: []string{"C++", "Blue Harbor", "IT", "部署策略"}},
+		{ID: "two", Path: "Boreal/build.md", Content: "Blue harbor harbor blue.", Keywords: []string{"C#"}},
+	} {
+		if err := store.Transaction(ctx, db, func(tx *sql.Tx) error { return wiki.Put(ctx, tx, "u", file) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]string{"C++": "one", "C#": "two", "  BLUE   Harbor ": "one", "IT": "one", "部署策略": "one"} {
+		found, err := wiki.Relevant(ctx, db, "u", query)
+		if err != nil || len(found) != 1 || found[0].ID != want {
+			t.Errorf("query %q, found %v: %v", query, found, err)
+		}
+	}
+	for page, want := range []string{"one", "two"} {
+		found, err := wiki.Search(ctx, db, "u", "Blue Harbor", page, 1)
+		if err != nil || len(found) != 1 || found[0].ID != want {
+			t.Errorf("page %d, found %v: %v", page, found, err)
+		}
+	}
+}

@@ -92,6 +92,7 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 	due := time.UnixMilli(tasks[0].NextAt)
 	var attempts int
 	var last string
+	var firstCutoff int64
 	// Claim the test receipts inside dispatch's transaction so the background
 	// worker leaves them alone while this test advances the clock.
 	dispatch := func(at time.Time, want int) {
@@ -116,6 +117,12 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 		r, err := getReceipt(ctx, f.db, "local", last)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if firstCutoff == 0 {
+			firstCutoff = r.DreamCutoff
+		}
+		if r.DreamCutoff == 0 || r.DreamCutoff != firstCutoff {
+			t.Fatalf("retry lost original cutoff: %d vs %d", r.DreamCutoff, firstCutoff)
 		}
 		if err = f.s.recordLearningFailure(ctx, "local", r, errors.New("model unavailable"), at); err != nil {
 			t.Fatal(err)

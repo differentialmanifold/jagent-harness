@@ -20,6 +20,10 @@ func (s *Server) scheduleAction(ctx context.Context, owner, agent string, a obj)
 	}
 	var spec schedule.Spec
 	if action != "delete" {
+		task, _ := a["task"].(obj)
+		if _, ok := task["enabled"].(bool); !ok {
+			return nil, invalid("Specify whether the schedule is enabled")
+		}
 		decoder := json.NewDecoder(strings.NewReader(jsonString(a["task"])))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&spec); err != nil {
@@ -70,6 +74,15 @@ func (s *Server) dispatchSchedule(ctx context.Context, tx *sql.Tx, exec schedule
 	r := receipt{ID: store.Secret("scheduled_"), Agent: exec.Agent, Session: chat.ID, Run: store.Secret("run_"), Source: "SCHEDULED", Text: task.Prompt}
 	if task.Builtin {
 		r.Source = dreamSource
+		// Retries resume the original review window, including after a restart.
+		r.DreamCutoff = time.Now().UnixMicro()
+		if task.RetryAt > 0 {
+			previous, err := getReceipt(ctx, tx, exec.Owner, task.LastReceipt)
+			if err != nil {
+				return "", err
+			}
+			r.DreamCutoff = previous.DreamCutoff
+		}
 	}
 	if err = enqueue(ctx, tx, exec.Owner, r); err != nil {
 		return "", err

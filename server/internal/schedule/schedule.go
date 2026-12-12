@@ -26,12 +26,13 @@ type Spec struct {
 }
 type Task struct {
 	Spec
-	ID       string `json:"id"`
-	Revision int64  `json:"revision"`
-	NextAt   int64  `json:"nextAt"`
-	RetryAt  int64  `json:"retryAt,omitempty"`
-	Attempts int    `json:"-"`
-	Builtin  bool   `json:"builtin"`
+	ID          string `json:"id"`
+	Revision    int64  `json:"revision"`
+	NextAt      int64  `json:"nextAt"`
+	RetryAt     int64  `json:"retryAt,omitempty"`
+	Attempts    int    `json:"-"`
+	LastReceipt string `json:"-"`
+	Builtin     bool   `json:"builtin"`
 }
 
 // Accept only five calendar fields in the server timezone. In particular,
@@ -61,11 +62,11 @@ func (s Spec) Next(after time.Time) (time.Time, error) {
 	return next, nil
 }
 
-const fields = "id,revision,title,prompt,cron,enabled,next_at,retry_at,attempts"
+const fields = "id,revision,title,prompt,cron,enabled,next_at,retry_at,attempts,last_receipt"
 
 func scan(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	err := row.Scan(&t.ID, &t.Revision, &t.Title, &t.Prompt, &t.Cron, &t.Enabled, &t.NextAt, &t.RetryAt, &t.Attempts)
+	err := row.Scan(&t.ID, &t.Revision, &t.Title, &t.Prompt, &t.Cron, &t.Enabled, &t.NextAt, &t.RetryAt, &t.Attempts, &t.LastReceipt)
 	t.Builtin = t.ID == DreamID
 	return t, err
 }
@@ -167,6 +168,9 @@ func DispatchDue(ctx context.Context, db *sql.DB, now time.Time, dreamEnabled bo
 			}
 			if err != nil {
 				return err
+			}
+			if task.NextAt <= now.UnixMilli() {
+				task.RetryAt = 0
 			}
 			receipt, err := dispatch(ctx, tx, Execution{ids[0], ids[1], task})
 			if err != nil {
