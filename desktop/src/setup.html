@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>JAgentHarness</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f8fb; color: #1d2939; font: 14px/1.5 system-ui, sans-serif }
+    main { padding: 32px 38px }
+    header { display: flex; align-items: center; gap: 10px; font-weight: 650 }
+    header span { background: #245eca; color: white; border-radius: 9px; padding: 5px 8px; font: bold 16px/22px monospace }
+    h1 { margin: 22px 0 6px; font-size: 24px; letter-spacing: -.6px }
+    p { margin: 0 0 20px; color: #475467 }
+    label { font-weight: 600 }
+    input, button { font: inherit; width: 100%; border-radius: 8px; padding: 10px 13px }
+    input { margin: 6px 0 0; border: 1px solid #c6cfdd }
+    button { border: none; background: #245eca; color: white; font-weight: 600; cursor: pointer; margin-top: 14px }
+    button:hover { background: #194ba9 }
+    button:disabled { opacity: .65; cursor: progress }
+    output { display: block; margin-top: 12px; color: #a2211d; overflow-wrap: anywhere; max-height: 72px; overflow: auto }
+    .busy { color: #245eca }
+    small { color: #91400e }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span>&gt;_</span> JAgentHarness</header>
+    <h1>Connect this computer</h1>
+    <p>Choose the credential file issued by a Harness you trust. Its agents can read and edit files and run commands on this computer while the app is open.</p>
+    <form>
+      <label for="server">Harness address</label>
+      <input id="server" type="url" required value="http://127.0.0.1:18181" spellcheck="false">
+      <small hidden>HTTP sends your credentials unencrypted. Use HTTPS for remote access.</small>
+      <button disabled>Choose credential file and connect…</button>
+    </form>
+    <output role="status"></output>
+  </main>
+</body>
+</html>

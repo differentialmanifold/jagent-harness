@@ -6,6 +6,8 @@ JAgentHarness gives each user **mainbot**, a personal Agent that remembers previ
 
 Build and start the native Go Harness with `make run` after exporting your model settings. To start the Harness, Console and Runner together, install Node.js 22.18+ and run `node scripts/start.mts local`. [Go host](server/README.md)
 
+For the [desktop app](desktop/README.md), run `node scripts/start.mts desktop` to launch the Harness alongside the shared Console and its embedded Coding Runner. Use `desktop-only` if the Harness is already running.
+
 ## Architecture
 
 ![The Harness runs mainbot and its Project sessions. mainbot plans and reviews work. A Runner connects from the target machine to execute the Project’s local tool calls.](assets/architecture.svg)

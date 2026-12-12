@@ -20,6 +20,9 @@ npm test --prefix protocol
 npm ci --prefix console
 npm test --prefix console
 npm run build --prefix console
+npm ci --prefix desktop
+npm run build --prefix desktop
+npm test --prefix desktop
 ```
 
 Run the checks relevant to a change during development; CI runs the full build on pull requests. Publication is a separate action described in [Releasing](docs/releasing.md).
@@ -37,6 +40,7 @@ Node runs the standalone `.mts` files and tests directly. Use erasable syntax, t
 | `sdk/node/` | npm CLI, Runner SDK and native coding tools |
 | `server/` | Go HTTP server, model runtime, orchestration and persistence |
 | `console/` | Vue frontend. Shared session and stream logic lives in `src/chat/`, project actions in `src/composables/` and views in `src/components/` |
+| `desktop/` | Electron app that packages the Console and runs the local Coding Runner. [Build and integration tests](desktop/README.md#development-and-tests) |
 | `protocol/` | HTTP/JSON contract, schemas and conformance tests |
 | `skills/jagent/` | Distributable external Agent Skill and client |
 | `scripts/` | Cross-platform startup and release packaging |

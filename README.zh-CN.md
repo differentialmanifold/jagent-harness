@@ -6,6 +6,8 @@ JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话
 
 导出模型环境变量后，运行 `make run` 可构建并启动 Go Harness。要同时启动 Harness、Console 和 Runner，请安装 Node.js 22.18 或更高版本，然后运行 `node scripts/start.mts local`。[Go 服务端](server/README.md)
 
+使用[桌面应用](desktop/README.md)时，运行 `node scripts/start.mts desktop` 可同时启动 Go Harness 和桌面应用。桌面应用复用网页控制台，内置本机 Coding Runner。如果 Harness 已在运行，请使用 `desktop-only`。
+
 ## 整体架构
 
 ![服务端 Harness 运行 mainbot 和 Project 会话。mainbot 负责规划与检查，Project 通过目标机器主动连接的 Runner 调用本地工具。](assets/architecture.zh-CN.svg)

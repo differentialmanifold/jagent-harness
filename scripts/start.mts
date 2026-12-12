@@ -2,6 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { createServer, createConnection } from 'node:net'
@@ -10,14 +11,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const win = process.platform === 'win32'
 const usage =
-  'Usage: node scripts/start.mts [local|harness|frontend] [--skip-build]\nRemote Runner: jagent runner --server <url> --credentials <file>'
+  'Usage: node scripts/start.mts [local|desktop|desktop-only|harness|frontend] [--skip-build]\n' +
+  'desktop starts the local Harness and app. desktop-only connects the app to an existing Harness.\n' +
+  'Remote Runner: jagent runner --server <url> --credentials <file>'
 const args = process.argv.slice(2)
 if (args.includes('--help')) {
   console.log(usage)
   process.exit(0)
 }
 const [component = 'local', ...options] = args
-if (!['local', 'harness', 'frontend'].includes(component) || options.some((x) => x !== '--skip-build')) {
+if (!['local', 'desktop', 'desktop-only', 'harness', 'frontend'].includes(component) || options.some((x) => x !== '--skip-build')) {
   console.error(usage)
   process.exit(1)
 }
@@ -30,12 +33,15 @@ async function launch() {
     ...process.env,
   }
   const local = component === 'local'
-  const harness = local || component === 'harness'
+  const desktop = component === 'desktop' || component === 'desktop-only'
+  const combined = local || component === 'desktop'
+  const harness = combined || component === 'harness'
   const frontend = local || component === 'frontend'
   const serverPort = Number(env.AGENT_SERVER_PORT || 18181)
   const frontendPort = Number(env.JAGENT_CONSOLE_PORT || 5175)
   const localServerUrl = 'http://127.0.0.1:' + serverPort
   const serverUrl = env.JAGENT_SERVER_URL || localServerUrl
+  const localOrigin = [localServerUrl, 'http://localhost:' + serverPort].includes(serverUrl.replace(/\/$/, ''))
   const consoleUrl = env.JAGENT_CONSOLE_URL || 'http://127.0.0.1:' + frontendPort
   const credentials = resolve(
     state,
@@ -51,6 +57,7 @@ async function launch() {
     )
       delete toolsEnv[key]
   const processes = new Set<ChildProcess>()
+  let desktopLauncher: ChildProcess | undefined
   let stopping = false
   function start(command: string, args: string[], cwd: string, childEnv = env, ipc = false) {
     const child = spawn(command, args, {
@@ -87,6 +94,7 @@ async function launch() {
     })
     child.once('exit', (code) => {
       if (!stopping) {
+        if (name === 'Desktop' && code === 0) return shutdown()
         console.error(`${name} exited with code ${code}`)
         shutdown(code || 1)
       }
@@ -101,7 +109,8 @@ async function launch() {
       probe.setTimeout(1000)
       probe.once('connect', () => {
         probe.destroy()
-        reject(new Error(`Port ${port} is already serving another application`))
+        const hint = component === 'desktop' ? '. If this is your Harness, use node scripts/start.mts desktop-only.' : ''
+        reject(new Error(`Port ${port} is already serving another application` + hint))
       })
       probe.once('error', (error: NodeJS.ErrnoException) => {
         probe.destroy()
@@ -143,6 +152,11 @@ async function launch() {
     stopping = true
     for (const child of processes) {
       if (!child.pid) continue
+      if (child === desktopLauncher && child.connected) {
+        // Give the app time to disconnect its Runner before the forced exit.
+        child.send('quit', () => {})
+        continue
+      }
       if (win) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
       else {
         try {
@@ -156,7 +170,7 @@ async function launch() {
     const deadline = setTimeout(() => {
       for (const child of processes) {
         try {
-          if (win) child.kill('SIGKILL')
+          if (win && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
           else if (child.pid) process.kill(-child.pid, 'SIGKILL')
         } catch {}
       }
@@ -170,9 +184,9 @@ async function launch() {
   try {
     if (harness && (!env.JAGENT_MODEL || !env.JAGENT_OPENAI_BASE_URL))
       throw new Error('Set JAGENT_MODEL and JAGENT_OPENAI_BASE_URL in .env.local or the shell')
-    if (local && ![localServerUrl, 'http://localhost:' + serverPort].includes(new URL(serverUrl).origin))
+    if (combined && !localOrigin)
       throw new Error(
-        'For a remote Harness, start the frontend and run jagent runner on the execution machine',
+        'For a remote Harness use desktop-only, or start the frontend and run jagent runner on the execution machine',
       )
     if (local && frontendPort === serverPort)
       throw new Error('Server and Console ports must be distinct')
@@ -193,6 +207,11 @@ async function launch() {
       if (!existsSync(resolve(sdk, 'node_modules'))) await command('npm', ['ci'], sdk, toolsEnv)
       await command('npm', ['run', 'build'], sdk, toolsEnv)
     }
+    const appDir = resolve(root, 'desktop')
+    if (build && desktop) {
+      if (!existsSync(resolve(appDir, 'node_modules'))) await command('npm', ['ci'], appDir, toolsEnv)
+      await command('npm', ['run', 'build'], appDir, toolsEnv)
+    }
     if (harness) {
       mkdirSync(resolve(state, 'data'), { recursive: true })
       service('Harness', binary, [], {
@@ -201,8 +220,24 @@ async function launch() {
         JAGENT_DATASOURCE_URL: env.JAGENT_DATASOURCE_URL || 'sqlite:data/jagent-go.db',
         JAGENT_LOCAL_TOKEN_FILE: resolve(state, env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env'),
       })
-      if (local) await ready(localServerUrl)
+      if (combined) await ready(localServerUrl)
       console.log('Harness: ' + localServerUrl)
+    }
+    if (desktop) {
+      mkdirSync(resolve(state, 'data'), { recursive: true })
+      const appEnv: NodeJS.ProcessEnv = {
+        ...toolsEnv,
+        JAGENT_RUNNER_HOME: runnerHome,
+        JAGENT_RUNNER_NAME: env.JAGENT_RUNNER_NAME || 'coding-local',
+      }
+      if (env.JAGENT_USER_TOKEN) appEnv.JAGENT_USER_TOKEN = env.JAGENT_USER_TOKEN
+      else if (combined || env.JAGENT_USER_CREDENTIALS || (localOrigin && existsSync(credentials)))
+        appEnv.JAGENT_USER_CREDENTIALS = credentials
+      const electron: string = createRequire(import.meta.url)(resolve(appDir, 'node_modules/electron'))
+      desktopLauncher = service('Desktop', electron, [
+        appDir,
+        '--user-data-dir=' + resolve(state, 'data/desktop'),
+      ], appEnv, state, true)
     }
     if (frontend) {
       service(

@@ -5,6 +5,8 @@
 | Where you run it | What to start | Command |
 | --- | --- | --- |
 | One computer | Harness, web Console and Coding Runner | `node scripts/start.mts local` |
+| Desktop development | Harness and Electron app with the local Coding Runner | `node scripts/start.mts desktop` |
+| Desktop with an existing Harness | Electron app with the local Coding Runner | `node scripts/start.mts desktop-only` |
 | Harness host | Go executable | `./jagent-server` |
 | Frontend host | Extracted Console and API proxy | `node serve.mts` |
 | Machine with the files or tools | Node.js Coding Runner | `jagent runner --server <url> --credentials <file>` |
@@ -21,7 +23,7 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.18+. Wind
    JAGENT_OPENAI_API_KEY=your-api-key
    ```
 
-2. Run `node scripts/start.mts local` from the project root, or double-click the macOS or Windows shortcut listed in the script guide. The launcher builds the Harness and Runner and installs Console dependencies on first use. [Script guide](scripts/README.md)
+2. Run `node scripts/start.mts local` for a browser or `node scripts/start.mts desktop` for the [desktop app](desktop/README.md). Both commands build the Harness and Runner and install dependencies on first use. The [script guide](scripts/README.md) lists double-click shortcuts for macOS and Windows.
 3. The local launcher opens a signed-in Console. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
 
 For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).

@@ -36,6 +36,7 @@ These references stay beside the code they describe. Start with the component yo
 | Change addresses, tokens or local startup defaults | [Quick start configuration](../QUICK_START.md#configuration-reference) |
 | Run coding tools on another machine; inspect recovery behavior | [Coding Runner](../sdk/node/README.md) · [中文](../sdk/node/README.zh-CN.md) |
 | Deploy the Go Harness and choose storage | [Go server host](../server/README.md) |
+| Start or package the desktop app with a local Coding Runner | [Desktop](../desktop/README.md) |
 | Build a custom Runner or embed one in your application | [Node.js SDK](../sdk/node/README.md) |
 | Host the web UI or build another frontend | [Console deployment](../console/README.md) |
 | Implement a client or Runner in another language | [HTTP/JSON protocol](../protocol/README.md), [OpenAPI](../protocol/openapi.json), [JSON Schema](../protocol/schema.json) |
