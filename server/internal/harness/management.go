@@ -10,14 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/differentialmanifold/jagent-harness/server/internal/agenttools"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
-
-type operation struct {
-	Name        string `json:"operation"`
-	Description string `json:"description"`
-	Schema      obj    `json:"argumentsSchema"`
-}
 
 func validateSchema(v any, schema obj) error {
 	bad := func() error { return invalid("Argument does not match the operation schema") }
@@ -80,20 +75,12 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 	if j.Agent != mainbot {
 		return nil, invalid("Management requires mainbot")
 	}
-	var operations map[string][]operation
-	b, err := bundled.ReadFile("builtin/operations.json")
-	if err != nil {
-		return nil, err
-	}
-	if err = json.Unmarshal(b, &operations); err != nil {
-		return nil, err
-	}
 	if str(action, "action") == "describe" {
 		resource := str(action, "resource")
 		if j.RepairTarget != "" {
-			matches := []operation{}
+			matches := []agenttools.Operation{}
 			for _, kind := range []string{"agents", "projects"} {
-				for _, op := range operations[kind] {
+				for _, op := range agenttools.Operations(kind) {
 					if (resource == "" || resource == kind) && (op.Name == "projects.repairSession" || op.Name == "agents.repairConversation") {
 						matches = append(matches, op)
 					}
@@ -102,10 +89,10 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			return matches, nil
 		}
 		if resource == "" {
-			return obj{"resources": slices.Sorted(maps.Keys(operations))}, nil
+			return obj{"resources": agenttools.Resources()}, nil
 		}
-		ops, ok := operations[resource]
-		if !ok {
+		ops := agenttools.Operations(resource)
+		if ops == nil {
 			return nil, invalid("Unknown resource")
 		}
 		return ops, nil
@@ -115,8 +102,8 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return nil, invalid("Only session repair is available in recovery")
 	}
 	resource, _, _ := strings.Cut(name, ".")
-	ops := operations[resource]
-	i := slices.IndexFunc(ops, func(op operation) bool { return op.Name == name })
+	ops := agenttools.Operations(resource)
+	i := slices.IndexFunc(ops, func(op agenttools.Operation) bool { return op.Name == name })
 	if i < 0 {
 		return nil, invalid("Unknown operation")
 	}
@@ -214,7 +201,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err != nil {
 			return nil, err
 		}
-		return personalCatalog(p), nil
+		return p.toolPolicy().Catalog(), nil
 	case "agents.skills", "agents.readSkill":
 		files, err := s.agentFiles(ctx, owner, agent)
 		if err != nil {
@@ -320,20 +307,9 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return getRunner(ctx, s.db, owner, str(args, "runnerId"))
 	case "runners.list":
 		hidden, _ := args["includeHidden"].(bool)
-		rows, err := s.db.QueryContext(ctx, "SELECT descriptor,last_seen,hidden FROM harness_runners WHERE owner=$1 AND (NOT hidden OR $2) ORDER BY id", owner, hidden)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		out := []runnerSummary{}
-		for rows.Next() {
-			r, err := scanRunner(rows)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, r.runnerSummary)
-		}
-		return out, rows.Err()
+		out, err := s.runners(ctx, owner, hidden)
+		slices.SortFunc(out, func(a, b runnerSummary) int { return strings.Compare(a.ID, b.ID) })
+		return out, err
 	}
 	return nil, fmt.Errorf("unsupported management operation %s", name)
 }
