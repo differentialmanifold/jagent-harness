@@ -6,6 +6,10 @@ import { fromBufferPromise } from 'yauzl'
 import { digest, missing } from './files.js'
 import type { Harness } from './http.js'
 
+interface SourceClient extends Pick<Harness, 'download'> {
+  request(path: string, body: undefined, signal: AbortSignal, timeout: number): Promise<{ sha256: string }>
+}
+
 const maxArchive = 32 * 1024 * 1024
 const maxExpanded = 128 * 1024 * 1024
 
@@ -38,8 +42,8 @@ async function unpack(bytes: Buffer, directory: string, signal: AbortSignal) {
   }
 }
 
-export async function syncSource(http: Harness, cache: string, signal: AbortSignal) {
-  const manifest = await http.request<{ sha256: string }>('source/manifest', undefined, signal, 5000)
+export async function syncSource(http: SourceClient, cache: string, signal: AbortSignal) {
+  const manifest = await http.request('source/manifest', undefined, signal, 5000)
   if (typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256))
     throw new Error('Invalid Harness source manifest')
   const directory = join(cache, manifest.sha256)

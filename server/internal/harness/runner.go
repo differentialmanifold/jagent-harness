@@ -45,30 +45,51 @@ type runner struct {
 	SHA          string            `json:"harnessSourceSha256,omitempty"`
 	Diagnostics  map[string]string `json:"toolDiagnostics"`
 }
-type rowScanner interface{ Scan(...any) error }
 
-func scanRunner(row rowScanner) (runner, error) {
-	var raw string
+// List requests only need the summary. Skip decoding potentially large tool
+// schemas and diagnostics unless the caller explicitly requests the descriptor.
+func scanRunner(row rowScanner, summaryOnly bool) (runner, error) {
 	var r runner
+	var raw string
 	var last int64
 	var hidden bool
 	if err := row.Scan(&raw, &last, &hidden); err != nil {
 		return r, err
 	}
-	err := json.Unmarshal([]byte(raw), &r)
+	var err error
+	if summaryOnly {
+		err = json.Unmarshal([]byte(raw), &r.runnerSummary)
+	} else {
+		err = json.Unmarshal([]byte(raw), &r)
+	}
 	r.Seen = last
 	r.Online = last > time.Now().Add(-65*time.Second).UnixMilli()
 	r.Hidden = hidden
 	return r, err
 }
 
-type reader interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
+func getRunner(ctx context.Context, db reader, owner, id string) (runner, error) {
+	row := db.QueryRowContext(ctx, "SELECT descriptor,last_seen,hidden FROM harness_runners WHERE owner=$1 AND id=$2", owner, id)
+	return scanRunner(row, false)
 }
 
-func getRunner(ctx context.Context, db reader, owner, id string) (runner, error) {
-	return scanRunner(db.QueryRowContext(ctx, "SELECT descriptor,last_seen,hidden FROM harness_runners WHERE owner=$1 AND id=$2", owner, id))
+func (s *Server) runners(ctx context.Context, owner string, includeHidden bool) ([]runnerSummary, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT descriptor,last_seen,hidden FROM harness_runners WHERE owner=$1 AND (NOT hidden OR $2) ORDER BY last_seen DESC,id", owner, includeHidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []runnerSummary{}
+	for rows.Next() {
+		r, err := scanRunner(rows, true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r.runnerSummary)
+	}
+	return out, rows.Err()
 }
+
 func (s *Server) runnerAuth(c *request, id string) error {
 	var expected string
 	err := s.db.QueryRowContext(c.Context(), "SELECT secret_hash FROM harness_runners WHERE owner=$1 AND id=$2", c.id(), id).Scan(&expected)
@@ -83,20 +104,7 @@ func (s *Server) runnerAuth(c *request, id string) error {
 func (s *Server) runnerRoutes() {
 	s.route("POST /runners", bearerOnly, s.register)
 	s.route("GET /runners", business, func(c *request) (any, error) {
-		rows, err := s.db.QueryContext(c.Context(), "SELECT descriptor,last_seen,hidden FROM harness_runners WHERE owner=$1 AND (NOT hidden OR $2) ORDER BY last_seen DESC,id", c.id(), c.URL.Query().Get("includeHidden") == "true")
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		out := []runnerSummary{}
-		for rows.Next() {
-			r, err := scanRunner(rows)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, r.runnerSummary)
-		}
-		return out, rows.Err()
+		return s.runners(c.Context(), c.id(), c.URL.Query().Get("includeHidden") == "true")
 	})
 	s.route("GET /runners/{id}", business, func(c *request) (any, error) { return getRunner(c.Context(), s.db, c.id(), c.PathValue("id")) })
 	s.route("PUT /runners/{id}/visibility", business, func(c *request) (any, error) {

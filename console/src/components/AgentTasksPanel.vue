@@ -69,7 +69,7 @@
               <h4>Waiting on {{ blockedBy.length }} {{ blockedBy.length === 1 ? 'dependency' : 'dependencies' }}</h4>
               <p>The Agent can proceed when these tasks are done.</p>
               <div v-for="dependency in blockedBy" :key="dependency.id">
-                <button v-if="dependency.task" type="button" class="task-link" @click="revealTask(dependency.id)">{{ dependency.task.title }} · {{ statusLabel(dependency.task) }}</button>
+                <button v-if="dependency.task" type="button" class="task-link" @click="revealTask(dependency.id)">{{ dependency.task?.title }} · {{ statusLabel(dependency.task) }}</button>
                 <span v-else>Task no longer available · {{ dependency.id }}</span>
               </div>
             </section>
@@ -85,7 +85,7 @@
             </section>
             <section v-if="dependencies.length && !blockedBy.length">
               <h4>Dependencies completed</h4>
-              <button v-for="dependency in dependencies" :key="dependency.id" type="button" class="task-link task-dependency" @click="revealTask(dependency.id)">✓ {{ dependency.task.title }}</button>
+              <button v-for="dependency in dependencies" :key="dependency.id" type="button" class="task-link task-dependency" @click="revealTask(dependency.id)">✓ {{ dependency.task?.title }}</button>
             </section>
           </div>
 
@@ -122,23 +122,26 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { TaskRow } from '../utils/agentTasks.ts'
+import type { Metadata, Session, Task } from '../types.ts'
+import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 import MarkdownContent from './MarkdownContent.vue'
-import { buildTaskTree, visibleTaskRows, taskProgress, taskDependencies, taskStatusLabels, isTaskFinished } from '../utils/agentTasks'
+import { buildTaskTree, visibleTaskRows, taskProgress, taskDependencies, taskStatusLabels, isTaskFinished } from '../utils/agentTasks.ts'
 
 const props = defineProps({
   agentId: { type: String, required: true },
-  tasks: { type: Array, default: () => [] },
-  projects: { type: Array, default: () => [] },
-  conversations: { type: Array, default: () => [] },
+  tasks: { type: Array as PropType<Task[]>, default: () => [] },
+  projects: { type: Array as PropType<Session[]>, default: () => [] },
+  conversations: { type: Array as PropType<Session[]>, default: () => [] },
   active: Boolean,
 })
 defineEmits(['open-project', 'open-chat', 'open-delegation'])
 const filters = [{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Cancelled' }]
 const detailSections = [{ value: 'overview', label: 'Overview' }, { value: 'evidence', label: 'Evidence' }, { value: 'runs', label: 'Executions' }]
-const query = ref(''), filter = ref('all'), collapsed = ref(new Set()), selectedId = ref(''), detailTab = ref('overview')
+const query = ref(''), filter = ref('all'), collapsed = ref(new Set<string>()), selectedId = ref(''), detailTab = ref('overview')
 const roots = computed(() => buildTaskTree(props.tasks))
 const progress = computed(() => taskProgress(roots.value))
 const rows = computed(() => visibleTaskRows(roots.value, { query: query.value, filter: filter.value, collapsed: collapsed.value }))
@@ -149,27 +152,27 @@ const selectedProgress = computed(() => taskProgress(selectedNode.value ? [selec
 const parent = computed(() => props.tasks.find(task => task.id === selected.value?.parentId))
 const dependencies = computed(() => taskDependencies(selected.value || {}, props.tasks))
 const blockedBy = computed(() => dependencies.value.filter(dependency => !dependency.satisfied))
-const childProgress = row => taskProgress(row.children)
-const statusLabel = task => taskStatusLabels[task.status] || task.status
-const formatTime = value => new Date(value).toLocaleString()
-const hasConversation = id => props.conversations.some(chat => chat.sessionId === id)
-const projectTitle = id => {
+const childProgress = (row: TaskRow) => taskProgress(row.children)
+const statusLabel = (task: Task) => taskStatusLabels[task.status || ''] || task.status
+const formatTime = (value: number) => new Date(value).toLocaleString()
+const hasConversation = (id: string) => props.conversations.some(chat => chat.sessionId === id)
+const projectTitle = (id: string) => {
   const session = props.projects.find(project => project.sessionId === id)
   return session ? `${session.projectName || 'Project'} / ${session.title}` : 'Open project conversation'
 }
-function formatRequirements(value) {
+function formatRequirements(value: string) {
   try {
     const plan = JSON.parse(value)
     return [plan.title, plan.description, plan.acceptance && `Acceptance criteria:\n${plan.acceptance}`,
       plan.dependsOn?.length && `Dependencies: ${plan.dependsOn.join(', ')}`].filter(Boolean).join('\n\n') || value
   } catch { return value || 'No tracked requirements' }
 }
-function selectTask(id) { selectedId.value = id; detailTab.value = 'overview' }
-function revealTask(id) {
+function selectTask(id: string) { selectedId.value = id; detailTab.value = 'overview' }
+function revealTask(id: string) {
   query.value = ''; filter.value = 'all'; collapsed.value = new Set()
   selectTask(id)
 }
-function toggle(id) {
+function toggle(id: string) {
   const next = new Set(collapsed.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
@@ -184,7 +187,7 @@ watch(rows, available => {
   }
 }, { immediate: true })
 
-const runs = ref([]), runsError = ref(''), runsLoading = ref(false), retry = ref(0)
+const runs = ref<Metadata[]>([]), runsError = ref(''), runsLoading = ref(false), retry = ref(0)
 watch(selectedId, () => { runs.value = []; runsError.value = '' }, { flush: 'sync' })
 // Parent polling supplies fresh tasks. Fetch only the visible execution pane;
 // discard late responses on selection changes, navigation and unmount.
@@ -194,13 +197,13 @@ watch(() => [props.active, props.agentId, props.tasks, selectedId.value, detailT
   onCleanup(() => controller.abort())
   runsLoading.value = true
   try {
-    const result = await request(`/api/v1/personal/agents/${encodeURIComponent(props.agentId)}/cards/${encodeURIComponent(selectedId.value)}/executions`, { signal: controller.signal })
+    const result = await request<Metadata[]>(`/api/v1/personal/agents/${encodeURIComponent(props.agentId)}/cards/${encodeURIComponent(selectedId.value)}/executions`, { signal: controller.signal })
     if (!controller.signal.aborted) {
       runs.value = [...(result || [])].sort((a, b) => b.createdAt - a.createdAt)
       runsError.value = ''
     }
   } catch (error) {
-    if (!controller.signal.aborted) runsError.value = error.message
+    if (!controller.signal.aborted) runsError.value = errorText(error)
   } finally {
     if (!controller.signal.aborted) runsLoading.value = false
   }

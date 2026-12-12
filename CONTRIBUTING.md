@@ -4,7 +4,7 @@
 
 ## Build and check
 
-Use the tools and model configuration described in [Quick start](QUICK_START.md). Automated tests do not require a live model endpoint.
+Use the tools and model configuration described in [Quick start](QUICK_START.md). Use Node.js 22.18 or later for development. The tests use local fixtures and need no live model endpoint.
 
 Run from the repository root:
 
@@ -13,7 +13,8 @@ Run from the repository root:
 export JAGENT_TEST_SERVER_BINARY="$PWD/server/bin/jagent-server"
 npm ci --prefix sdk/node
 npm test --prefix sdk/node
-node --test scripts/lib/*.test.mjs skills/tests/*.test.mjs
+npm ci --prefix scripts
+npm test --prefix scripts
 npm ci --prefix protocol
 npm test --prefix protocol
 npm ci --prefix console
@@ -23,13 +24,19 @@ npm run build --prefix console
 
 Run the checks relevant to a change during development; CI runs the full build on pull requests. Publication is a separate action described in [Releasing](docs/releasing.md).
 
+## TypeScript
+
+Use TypeScript for the Console, Runner, launchers and tests. Use `<script setup lang="ts">` for Vue components. Each package checks types as part of `npm test`. The scripts package also checks the standalone Console server and the external Agent client.
+
+Node runs the standalone `.mts` files and tests directly. Use erasable syntax, type-only imports and explicit extensions in modules run by Node. These entry points require no TypeScript loader. The Runner package still compiles to JavaScript and declarations in `sdk/node/dist/` so the installed CLI keeps its existing Node.js support.
+
 ## Source map
 
 | Directory | Responsibility |
 | --- | --- |
 | `sdk/node/` | npm CLI, Runner SDK and native coding tools |
 | `server/` | Go HTTP server, model runtime, orchestration and persistence |
-| `console/` | Web frontend |
+| `console/` | Vue frontend. Shared session and stream logic lives in `src/chat/`, project actions in `src/composables/` and views in `src/components/` |
 | `protocol/` | HTTP/JSON contract, schemas and conformance tests |
 | `skills/jagent/` | Distributable external Agent Skill and client |
 | `scripts/` | Cross-platform startup and release packaging |

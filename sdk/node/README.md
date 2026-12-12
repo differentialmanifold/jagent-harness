@@ -43,16 +43,25 @@ A Runner keeps its identity, job receipts and tool results under `~/.jagent-runn
 
 Use `--home` for another identity, `--name` and `--description` for its Console listing, or `--console` for a separate Console URL. When several profiles match, `--profile <id>` selects the ID printed at registration. After registration, a lost poll triggers re-registration with the same identity and backoff up to 60 seconds, including after a laptop wakes. An idle Runner exits after 24 hours of continuous disconnection by default. Set `--idle-disconnect-timeout <seconds>` to change this. The credential, server and timeout environment variables match the [configuration reference](../../QUICK_START.md#configuration-reference).
 
+## Check a Runner and recover results
+
+Open **System Settings → Runners**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed** to restore it.
+
+The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
+
 ## Embed your own tools
 
 The package exports a typed SDK. Supply the tools available on the device. Add `workspaces` only if Projects choose a local directory.
 
-```js
+```ts
 import { AgentRunner, success } from 'jagent'
 
+const { JAGENT_SERVER_URL: server, JAGENT_USER_TOKEN: token } = process.env
+if (!server || !token) throw new Error('Set JAGENT_SERVER_URL and JAGENT_USER_TOKEN')
+
 const runner = await AgentRunner.create({
-  server: process.env.JAGENT_SERVER_URL,
-  token: process.env.JAGENT_USER_TOKEN,
+  server,
+  token,
   name: 'Device clock',
   tools: [{
     name: 'clock',
@@ -65,4 +74,4 @@ process.once('SIGINT', () => runner.stop())
 await runner.serve()
 ```
 
-Run `npm test` here for local tool and recovery tests. To include an end-to-end test against a packaged Harness, set `JAGENT_TEST_SERVER_BINARY` to its absolute executable path. The test uses a temporary Harness database and a local model fixture.
+Use Node.js 22.18+ for source tests. Run `npm test` here for local tool and recovery tests. To include an end-to-end test against a packaged Harness, set `JAGENT_TEST_SERVER_BINARY` to its absolute executable path. The test uses a temporary Harness database and a local model fixture.

@@ -9,7 +9,7 @@
     </template>
   </el-dropdown>
 </template>
-<script setup>
+<script setup lang="ts">
 import { MoreFilled } from '@element-plus/icons-vue'
 defineProps({ busy: Boolean })
 defineEmits(['rename', 'remove'])

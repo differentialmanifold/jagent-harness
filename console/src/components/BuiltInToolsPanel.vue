@@ -117,11 +117,13 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+interface ProjectTools { projectId: string; enabledTools: string[] }
+import type { Metadata, Session, RunnerDetail } from '../types.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { Loading, RefreshLeft, VideoPlay } from '@element-plus/icons-vue'
 import { ElCheckbox, ElCheckboxGroup, ElMessage } from 'element-plus'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 
 const props = defineProps({
   serverEditable: { type: Boolean, default: true },
@@ -129,11 +131,11 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['changed'])
-const tools = ref([])
-const clientTools = ref([])
+const tools = ref<Metadata[]>([])
+const clientTools = ref<Metadata[]>([])
 const clientRunnerName = ref(''), clientRunnerHidden = ref(false)
-const clientSelection = ref([])
-const originalClientSelection = ref([])
+const clientSelection = ref<string[]>([])
+const originalClientSelection = ref<string[]>([])
 const clientProjectId = ref('')
 const clientSaving = ref(false)
 const clientError = ref('')
@@ -150,20 +152,20 @@ watch(() => props.sessionId, async (sessionId) => {
   clientError.value = ''
   if (!sessionId) return
   try {
-    const detail = await request('/api/v1/sessions/detail', { method: 'POST', body: JSON.stringify({ sessionId }) })
-    if (!detail.session?.runnerId || version !== catalogVersion) return
+    const detail = await request<{ session: Session }>('/api/v1/sessions/detail', { method: 'POST', body: JSON.stringify({ sessionId }) })
+    if (!detail.session?.runnerId || !detail.session.projectId || version !== catalogVersion) return
     const [runner, project] = await Promise.all([
-      request(`/api/v1/runners/${encodeURIComponent(detail.session.runnerId)}`),
-      request(`/api/v1/runners/projects/${encodeURIComponent(detail.session.projectId)}`)
+      request<RunnerDetail>(`/api/v1/runners/${encodeURIComponent(detail.session.runnerId)}`),
+      request<ProjectTools>(`/api/v1/runners/projects/${encodeURIComponent(detail.session.projectId)}`)
     ])
     if (version !== catalogVersion) return
     clientRunnerName.value = runner.name
-    clientRunnerHidden.value = runner.hidden
+    clientRunnerHidden.value = !!runner.hidden
     clientTools.value = (runner?.tools || []).map(tool => ({ ...tool, parametersSchema: tool.parameters, diagnostic: runner?.toolDiagnostics?.[tool.name] }))
     clientProjectId.value = project.projectId
     clientSelection.value = project.enabledTools.filter(name => clientTools.value.some(tool => tool.name === name))
     originalClientSelection.value = [...clientSelection.value]
-  } catch (reason) { if (version === catalogVersion) clientError.value = reason.message }
+  } catch (reason) { if (version === catalogVersion) clientError.value = errorText(reason) }
 }, { immediate: true })
 
 async function saveClientTools() {
@@ -172,7 +174,7 @@ async function saveClientTools() {
   clientSaving.value = true
   clientError.value = ''
   try {
-    const project = await request(`/api/v1/runners/projects/${encodeURIComponent(clientProjectId.value)}/tools`, {
+    const project = await request<ProjectTools>(`/api/v1/runners/projects/${encodeURIComponent(clientProjectId.value)}/tools`, {
       method: 'PUT', body: JSON.stringify({ enabledTools: clientSelection.value })
     })
     if (version !== catalogVersion) return
@@ -180,18 +182,18 @@ async function saveClientTools() {
     originalClientSelection.value = [...project.enabledTools]
     ElMessage.success('Project tools saved. Changes apply to the next run.')
     emit('changed')
-  } catch (reason) { if (version === catalogVersion) clientError.value = reason.message }
+  } catch (reason) { if (version === catalogVersion) clientError.value = errorText(reason) }
   finally { clientSaving.value = false }
 }
 const inspectOnly = ref(false)
 const configured = ref(false)
-const selection = ref([])
-const originalSelection = ref([])
+const selection = ref<string[]>([])
+const originalSelection = ref<string[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const debugOpen = ref(false)
-const debugTool = ref(null)
+const debugTool = ref<Metadata | null>(null)
 const debugArguments = ref('{}')
 const debugResult = ref('')
 const debugError = ref('')
@@ -207,7 +209,7 @@ async function load() {
   try {
     applyResponse(await request('/api/v1/tools/config'))
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     loading.value = false
   }
@@ -225,7 +227,7 @@ async function save() {
     ElMessage.success('Server tool selection saved.')
     emit('changed')
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     saving.value = false
   }
@@ -240,13 +242,13 @@ async function resetConfiguration() {
     ElMessage.success('All server tools are enabled by default.')
     emit('changed')
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     saving.value = false
   }
 }
 
-function applyResponse(data) {
+function applyResponse(data: Metadata) {
   tools.value = data?.tools || []
   configured.value = Boolean(data?.configured)
   const enabled = normalizeSelection(data?.enabledTools || [])
@@ -262,7 +264,7 @@ function clearAll() {
   selection.value = []
 }
 
-function openDebugger(tool, readOnly = false) {
+function openDebugger(tool: Metadata, readOnly = false) {
   inspectOnly.value = readOnly
   debugTool.value = tool
   debugArguments.value = '{}'
@@ -279,7 +281,7 @@ async function runDebug() {
   try {
     args = JSON.parse(debugArguments.value || '{}')
   } catch (reason) {
-    debugError.value = `Invalid arguments JSON: ${reason.message}`
+    debugError.value = `Invalid arguments JSON: ${errorText(reason)}`
     return
   }
   if (!isPlainObject(args)) {
@@ -288,7 +290,7 @@ async function runDebug() {
   }
   debugging.value = true
   try {
-    const response = await request('/api/v1/tools/call', {
+    const response = await request<{ result: unknown }>('/api/v1/tools/call', {
       method: 'POST',
       body: JSON.stringify({
         sessionId: props.sessionId || null,
@@ -298,28 +300,28 @@ async function runDebug() {
     })
     debugResult.value = formatResult(response?.result)
   } catch (reason) {
-    debugError.value = reason.message
+    debugError.value = errorText(reason)
   } finally {
     debugging.value = false
   }
 }
 
-function normalizeSelection(values) {
+function normalizeSelection(values: string[]) {
   return Array.from(new Set(values || [])).sort()
 }
 
-function sameSelection(left, right) {
+function sameSelection(left: string[], right: string[]) {
   const normalizedLeft = normalizeSelection(left)
   const normalizedRight = normalizeSelection(right)
   return normalizedLeft.length === normalizedRight.length
     && normalizedLeft.every((value, index) => value === normalizedRight[index])
 }
 
-function formatJson(value) {
+function formatJson(value: unknown) {
   return JSON.stringify(value, null, 2)
 }
 
-function formatResult(value) {
+function formatResult(value: unknown) {
   if (value == null) return ''
   if (typeof value !== 'string') return formatJson(value)
   try {
@@ -329,7 +331,7 @@ function formatResult(value) {
   }
 }
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 

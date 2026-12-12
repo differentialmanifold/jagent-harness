@@ -43,6 +43,12 @@ Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-r
 
 `--home` 可为另一个 Runner 指定独立身份目录。`--name` 和 `--description` 用于控制台展示。前端和 Harness 地址不同时使用 `--console`。存在多份连接配置时，用 `--profile <id>` 选择注册时显示的 ID。注册后网络中断或电脑唤醒时，Runner 使用原身份重连，退避最长 60 秒。Runner 默认在空闲且连续断联 24 小时后退出，可用 `--idle-disconnect-timeout <秒>` 调整。环境变量见[配置参考](../../QUICK_START.md#configuration-reference)。
 
+## 检查 Runner 与恢复结果
+
+打开 **System Settings → Runners**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed** 后可以恢复。
+
+其他 Project 执行期间，Runner 会继续轮询取消请求和新任务。工具结果在回传前保存到本地日志。上传大文件时连接中断，Runner 可以在原上传超时范围内重传一次相同文件，服务端校验摘要。重传只发送已保存的数据。遇到已中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
+
 ## 接入自己的工具
 
 通过 `AgentRunner.create` 传入服务地址、用户凭据和设备上的工具，调用 `serve()` 即可接收任务。设备工具可以直接返回 `success(value)`。需要在项目中选择本地目录时，再传入 `workspaces`。[SDK 示例](README.md#embed-your-own-tools)

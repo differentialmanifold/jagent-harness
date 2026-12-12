@@ -225,18 +225,23 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Metadata } from '../types.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { Connection, Delete, DocumentAdd, EditPen, Refresh, VideoPlay } from '@element-plus/icons-vue'
 import { ElCheckbox, ElCheckboxGroup, ElMessage, ElSwitch } from 'element-plus'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
+
+interface McpConfig { servers: Metadata[]; databaseConfig?: string | null }
+interface McpTest { success: boolean; tools: string[]; toolDetails?: Metadata[]; error?: string }
+interface McpResult { success: boolean; result?: unknown; error?: string }
 
 const props = defineProps({
   sessionId: { type: String, default: '' },
   scope: {
     type: String,
     default: 'global',
-    validator: (value) => ['global', 'agent-global', 'project'].includes(value)
+    validator: (value) => typeof value === 'string' && ['global', 'agent-global', 'project'].includes(value)
   }
 })
 
@@ -247,8 +252,8 @@ const testing = ref(false)
 const debugging = ref(false)
 const error = ref('')
 const jsonError = ref('')
-const servers = ref([])
-const databaseConfig = ref(null)
+const servers = ref<Metadata[]>([])
+const databaseConfig = ref<string | null>(null)
 const selectedName = ref('')
 const jsonDialogOpen = ref(false)
 const jsonDraft = ref('')
@@ -256,10 +261,10 @@ const serverEnabledDraft = ref(true)
 const originalServerEnabled = ref(true)
 const serverExposureDraft = ref('eager')
 const originalServerExposure = ref('eager')
-const toolSelectionDraft = ref([])
-const originalToolSelection = ref([])
+const toolSelectionDraft = ref<string[]>([])
+const originalToolSelection = ref<string[]>([])
 const debugDialogOpen = ref(false)
-const debugTool = ref(null)
+const debugTool = ref<Metadata | null>(null)
 const debugArguments = ref('{}')
 const debugResult = ref('')
 const debugError = ref('')
@@ -284,7 +289,7 @@ const availableCount = computed(() => servers.value.filter((server) => server.st
 const hasDatabaseConfig = computed(() => databaseConfig.value !== null)
 const scopeLabel = computed(() => props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
 const availableToolDetails = computed(() => {
-  const details = new Map()
+  const details = new Map<string, Metadata>()
   for (const tool of selectedServer.value?.toolDetails || []) {
     details.set(tool.name, { ...tool, discovered: true })
   }
@@ -311,7 +316,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await request(`/api/v1/mcp/config${sessionQuery()}`)
+    const data = await request<McpConfig>(`/api/v1/mcp/config${sessionQuery()}`)
     servers.value = data?.servers || []
     databaseConfig.value = data?.databaseConfig ?? null
     if (!servers.value.some((server) => server.name === selectedName.value)) {
@@ -319,7 +324,7 @@ async function load() {
     }
     syncServerDraft()
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     loading.value = false
   }
@@ -337,7 +342,7 @@ async function saveJsonConfig() {
   try {
     document = JSON.parse(jsonDraft.value)
   } catch (reason) {
-    jsonError.value = `Invalid JSON: ${reason.message}`
+    jsonError.value = `Invalid JSON: ${errorText(reason)}`
     return
   }
 
@@ -364,7 +369,7 @@ async function saveJsonConfig() {
 
   saving.value = true
   try {
-    const data = await request(`/api/v1/mcp/config${sessionQuery()}`, {
+    const data = await request<McpConfig>(`/api/v1/mcp/config${sessionQuery()}`, {
       method: 'PUT',
       body: JSON.stringify({ content: jsonDraft.value })
     })
@@ -375,7 +380,7 @@ async function saveJsonConfig() {
     jsonDialogOpen.value = false
     ElMessage.success('mcp.json saved. Changes apply to subsequent tool requests.')
   } catch (reason) {
-    jsonError.value = reason.message
+    jsonError.value = errorText(reason)
   } finally {
     saving.value = false
   }
@@ -385,27 +390,27 @@ async function deleteDatabaseConfig() {
   saving.value = true
   error.value = ''
   try {
-    const data = await request(`/api/v1/mcp/config${sessionQuery()}`, {
+    const data = await request<McpConfig>(`/api/v1/mcp/config${sessionQuery()}`, {
       method: 'DELETE'
     })
     applySaved(data)
     ElMessage.success(`${scopeLabel.value} mcp.json deleted. Changes apply to subsequent tool requests.`)
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     saving.value = false
   }
 }
 
-async function testServer(server) {
+async function testServer(server: Metadata) {
   await runTest(server.name, server.config)
 }
 
-async function runTest(name, config) {
+async function runTest(name: string, config: Metadata) {
   testing.value = true
   error.value = ''
   try {
-    const result = await request('/api/v1/mcp/test', {
+    const result = await request<McpTest>('/api/v1/mcp/test', {
       method: 'POST',
       body: JSON.stringify({ name, config })
     })
@@ -422,23 +427,23 @@ async function runTest(name, config) {
     }
     return result
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
     return null
   } finally {
     testing.value = false
   }
 }
 
-function applySaved(data) {
+function applySaved(data: McpConfig) {
   servers.value = preserveToolCatalogs(servers.value, data?.servers || [])
   databaseConfig.value = data?.databaseConfig ?? null
   syncServerDraft()
   emit('changed')
 }
 
-function preserveToolCatalogs(previousServers, nextServers) {
-  const previousByName = new Map(previousServers.map((server) => [server.name, server]))
-  return nextServers.map((server) => {
+function preserveToolCatalogs(previousServers: Metadata[], nextServers: Metadata[]) {
+  const previousByName = new Map(previousServers.map((server: Metadata) => [server.name, server]))
+  return nextServers.map((server: Metadata) => {
     const previous = previousByName.get(server.name)
     if (!previous || (server.availableTools || []).length || (server.toolDetails || []).length) {
       return server
@@ -484,12 +489,12 @@ function clearAllTools() {
 async function saveServerSettings() {
   const server = selectedServer.value
   if (!server || !serverConfigDirty.value) return
-  let document = { mcpServers: {} }
+  let document: { mcpServers: Record<string, Metadata> } = { mcpServers: {} }
   if (databaseConfig.value) {
     try {
       document = JSON.parse(databaseConfig.value)
     } catch (reason) {
-      error.value = `Invalid stored mcp.json: ${reason.message}`
+      error.value = `Invalid stored mcp.json: ${errorText(reason)}`
       return
     }
   }
@@ -507,20 +512,20 @@ async function saveServerSettings() {
   saving.value = true
   error.value = ''
   try {
-    const data = await request(`/api/v1/mcp/config${sessionQuery()}`, {
+    const data = await request<McpConfig>(`/api/v1/mcp/config${sessionQuery()}`, {
       method: 'PUT',
       body: JSON.stringify({ content: `${JSON.stringify(document, null, 2)}\n` })
     })
     applySaved(data)
     ElMessage.success('MCP server settings saved. Changes apply to subsequent tool requests.')
   } catch (reason) {
-    error.value = reason.message
+    error.value = errorText(reason)
   } finally {
     saving.value = false
   }
 }
 
-function openToolDebugger(tool) {
+function openToolDebugger(tool: Metadata) {
   debugTool.value = tool
   debugArguments.value = '{}'
   debugResult.value = ''
@@ -536,7 +541,7 @@ async function runToolDebug() {
   try {
     args = JSON.parse(debugArguments.value || '{}')
   } catch (reason) {
-    debugError.value = `Invalid arguments JSON: ${reason.message}`
+    debugError.value = `Invalid arguments JSON: ${errorText(reason)}`
     return
   }
   if (!isPlainObject(args)) {
@@ -545,7 +550,7 @@ async function runToolDebug() {
   }
   debugging.value = true
   try {
-    const response = await request('/api/v1/mcp/call', {
+    const response = await request<McpResult>('/api/v1/mcp/call', {
       method: 'POST',
       body: JSON.stringify({
         name: selectedServer.value.name,
@@ -559,37 +564,37 @@ async function runToolDebug() {
       debugError.value = response?.error || 'MCP tool call failed.'
     }
   } catch (reason) {
-    debugError.value = reason.message
+    debugError.value = errorText(reason)
   } finally {
     debugging.value = false
   }
 }
 
-function normalizeToolSelection(values) {
+function normalizeToolSelection(values: string[]) {
   return Array.from(new Set(values || [])).sort()
 }
 
-function sameToolSelection(left, right) {
+function sameToolSelection(left: string[], right: string[]) {
   const normalizedLeft = normalizeToolSelection(left)
   const normalizedRight = normalizeToolSelection(right)
   return normalizedLeft.length === normalizedRight.length
     && normalizedLeft.every((value, index) => value === normalizedRight[index])
 }
 
-function formatJson(value) {
+function formatJson(value: unknown) {
   return JSON.stringify(value, null, 2)
 }
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Metadata {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isStreamableHttpTransport(value) {
+function isStreamableHttpTransport(value: unknown) {
   const normalized = `${value}`.trim().toLowerCase().replace(/[-_\s]/g, '')
   return normalized === 'http' || normalized === 'streamablehttp'
 }
 
-function headerEntries(config) {
+function headerEntries(config: Metadata) {
   return Object.entries(config?.headers || {})
 }
 
@@ -599,12 +604,12 @@ function sessionQuery() {
   return `?${query.toString()}`
 }
 
-function statusLabel(status) {
-  return ({ available: 'Available', unavailable: 'Unavailable', disabled: 'Disabled', not_loaded: 'Not loaded' })[status] || status
+function statusLabel(status: string) {
+  return ({ available: 'Available', unavailable: 'Unavailable', disabled: 'Disabled', not_loaded: 'Not loaded' } as Record<string, string>)[status] || status
 }
 
-function statusType(status) {
-  return ({ available: 'success', unavailable: 'danger', disabled: 'info', not_loaded: 'warning' })[status] || 'info'
+function statusType(status: string) {
+  return ({ available: 'success', unavailable: 'danger', disabled: 'info', not_loaded: 'warning' } as Record<string, 'success' | 'danger' | 'info' | 'warning'>)[status] || 'info'
 }
 
 function hasUnsavedChanges() {

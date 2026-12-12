@@ -4,15 +4,15 @@
 
 ## Start locally
 
-Copy `.env.example` to `.env.local` and set the model connection. Start the Harness, Console and Runner together from the application root:
+Use Node.js 22.18+ to run the TypeScript launcher directly. Copy `.env.example` to `.env.local` and set the model connection. Start the Harness, Console and Runner together from the application root:
 
 | Platform | Start locally |
 | --- | --- |
 | macOS | Double-click `scripts/macos/start.command`. |
 | Windows | Double-click `scripts/windows/start.cmd`. |
-| Linux or any terminal | Run `node scripts/start.mjs local`. |
+| Linux or any terminal | Run `node scripts/start.mts local`. |
 
-To start a single service, use `node scripts/start.mjs harness` or `node scripts/start.mjs frontend`. Run these commands from the application root. Press Ctrl+C to stop.
+To start a single service, use `node scripts/start.mts harness` or `node scripts/start.mts frontend`. Run these commands from the application root. Press Ctrl+C to stop.
 
 ## Install the global Runner from source
 

@@ -4,8 +4,8 @@ The client talks to the authenticated user's mainbot. Include any request for a 
 
 ## SDK
 
-```javascript
-import { JAgentClient } from '/absolute/path/to/jagent/scripts/jagent.mjs'
+```ts
+import { JAgentClient } from '/absolute/path/to/jagent/scripts/jagent.mts'
 
 const client = new JAgentClient() // JAGENT_SERVER_URL and JAGENT_USER_TOKEN
 const chats = await client.conversations()
@@ -13,7 +13,7 @@ const chats = await client.conversations()
 
 Choose the relevant returned chat. For a separate topic, obtain a new `sessionId` with `client.createConversation(title)`.
 
-```javascript
+```ts
 const sessionId = 'session_id_from_the_conversation_list'
 const receipt = await client.send(sessionId,
   'Build a small todo CLI with add, list and complete commands. Verify persistence and provide the test results.')

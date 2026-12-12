@@ -288,7 +288,10 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { UploadFile } from 'element-plus'
+interface FileNode { label: string; path: string; type: string; children: FileNode[] }
+import type { Metadata, TreeHandle } from '../types.ts'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElRadioButton, ElRadioGroup } from 'element-plus'
 import {
@@ -303,21 +306,21 @@ import {
   Plus,
   Upload
 } from '@element-plus/icons-vue'
-import { request } from '../api/http'
-import { formatDate } from '../utils/format'
-import { countLines, markdownBlocks, skillBody } from '../utils/markdown'
+import { errorText, request } from '../api/http.ts'
+import { formatDate } from '../utils/format.ts'
+import { countLines, markdownBlocks, skillBody } from '../utils/markdown.ts'
 
 const props = defineProps({
   mode: {
     type: String,
     required: true,
-    validator: (value) => ['prompts', 'skills'].includes(value)
+    validator: (value) => typeof value === 'string' && ['prompts', 'skills'].includes(value)
   },
   sessionId: { type: String, default: '' },
   scope: {
     type: String,
     default: 'global',
-    validator: (value) => ['global', 'agent-global', 'project'].includes(value)
+    validator: (value) => typeof value === 'string' && ['global', 'agent-global', 'project'].includes(value)
   }
 })
 
@@ -327,7 +330,7 @@ const treeProps = { children: 'children', label: 'label' }
 const isSkillsMode = computed(() => props.mode === 'skills')
 const rootPath = computed(() => isSkillsMode.value ? 'skills' : 'AGENTS.md')
 
-const files = ref([])
+const files = ref<Metadata[]>([])
 const selectedPath = ref(rootPath.value)
 const fileContent = ref('')
 const loading = ref(false)
@@ -344,8 +347,8 @@ const editMode = ref('')
 const editOriginalPath = ref('')
 const editDraftPath = ref('')
 const editDraftContent = ref('')
-const treeRef = ref(null)
-const editorTextarea = ref(null)
+const treeRef = ref<TreeHandle | null>(null)
+const editorTextarea = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
 
 const scopeLabel = computed(() => props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
 
@@ -357,22 +360,11 @@ const visibleFiles = computed(() => {
 })
 
 const fileByPath = computed(() => {
-  const map = new Map()
+  const map = new Map<string, Metadata>()
   for (const file of visibleFiles.value) {
     map.set(file.path, file)
   }
   return map
-})
-
-const skillKeys = computed(() => {
-  const keys = new Set()
-  for (const file of visibleFiles.value) {
-    const parts = file.path.split('/')
-    if (parts.length >= 3 && parts[0] === 'skills' && parts[1]) {
-      keys.add(parts[1])
-    }
-  }
-  return Array.from(keys).sort()
 })
 
 const treeData = computed(() => {
@@ -397,7 +389,7 @@ const treeData = computed(() => {
 })
 
 const nodeByPath = computed(() => {
-  const map = new Map()
+  const map = new Map<string, FileNode>()
   for (const node of treeData.value) {
     collectTreeNodes(node, map)
   }
@@ -418,20 +410,20 @@ const displayPath = computed(() => {
 })
 const breadcrumbs = computed(() => createBreadcrumbs(displayPath.value, selectedKind.value))
 const selectedDirectory = computed(() => selectedKind.value === 'dir' ? selectedPath.value : parentPath(selectedPath.value))
-const showEditButton = computed(() => !isEditing.value && selectedKind.value === 'file' && Boolean(selectedFile.value) && !selectedFile.value.readOnly)
+const showEditButton = computed(() => !isEditing.value && selectedKind.value === 'file' && !!selectedFile.value && !selectedFile.value.readOnly)
 const canDeleteCurrent = computed(() => {
   if (isEditing.value || deleting.value) return false
-  if (selectedKind.value === 'file') return Boolean(selectedFile.value) && !selectedFile.value.readOnly
+  if (selectedKind.value === 'file') return !!selectedFile.value && !selectedFile.value.readOnly
   const children = filesUnderDirectory(selectedPath.value)
   return isSkillsMode.value && selectedPath.value !== 'skills' && children.length > 0 && children.every(file => !file.readOnly)
 })
-function isReadOnlyPath(path) {
+function isReadOnlyPath(path: string) {
   const file = fileByPath.value.get(path)
   if (file) return Boolean(file.readOnly)
   const children = filesUnderDirectory(path)
   return children.length > 0 && children.every(file => file.readOnly)
 }
-function readOnlyLabel(path) {
+function readOnlyLabel(path: string) {
   const file = fileByPath.value.get(path)
   const sources = new Set(file ? [file.source] : filesUnderDirectory(path).map(child => child.source))
   if (sources.size > 1) return 'Inherited'
@@ -552,11 +544,11 @@ async function loadFiles() {
   }
 }
 
-async function handleTreeNodeClick(data) {
+async function handleTreeNodeClick(data: FileNode) {
   await selectPath(data.path)
 }
 
-async function selectPath(path) {
+async function selectPath(path: string) {
   const normalizedPath = normalizeDraftPath(path)
   if (!normalizedPath) return
   cancelEdit()
@@ -575,8 +567,8 @@ async function selectPath(path) {
   setCurrentTreeKey()
 }
 
-async function loadContent(path) {
-  const file = await request(scopedVfsUrl('/api/v1/vfs/files/content', { path }))
+async function loadContent(path: string) {
+  const file = await request<{ path: string; content: string }>(scopedVfsUrl('/api/v1/vfs/files/content', { path }))
   selectedPath.value = file.path
   fileContent.value = file.content || ''
 }
@@ -602,7 +594,7 @@ function beginCreateLinkedFile() {
   beginCreateFile(path, '')
 }
 
-function beginCreateFile(path, content) {
+function beginCreateFile(path: string, content: string) {
   editMode.value = 'create'
   editOriginalPath.value = ''
   editDraftPath.value = path
@@ -634,7 +626,7 @@ async function saveChanges() {
   notice.value = ''
   try {
     const path = normalizeDraftPath(editDraftPath.value)
-    const saved = await request(scopedVfsUrl('/api/v1/vfs/files'), {
+    const saved = await request<{ path: string }>(scopedVfsUrl('/api/v1/vfs/files'), {
       method: 'PUT',
       body: JSON.stringify({
         path,
@@ -690,7 +682,7 @@ async function deleteCurrent() {
   }
 }
 
-function handleAddFileCommand(command) {
+function handleAddFileCommand(command: string) {
   if (command === 'new-skill') {
     beginCreateSkill()
     return
@@ -700,7 +692,7 @@ function handleAddFileCommand(command) {
   }
 }
 
-async function importSkills(uploadFile) {
+async function importSkills(uploadFile: UploadFile) {
   const file = uploadFile && uploadFile.raw
   if (!file || importing.value) return
   importing.value = true
@@ -745,7 +737,7 @@ async function exportSkills() {
   }
 }
 
-function handleEditorKeydown(event) {
+function handleEditorKeydown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     saveChanges()
@@ -754,6 +746,7 @@ function handleEditorKeydown(event) {
   if (event.key !== 'Tab') return
   event.preventDefault()
   const target = event.target
+  if (!(target instanceof HTMLTextAreaElement)) return
   const start = target.selectionStart
   const end = target.selectionEnd
   editDraftContent.value = `${editDraftContent.value.slice(0, start)}  ${editDraftContent.value.slice(end)}`
@@ -776,7 +769,7 @@ async function copyContent() {
   ElMessage.success('Copied content.')
 }
 
-async function writeClipboard(value) {
+async function writeClipboard(value: string) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     await navigator.clipboard.writeText(value)
   }
@@ -786,23 +779,23 @@ function listPrefix() {
   return isSkillsMode.value ? 'skills' : 'AGENTS.md'
 }
 
-function scopedVfsUrl(path, values = {}) {
+function scopedVfsUrl(path: string, values = {}) {
   const query = new URLSearchParams()
   query.set('scope', props.scope)
   if (props.scope === 'project' && props.sessionId) query.set('sessionId', props.sessionId)
   for (const [key, value] of Object.entries(values)) {
-    if (value !== undefined && value !== null && value !== '') query.set(key, value)
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
   }
   return `${path}?${query.toString()}`
 }
 
-function isPathInMode(path) {
+function isPathInMode(path: string) {
   const normalizedPath = normalizeDraftPath(path)
   if (!normalizedPath) return false
   return isSkillsMode.value ? normalizedPath.startsWith('skills/') : normalizedPath === 'AGENTS.md'
 }
 
-function validationMessage(path) {
+function validationMessage(path: string) {
   if (!path) return ''
   if (path === 'SYSTEM.md') return 'SYSTEM.md is built in and cannot be saved here.'
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return 'Path has an invalid segment.'
@@ -816,7 +809,7 @@ function validationMessage(path) {
   return ''
 }
 
-function normalizeDraftPath(path) {
+function normalizeDraftPath(path: string) {
   return String(path || '')
     .trim()
     .replace(/\\/g, '/')
@@ -824,7 +817,7 @@ function normalizeDraftPath(path) {
     .replace(/^\/+|\/+$/g, '')
 }
 
-function createTreeNode(label, path, type) {
+function createTreeNode(label: string, path: string, type: string): FileNode {
   return {
     label,
     path,
@@ -833,7 +826,7 @@ function createTreeNode(label, path, type) {
   }
 }
 
-function addPath(root, path) {
+function addPath(root: FileNode, path: string) {
   const segments = path.split('/').filter(Boolean)
   let cursor = root
   for (let index = 1; index < segments.length; index += 1) {
@@ -852,7 +845,7 @@ function addPath(root, path) {
   }
 }
 
-function sortTreeNode(node) {
+function sortTreeNode(node: FileNode): FileNode {
   return {
     ...node,
     children: node.children
@@ -865,14 +858,14 @@ function sortTreeNode(node) {
   }
 }
 
-function collectTreeNodes(node, map) {
+function collectTreeNodes(node: FileNode, map: Map<string, FileNode>) {
   map.set(node.path, node)
   for (const child of node.children || []) {
     collectTreeNodes(child, map)
   }
 }
 
-function createBreadcrumbs(path, kind) {
+function createBreadcrumbs(path: string, kind: string) {
   const normalizedPath = normalizeDraftPath(path)
   if (!normalizedPath) return []
   const parts = normalizedPath.split('/')
@@ -888,16 +881,16 @@ function createBreadcrumbs(path, kind) {
   return crumbs
 }
 
-function isDirectOrNestedChild(path, directory) {
+function isDirectOrNestedChild(path: string, directory: string) {
   return path !== directory && path.startsWith(`${directory}/`)
 }
 
-function filesUnderDirectory(directory) {
+function filesUnderDirectory(directory: string) {
   const normalizedDirectory = normalizeDraftPath(directory)
   return visibleFiles.value.filter((file) => isDirectOrNestedChild(file.path, normalizedDirectory))
 }
 
-function newestDate(left, right) {
+function newestDate(left: string, right: string) {
   if (!left) return right || ''
   if (!right) return left
   return String(right) > String(left) ? right : left
@@ -933,7 +926,7 @@ function currentAddDirectory() {
   return parentPath(nextSkillPath())
 }
 
-function defaultSkillContent(path) {
+function defaultSkillContent(path: string) {
   const parts = String(path || '').split('/').filter(Boolean)
   const slug = parts.length > 1 ? parts[parts.length - 2] : 'new-skill'
   const name = slug
@@ -950,23 +943,23 @@ function setCurrentTreeKey() {
   }
 }
 
-function parentPath(path) {
+function parentPath(path: string) {
   const segments = normalizeDraftPath(path).split('/').filter(Boolean)
   if (segments.length <= 1) return ''
   return segments.slice(0, -1).join('/')
 }
 
-function fileName(path) {
+function fileName(path: string) {
   const segments = normalizeDraftPath(path).split('/').filter(Boolean)
   return segments.length ? segments[segments.length - 1] : ''
 }
 
-function isMarkdownPath(path) {
+function isMarkdownPath(path: string) {
   const lower = normalizeDraftPath(path).toLowerCase()
   return lower.endsWith('.md') || lower.endsWith('.markdown')
 }
 
-function contentType(path) {
+function contentType(path: string) {
   const lower = path.toLowerCase()
   if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown'
   if (lower.endsWith('.json')) return 'application/json'
@@ -974,7 +967,7 @@ function contentType(path) {
   return 'text/plain'
 }
 
-function downloadBlob(blob, fileNameValue) {
+function downloadBlob(blob: Blob, fileNameValue: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -985,12 +978,12 @@ function downloadBlob(blob, fileNameValue) {
   URL.revokeObjectURL(url)
 }
 
-function showError(err) {
-  error.value = err.message
-  ElMessage.error(err.message)
+function showError(err: unknown) {
+  error.value = errorText(err)
+  ElMessage.error(errorText(err))
 }
 
-async function fetchJson(url, options) {
+async function fetchJson(url: string, options: RequestInit) {
   const response = await fetch(url, options)
   const text = await response.text()
   if (!response.ok) {
@@ -999,7 +992,7 @@ async function fetchJson(url, options) {
   return text ? JSON.parse(text) : {}
 }
 
-async function responseError(response, text = null) {
+async function responseError(response: Response, text: string | null = null) {
   const body = text == null ? await response.text() : text
   if (!body) return response.statusText
   try {

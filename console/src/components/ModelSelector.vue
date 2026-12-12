@@ -3,7 +3,7 @@
     trigger="click"
     placement="top-end"
     :disabled="disabled || !models.length"
-    @visible-change="(open) => open && load()"
+    @visible-change="(open: boolean) => open && load()"
     @command="select"
   >
     <button
@@ -35,13 +35,13 @@
     </template>
   </el-dropdown>
 </template>
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, onActivated } from "vue";
 import { ArrowDown, Check } from "@element-plus/icons-vue";
 import {
   modelCatalog,
   loadModelCatalog,
-} from "../composables/useModelCatalog.js";
+} from "../composables/useModelCatalog.ts";
 const props = defineProps({
   modelValue: { type: String, default: "" },
   disabled: Boolean,
@@ -56,7 +56,7 @@ const currentName = computed(() => {
   const model = models.value.find((m) => m.id === selectedId.value);
   return model?.model || model?.name || "Model";
 });
-function select(id) {
+function select(id: string) {
   emit("update:modelValue", id === defaultId.value ? "" : id);
 }
 async function load() {

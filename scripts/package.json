@@ -1,0 +1,16 @@
+{
+  "name": "jagent-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "npm run typecheck && node --test lib/*.test.mts ../skills/tests/*.test.mts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

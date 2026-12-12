@@ -59,6 +59,8 @@ Keep the server, Runner and Agent active; the browser can be closed. After a ser
 
 To also try a scheduled follow-up, send “In two minutes, check this project's saved-file tests again and tell me only if there is a problem.” Select the task and look for **Next check** in **Overview**. Checks fire once and stay quiet when there is nothing to report. Long-running external jobs need their own job identifiers and logs; a scheduled check does not keep a shell command alive.
 
+For recurring work, ask “Every weekday at 09:30 server time, check this project’s saved-file tests and report failures.” Open **Schedules** and verify the instructions and `30 9 * * MON-FRI`. Each occurrence starts a new conversation, so include the Project name or directory in the instructions. [Schedule behavior](knowledge.md#scheduled-tasks)
+
 ## Switch projects or execution environments
 
 In the same chat, ask “Explain the project at `/absolute/path/to/another-repository`.” The Agent can open a separate project for that directory. Later, ask to continue the TODO program: its original project and tasks remain available. A new session within the same repository does not require another project.
@@ -101,7 +103,7 @@ For a one-time environment, ask it to stop the dedicated Runner after the whole 
 
 | Need or observation | JAgent's action |
 | --- | --- |
-| Another persistent role or memory on the same machine | `agents create` without `runnerId` shares its current Runner |
+| Another role with private Skills on the same machine | `agents create` without `runnerId` shares its current Runner |
 | Another repository or task | Open a Project or conversation; no extra Runner is needed |
 | Another machine, tool set or independently managed process | Use a Project to prepare that environment, verify its registered Runner, then pass its ID to `agents create` |
 | Runner state directory is locked | Reuse the running process; an intentionally separate Runner needs a distinct persistent `--home` |
@@ -121,14 +123,15 @@ Replies from other Agents and background project events appear as expandable pro
 
 **Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
 
-Every Agent has six work tools, with operations described directly in their schemas:
+Each Agent has seven configurable work tools. Their schemas describe the available operations.
 
 | Tool | Purpose |
 | --- | --- |
 | `projects` | Find or open the correct project, then inspect, send, steer and stop work |
 | `agents` | Discover colleagues and Runners, delegate and inspect replies. mainbot can also create Agents |
 | `tasks` | Track plans, dependencies, acceptance evidence and one-shot checks |
-| `memory` | Read and edit persistent preferences and facts |
+| `schedules` | List, create, edit and pause recurring jobs. Custom jobs can also be deleted |
+| `memory` | Search and edit the account wiki, including Markdown paths and keywords |
 | `skills` | Discover and maintain private reusable methods |
 | `history` | Find evidence in older conversations and project work |
 

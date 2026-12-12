@@ -20,6 +20,12 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
+type rowScanner interface{ Scan(...any) error }
+
+type reader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 type Server struct {
 	bodyLimit  int64
 	cors       map[string]bool
@@ -117,7 +123,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-type obj = map[string]any
 type access int
 
 const (

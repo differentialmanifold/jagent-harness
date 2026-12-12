@@ -104,15 +104,15 @@
   </article>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed } from "vue";
 import { ElImage } from "element-plus";
 import { Loading } from "@element-plus/icons-vue";
 import ToolMessage from "./ToolMessage.vue";
 import MarkdownContent from "./MarkdownContent.vue";
-import { formatDuration } from "../utils/format";
-import { messageClass } from "../utils/toolDisplay";
-import { isDisplayableImageUrl } from "../utils/images";
+import { formatDuration } from "../utils/format.ts";
+import { messageClass } from "../utils/toolDisplay.ts";
+import { isDisplayableImageUrl } from "../utils/images.ts";
 
 const props = defineProps({
   message: { type: Object, required: true },

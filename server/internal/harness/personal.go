@@ -90,11 +90,20 @@ func (s *Server) ensureMain(ctx context.Context, owner string) error {
 		return err
 	})
 }
+
+const profilesSQL = `SELECT a.profile,m.runner_id FROM harness_agents a
+	LEFT JOIN harness_mainbot m ON m.owner=a.owner AND a.id='agent_mainbot'
+	WHERE a.owner=$1`
+
 func getProfile(ctx context.Context, db reader, owner, id string) (agentProfile, error) {
+	return scanProfile(db.QueryRowContext(ctx, profilesSQL+" AND a.id=$2", owner, id))
+}
+
+func scanProfile(row rowScanner) (agentProfile, error) {
 	var p agentProfile
 	var raw string
 	var bound sql.NullString
-	err := db.QueryRowContext(ctx, `SELECT a.profile,m.runner_id FROM harness_agents a LEFT JOIN harness_mainbot m ON m.owner=a.owner AND a.id='agent_mainbot' WHERE a.owner=$1 AND a.id=$2`, owner, id).Scan(&raw, &bound)
+	err := row.Scan(&raw, &bound)
 	if err != nil {
 		return p, err
 	}
@@ -422,39 +431,25 @@ func (s *Server) personalRoutes() {
 	})
 	s.personalRoute("GET "+base+"/projects", func(c *request, p agentProfile) (any, error) { return s.ownedProjects(c.Context(), c.id(), p.ID) })
 	s.personalRoute("GET "+base+"/cards", func(c *request, p agentProfile) (any, error) { return s.cards(c.Context(), c.id(), p.ID) })
-	s.personalRoute("GET "+base+"/tools", func(c *request, p agentProfile) (any, error) { return personalCatalog(p), nil })
+	s.personalRoute("GET "+base+"/tools", func(c *request, p agentProfile) (any, error) { return p.toolPolicy().Catalog(), nil })
 }
 func (s *Server) agents(ctx context.Context, owner string) ([]agentProfile, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM harness_agents WHERE owner=$1 ORDER BY id", owner)
+	rows, err := s.db.QueryContext(ctx, profilesSQL+" ORDER BY a.id", owner)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
+	defer rows.Close()
 	out := []agentProfile{}
-	for _, id := range ids {
-		p, err := getProfile(ctx, s.db, owner, id)
-
+	for rows.Next() {
+		p, err := scanProfile(rows)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out, rows.Err()
 }
+
 func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 	var b struct {
 		Text, MessageID, ModelID string

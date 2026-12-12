@@ -1,51 +1,66 @@
 <template>
   <section class="wiki-panel">
+    <header class="wiki-heading">
+      <div><h3>Account wiki</h3><p>Files are shared across your Agents and Projects.</p></div>
+      <div>
+        <el-button :loading="loading" @click="refresh">Refresh</el-button>
+        <el-button type="primary" :disabled="!revision" @click="openEditor()">New file</el-button>
+      </div>
+    </header>
     <details v-if="insights" class="wiki-insights">
-      <summary>Injected memory · shared across agents</summary>
+      <summary>Injected memory · guidance for every session</summary>
       <p>{{ insights }}</p>
     </details>
-    <p class="wiki-shared">Shared by every Agent in this account.</p>
     <form class="wiki-search" @submit.prevent="search">
       <el-input v-model="query" clearable maxlength="256" aria-label="Wiki keywords"
-        placeholder="Search wiki entries by keyword" @clear="search" />
+        placeholder="Search by keyword, path or text" @clear="search" />
       <el-button native-type="submit" :loading="loading">Search</el-button>
-      <el-button :disabled="!revision" @click="openEditor()">New file</el-button>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <div class="wiki-browser">
+    <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <div class="wiki-browser" :aria-busy="loading">
       <nav aria-label="Wiki directory">
-        <strong>{{ filter ? 'Search results' : '/ Wiki' }}</strong>
+        <header>
+          <strong>{{ filter ? 'Results' : 'Files' }} ({{ filter ? entries.length : files.length }}{{ more ? '+' : '' }})</strong>
+          <el-button v-if="filter" link type="primary" @click="browse()">All files</el-button>
+        </header>
         <template v-if="filter">
-          <button v-for="entry in entries" :key="entry.id" class="wiki-result" @click="selectFile(entry)">{{ entry.path }}</button>
-          <p v-if="!entries.length && !loading">No matching files.</p>
-          <el-button v-if="more" :loading="loading" @click="load(true)">Load more</el-button>
+          <button v-for="entry in entries" :key="entry.id" class="wiki-result"
+            :aria-current="selected?.id === entry.id ? 'page' : undefined"
+            @click="selectFile(entry)">{{ entry.path }}</button>
+          <el-button v-if="more" :loading="loading" @click="loadMore">Load more</el-button>
         </template>
-        <el-tree v-else :data="tree" node-key="path" highlight-current
-          :empty-text="loading ? 'Loading…' : 'This wiki is empty.'"
-          @node-click="node => node.id && selectFile(node)">
-          <template #default="{ data }"><span :title="data.path">{{ data.label }}{{ data.id ? '' : '/' }}</span></template>
+        <el-tree v-else-if="tree.length" :data="tree" node-key="path" highlight-current
+          :current-node-key="opening || selected?.path" :default-expanded-keys="expanded"
+          @node-click="selectNode">
+          <template #default="{ data }">
+            <el-icon aria-hidden="true"><Document v-if="data.id" /><Folder v-else /></el-icon>
+            <span class="wiki-label" :title="data.path">{{ data.label }}{{ data.id ? '' : '/' }}</span>
+          </template>
         </el-tree>
       </nav>
-      <article v-if="selected" class="wiki-entry">
-        <header><strong>{{ selected.path }}</strong><el-button link @click="openEditor(selected)">Edit</el-button></header>
+      <p v-if="opening || (loading && !selected)" role="status" class="wiki-message">Loading…</p>
+      <article v-else-if="selected" class="wiki-entry">
+        <header><strong>{{ selected.path }}</strong><el-button link type="primary" @click="openEditor(selected)">Edit</el-button></header>
         <small>{{ selected.topic }} · {{ selected.agentId }}</small>
         <MarkdownContent :content="selected.content" />
         <div class="wiki-keywords"><el-button v-for="word in selected.keywords" :key="word" size="small"
           @click="query = word; search()">{{ word }}</el-button></div>
       </article>
-      <el-empty v-else description="Select a wiki file" :image-size="60" />
+      <p v-else-if="!error" class="wiki-message" role="status">
+        {{ files.length || entries.length ? 'Select a file to read it.' : filter ? 'No matching files. Try another keyword.' : 'Your wiki is empty. Create a file or ask an Agent to remember something.' }}
+      </p>
     </div>
     <el-dialog v-model="editing" :title="draft.id ? 'Edit wiki entry' : 'New wiki entry'" width="min(620px, 94vw)">
       <el-form label-position="top" @submit.prevent="save()">
         <el-form-item label="File path"><el-input v-model="draft.wikiPath" placeholder="projects/atlas/deployment.md" maxlength="512" /></el-form-item>
         <el-form-item v-if="!draft.id" label="Category">
-          <select v-model="draft.category"><option>fact</option><option>lesson</option><option>preference</option></select>
+          <select v-model="draft.category" aria-label="Category"><option>fact</option><option>lesson</option><option>preference</option></select>
         </el-form-item>
         <el-form-item label="Content"><el-input v-model="draft.content" type="textarea" :rows="5" maxlength="24000" /></el-form-item>
         <el-form-item label="Keywords (one per line)"><el-input v-model="draft.keywordText" type="textarea"
           :autosize="{ minRows: 2, maxRows: 6 }" /></el-form-item>
         <el-form-item label="Reason for this change"><el-input v-model="draft.reason" maxlength="512" /></el-form-item>
-        <p v-if="editError" role="alert">{{ editError }}</p>
+        <el-alert v-if="editError" :title="editError" type="error" :closable="false" />
         <el-button type="primary" native-type="submit" :loading="saving"
           :disabled="!draft.wikiPath?.trim() || !draft.reason.trim() || !draft.content.trim()">Save entry</el-button>
         <el-popconfirm v-if="draft.id" title="Delete this wiki entry?" @confirm="save(true)">
@@ -56,73 +71,30 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { WikiEntry, WikiFile } from '../types.ts'
+import { Document, Folder } from '@element-plus/icons-vue'
+import { useWikiBrowser } from '../composables/useWikiBrowser.ts'
 import MarkdownContent from './MarkdownContent.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 
-const props = defineProps({ agentId: String })
+const props = defineProps({ agentId: { type: String, required: true } })
 const emit = defineEmits(['saved'])
-const query = ref(''), filter = ref(''), entries = ref([]), more = ref(false)
-const insights = ref(''), loading = ref(false), error = ref(''), revision = ref(0)
-const draft = ref({}), editing = ref(false), saving = ref(false), editError = ref('')
-const path = () => '/api/v1/personal/agents/' + encodeURIComponent(props.agentId)
-const files = ref([]), selected = ref(null)
-const tree = computed(() => {
-  const root = [], folders = new Map()
-  for (const file of files.value) {
-    const parts = file.path.split('/')
-    let children = root, path = ''
-    for (const label of parts.slice(0, -1)) {
-      path += label + '/'
-      if (!folders.has(path)) {
-        const folder = { path, label, children: [] }
-        children.push(folder)
-        folders.set(path, folder)
-      }
-      children = folders.get(path).children
-    }
-    children.push({ ...file, label: parts.at(-1) })
-  }
-  return root
+const draft = ref({ wikiPath: '', id: undefined as string | undefined, version: undefined as number | undefined,
+  category: 'fact', oldText: undefined as string | undefined, content: '', keywordText: '', reason: '', revision: 0 }), editing = ref(false), saving = ref(false), editError = ref('')
+const path = '/api/v1/personal/agents/' + encodeURIComponent(props.agentId)
+const {
+  query, filter, entries, more, insights, loading, error, revision, files, tree, selected, opening,
+  search, browse, selectFile, dispose, refresh, loadMore,
+} = useWikiBrowser(suffix => request(path + '/wiki' + suffix))
+const expanded = computed(() => {
+  const path = opening.value || selected.value?.path
+  return path ? [path] : []
 })
-let sequence = 0, selection = 0
-async function selectFile(file) {
-  const ticket = ++selection
-  try {
-    const doc = await request(path() + '/wiki/' + encodeURIComponent(file.id))
-    if (selection === ticket) selected.value = doc
-  } catch (e) {
-    if (selection === ticket) error.value = e.message
-  }
-}
 
-async function load(append = false) {
-  const ticket = ++sequence
-  loading.value = true
-  error.value = ''
-  try {
-    const params = new URLSearchParams({ q: filter.value, offset: String(append ? entries.value.length : 0) })
-    const data = await request(path() + '/wiki?' + params)
-    if (ticket !== sequence) return
-    files.value = data.files || []
-    entries.value = append ? [...entries.value, ...data.entries] : (data.entries || [])
-    more.value = data.hasMore
-    insights.value = data.injectedMemory
-    revision.value = data.revision
-  } catch (e) {
-    if (ticket === sequence) error.value = e.message
-  } finally {
-    if (ticket === sequence) loading.value = false
-  }
-}
-function search() {
-  selection++
-  selected.value = null
-  filter.value = query.value.trim()
-  load()
-}
-function openEditor(entry) {
+function selectNode(node: WikiFile) { if (node.id) void selectFile(node) }
+function openEditor(entry?: WikiEntry) {
   draft.value = { wikiPath: entry?.path || '', id: entry?.id, version: entry?.version, category: 'fact', oldText: entry?.content,
     content: entry?.content || '', keywordText: (entry?.keywords || []).join('\n'), reason: '', revision: revision.value }
   editError.value = ''
@@ -134,37 +106,50 @@ async function save(remove = false) {
   try {
     const { keywordText, ...entry } = draft.value
     const keywords = keywordText.split('\n').map(word => word.trim()).filter(Boolean)
-    const profile = await request(path() + '/knowledge', { method: 'POST', body: JSON.stringify({
+    const profile = await request(path + '/knowledge', { method: 'POST', body: JSON.stringify({
       ...entry, keywords, action: remove ? 'memory.remove' : draft.value.id ? 'memory.edit' : 'memory.add'
     }) })
     emit('saved', profile)
     editing.value = false
-    await load()
-    if (entry.id && !remove) await selectFile(entry)
-    else selected.value = null
+    if (remove) await search()
+    else await browse({ id: entry.id, path: entry.wikiPath })
   } catch (e) {
-    editError.value = e.message
+    editError.value = errorText(e)
   } finally {
     saving.value = false
   }
 }
 onMounted(search)
-onBeforeUnmount(() => { sequence++; selection++ })
+onBeforeUnmount(dispose)
 </script>
 
 <style scoped>
-.wiki-panel { display: grid; gap: 14px; max-width: 900px; }
-.wiki-shared { margin: 0; color: var(--el-text-color-secondary); }
-.wiki-search, .wiki-entry header, .wiki-keywords { display: flex; align-items: center; gap: 8px; }
-.wiki-entry, .wiki-insights { padding: 14px 16px; border: 1px solid var(--el-border-color); border-radius: 8px; }
-.wiki-entry header { justify-content: space-between; }
-.wiki-panel p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.wiki-keywords { flex-wrap: wrap; }
-.wiki-keywords button { margin: 0; }
-.wiki-insights summary { cursor: pointer; font-weight: 600; }
-.wiki-browser { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
-.wiki-browser nav { min-width: 0; border-right: 1px solid var(--el-border-color); padding: 8px; max-height: 60vh; overflow: auto; }
-.wiki-result { display: block; background: none; border: none; color: var(--el-color-primary); cursor: pointer; text-align: left; padding: 6px 0; overflow-wrap: anywhere; }
-.wiki-entry strong { overflow-wrap: anywhere; }
-@media (max-width: 700px) { .wiki-browser { grid-template-columns: 1fr; } .wiki-browser nav { max-height: 30vh; } }
+.wiki-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1040px; padding-bottom: 16px; }
+header, .wiki-search, .wiki-keywords { display: flex; align-items: center; gap: 8px; }
+header { justify-content: space-between; }
+.wiki-heading, .wiki-keywords { flex-wrap: wrap; }
+.wiki-heading h3 { font-size: 18px; margin: 0 0 4px; }
+.wiki-heading p, .wiki-message, small { margin: 0; font-size: 13px; color: var(--el-text-color-regular); }
+.wiki-panel p, .wiki-entry strong { overflow-wrap: anywhere; }
+.wiki-keywords button { margin: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
+.wiki-insights { padding: 12px 16px; background: var(--el-color-primary-light-9); border-radius: 8px; }
+.wiki-insights summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.wiki-insights p { white-space: pre-wrap; margin-bottom: 0; }
+.wiki-browser { display: grid; grid-template-columns: minmax(180px, 32%) minmax(0, 1fr); border: 1px solid var(--el-border-color); border-radius: 10px; overflow: hidden; }
+.wiki-browser nav { min-width: 0; background: var(--el-fill-color-lighter); border-right: 1px solid var(--el-border-color); padding: 12px; max-height: 60vh; overflow: auto; }
+nav header { margin: 2px 4px 10px; font-size: 13px; }
+nav :deep(.el-tree) { background: transparent; --el-tree-node-content-height: 32px; }
+nav :deep(.el-tree-node__content) { border-radius: 5px; }
+nav .el-icon { flex-shrink: 0; color: var(--el-color-primary); }
+.wiki-label { margin-left: 6px; overflow: hidden; text-overflow: ellipsis; }
+.wiki-result { display: block; width: 100%; background: transparent; border: 0; border-radius: 5px; color: inherit; cursor: pointer; text-align: left; padding: 9px 6px; overflow-wrap: anywhere; }
+.wiki-result:hover, .wiki-result[aria-current] { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.wiki-message { padding: 48px 20px; text-align: center; }
+.wiki-entry { min-width: 0; padding: 18px; }
+.wiki-entry :deep(.chat-markdown) { margin: 12px 0; border-top: 1px solid var(--el-border-color-lighter); padding-top: 14px; }
+select { width: 100%; padding: 7px; border: 1px solid var(--el-border-color); border-radius: 6px; background: var(--el-bg-color); color: inherit; }
+@media (max-width: 700px) {
+  .wiki-browser { grid-template-columns: minmax(0, 1fr); }
+  .wiki-browser nav { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--el-border-color); }
+}
 </style>

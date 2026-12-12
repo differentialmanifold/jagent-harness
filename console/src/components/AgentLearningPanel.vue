@@ -234,12 +234,13 @@
   </section>
 </template>
 
-<script setup>
-import { ref, watch, onBeforeUnmount, onMounted } from "vue";
+<script setup lang="ts">
+import type { Metadata } from '../types.ts'
+import { ref, watch, onBeforeUnmount, onMounted, onActivated, onDeactivated } from "vue";
 import { ElMessageBox, ElMessage, ElRadioGroup, ElRadioButton } from "element-plus";
-import { request } from "../api/http";
+import { errorText, request } from "../api/http.ts";
 import MarkdownContent from "./MarkdownContent.vue";
-import { skillBody } from "../utils/markdown";
+import { skillBody } from "../utils/markdown.ts";
 const props = defineProps({
   agentId: String,
   conversationId: String,
@@ -248,7 +249,7 @@ const props = defineProps({
   skillsOnly: Boolean,
 });
 const readTab = ref("preview");
-const skillSource = (file) =>
+const skillSource = (file: Metadata) =>
   file.source === "builtin"
     ? "Built-in · read-only"
     : file.source === "agent-global"
@@ -256,9 +257,9 @@ const skillSource = (file) =>
       : "Private to this Agent";
 const emit = defineEmits(["saved", "open-project", "open-conversation", "open-review"]);
 const view = ref("skills"),
-  skills = ref([]),
-  changes = ref([]),
-  reviews = ref([]);
+  skills = ref<Metadata[]>([]),
+  changes = ref<Metadata[]>([]),
+  reviews = ref<Metadata[]>([]);
 let savedEditor = "";
 function editorValue() {
   return editor.value
@@ -288,49 +289,54 @@ async function closeEditor() {
   if (await beforeLeave()) editor.value = null;
 }
 defineExpose({ beforeLeave });
-const editor = ref(null),
+const editor = ref<Metadata | null>(null),
   busy = ref(false),
   error = ref(""),
   hasMore = ref(false);
 const query = ref(""),
   scope = ref("all"),
-  hits = ref([]),
+  hits = ref<Metadata[]>([]),
   searched = ref(false);
 const changeOpen = ref(false),
-  detail = ref(null),
+  detail = ref<Metadata | null>(null),
   evidenceOpen = ref(false),
-  evidence = ref([]);
+  evidence = ref<Metadata[]>([]);
 const path = () =>
-  `/api/v1/personal/agents/${encodeURIComponent(props.agentId)}`;
-const post = (url, body) =>
-  request(url, { method: "POST", body: JSON.stringify(body) });
-let alive = true,
-  timer;
+  `/api/v1/personal/agents/${encodeURIComponent(props.agentId || "")}`;
+const post = (url: string, body: object) =>
+  request<{ revision: number }>(url, { method: "POST", body: JSON.stringify(body) });
+let alive = true, active = true, polling = false;
+let timer: ReturnType<typeof setInterval>;
 onMounted(() => {
   if (props.skillsOnly) return;
   timer = setInterval(async () => {
-    if (busy.value || !props.agentId) return;
+    if (!active || document.hidden || polling || busy.value || !props.agentId) return;
+    polling = true;
     const id = props.agentId;
     try {
-      const data = await request(path() + "/reviews");
+      const data = await request<Metadata[]>(path() + "/reviews");
       if (alive && id === props.agentId) reviews.value = data;
     } catch (e) {
-      if (alive) error.value = e.message;
+      if (alive) error.value = errorText(e);
+    } finally {
+      polling = false;
     }
   }, 3000);
 });
+onDeactivated(() => { active = false; });
+onActivated(() => { active = true; });
 onBeforeUnmount(() => {
   alive = false;
   clearInterval(timer);
 });
-async function act(fn) {
+async function act(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
     await fn();
   } catch (e) {
-    error.value = e.message;
+    error.value = errorText(e);
   } finally {
     busy.value = false;
   }
@@ -338,9 +344,9 @@ async function act(fn) {
 async function load() {
   const id = props.agentId;
   const [s, c, r] = await Promise.all([
-    request(path() + "/skills"),
-    props.skillsOnly ? [] : request(path() + "/learning"),
-    props.skillsOnly ? [] : request(path() + "/reviews"),
+    request<Metadata[]>(path() + "/skills"),
+    props.skillsOnly ? [] : request<Metadata[]>(path() + "/learning"),
+    props.skillsOnly ? [] : request<Metadata[]>(path() + "/reviews"),
   ]);
   if (!alive || id !== props.agentId) return;
   skills.value = s;
@@ -381,10 +387,10 @@ async function newSkill() {
   };
   savedEditor = editorValue();
 }
-async function openSkill(file) {
+async function openSkill(file: Metadata) {
   if (!(await beforeLeave())) return;
   await act(async () => {
-    const data = await request(
+    const data = await request<{ path: string; content: string; revision: number; readOnly: boolean }>(
       path() + "/skill?path=" + encodeURIComponent(file.path),
     );
     editor.value = {
@@ -398,14 +404,16 @@ async function openSkill(file) {
   });
 }
 async function saveSkill() {
-  if (!editor.value || editor.value.readOnly) return;
+  const current = editor.value;
+  if (!current || current.readOnly) return;
   await act(async () => {
     const data = await post(path() + "/knowledge", {
       ...editor.value,
       action: "skills.save",
     });
-    editor.value.revision = data.revision;
-    editor.value.isNew = false;
+    if (current !== editor.value) return;
+    current.revision = data.revision;
+    current.isNew = false;
     savedEditor = editorValue();
     emit("saved", data);
     await load();
@@ -413,7 +421,8 @@ async function saveSkill() {
   });
 }
 async function removeSkill() {
-  if (!editor.value || editor.value.readOnly) return;
+  const current = editor.value;
+  if (!current || current.readOnly) return;
   await act(async () => {
     const data = await post(path() + "/knowledge", {
       ...editor.value,
@@ -424,13 +433,13 @@ async function removeSkill() {
     await load();
   });
 }
-async function inspectChange(change) {
+async function inspectChange(change: Metadata) {
   await act(async () => {
     detail.value = await request(path() + "/learning/" + change.id);
     changeOpen.value = true;
   });
 }
-async function undo(change) {
+async function undo(change: Metadata) {
   try {
     await ElMessageBox.confirm(
       "Restore the content before this edit? The undo is also recorded.",
@@ -450,8 +459,8 @@ async function undo(change) {
 }
 async function moreChanges() {
   await act(async () => {
-    const rows = await request(
-      path() + "/learning?beforeRevision=" + changes.value.at(-1).revision,
+    const rows = await request<Metadata[]>(
+      path() + "/learning?beforeRevision=" + changes.value.at(-1)?.revision,
     );
     changes.value.push(...rows);
     hasMore.value = rows.length === 30;
@@ -474,7 +483,7 @@ async function search() {
     searched.value = true;
   });
 }
-async function source(item) {
+async function source(item: Metadata) {
   if (!item.messageId) {
     emit("open-conversation", item.sessionId);
     return;

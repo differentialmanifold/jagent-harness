@@ -374,6 +374,19 @@ export class AgentRunner {
       }
     await this.complete(response)
   }
+  private async browseWorkspace(
+    { path, requestId }: NonNullable<Poll['workspaceRequest']>,
+    signal: AbortSignal,
+  ) {
+    let listing
+    try {
+      if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
+      listing = await this.options.workspaces.browse(path)
+    } catch (e) {
+      listing = { error: errorText(e) }
+    }
+    await this.http.request(this.endpoint + '/workspaces/result', { ...listing, requestId }, signal)
+  }
   async serve() {
     if (this.closed || this.running) throw new Error('Runner is closed or already active')
     this.running = true
@@ -397,21 +410,6 @@ export class AgentRunner {
           failures = 0
           idleSince = undefined
           for (const id of poll.cancelledRuns ?? []) this.active.get(id)?.abort.abort()
-          if (poll.workspaceRequest) {
-            const { path, requestId } = poll.workspaceRequest
-            let listing
-            try {
-              if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
-              listing = await this.options.workspaces.browse(path)
-            } catch (e) {
-              listing = { error: errorText(e) }
-            }
-            await this.http.request(
-              this.endpoint + '/workspaces/result',
-              { ...listing, requestId },
-              signal,
-            )
-          }
           const job = poll.job
           if (
             job &&
@@ -429,6 +427,7 @@ export class AgentRunner {
               })
             this.active.set(job.request.runId, { abort, done })
           }
+          if (poll.workspaceRequest) await this.browseWorkspace(poll.workspaceRequest, signal)
           if (poll.cancelledRuns?.length) await sleep(200, undefined, { signal })
         } catch (e) {
           if (signal.aborted) break

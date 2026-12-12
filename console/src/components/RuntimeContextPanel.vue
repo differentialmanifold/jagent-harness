@@ -10,12 +10,13 @@
     </template>
   </section>
 </template>
-<script setup>
+<script setup lang="ts">
+import type { Metadata } from '../types.ts'
 import { ref, watch } from 'vue'
-import { request } from '../api/http'
+import { errorText, request } from '../api/http.ts'
 import InspectorPanel from './InspectorPanel.vue'
 const props = defineProps({ sessionId: String, title: String })
-const context = ref(null), provider = ref(null), loading = ref(false), error = ref('')
+const context = ref<Metadata | null>(null), provider = ref<Metadata | null>(null), loading = ref(false), error = ref('')
 let version = 0
 async function load() {
   const current = ++version
@@ -25,13 +26,13 @@ async function load() {
   error.value = ''
   try {
     const [info, model] = await Promise.all([
-      request('/api/v1/agent/context', { method: 'POST', body: JSON.stringify({ sessionId: props.sessionId }) }),
-      request('/api/v1/providers')
+      request<Metadata>('/api/v1/agent/context', { method: 'POST', body: JSON.stringify({ sessionId: props.sessionId }) }),
+      request<Metadata>('/api/v1/providers')
     ])
     if (current !== version) return
     context.value = info
     provider.value = model
-  } catch (e) { if (current === version) error.value = e.message }
+  } catch (e) { if (current === version) error.value = errorText(e) }
   finally { if (current === version) loading.value = false }
 }
 watch(() => props.sessionId, load, { immediate: true })

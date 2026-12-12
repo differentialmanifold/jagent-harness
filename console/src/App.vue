@@ -72,7 +72,7 @@
 
         <ConfigurationPanel v-if="projectConfigurationVisited" v-show="projectView === 'configuration'" ref="projectConfigurationRef" mode="project"
           :project-groups="projectGroups" :current-project-key="currentProjectKey" :session-id="currentSession?.sessionId"
-          :mcp-available="mcpAvailable" @changed="refreshAgentContext" @rename-project="openProjectRenameDialog" />
+          :mcp-available="mcpAvailable" @changed="loadProvider" @rename-project="openProjectRenameDialog" />
       </main>
 
       <KeepAlive>
@@ -86,7 +86,7 @@
           :project-groups="[]"
           :current-project-key="currentProjectKey"
           :mcp-available="mcpAvailable"
-          @changed="refreshAgentContext"
+          @changed="loadProvider"
         />
       </KeepAlive>
     </div>
@@ -115,33 +115,40 @@
   </div>
 </template>
 
-<script setup>
-import { onMounted, ref } from 'vue'
+<script setup lang="ts">
+import type { Project, Agent, EditorPanel } from './types.ts'
+import { defineAsyncComponent, h, onMounted, ref } from 'vue'
 import { ElRadioButton, ElRadioGroup } from 'element-plus'
 import PersonalAgentsPanel from './components/PersonalAgentsPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
-import ConfigurationPanel from './components/ConfigurationPanel.vue'
 import ProjectDialog from './components/ProjectDialog.vue'
 import RenameDialog from './components/RenameDialog.vue'
 import Sidebar from './components/Sidebar.vue'
-import { useAgentHarness } from './composables/useAgentHarness'
-import { request } from './api/http'
+import { useAgentHarness } from './composables/useAgentHarness.ts'
+import { request } from './api/http.ts'
+
+const ConfigurationPanel = defineAsyncComponent({
+  loader: () => import('./components/ConfigurationPanel.vue'),
+  loadingComponent: () => h('p', { role: 'status' }, 'Loading settings…'),
+  errorComponent: () => h('p', { role: 'alert' }, 'Could not load settings. Check the connection and reload the page.'),
+})
 
 const activeView = ref('personal')
 const projectConfigurationVisited = ref(false)
-const projectView = ref('chat'), projectConfigurationRef = ref(null), personalPanelRef = ref(null)
-async function changeProjectView(view) {
+const projectView = ref('chat'), projectConfigurationRef = ref<EditorPanel | null>(null), personalPanelRef = ref<EditorPanel | null>(null)
+async function changeProjectView(view?: string | number | boolean) {
+  if (typeof view !== 'string') return
   if (projectView.value === 'configuration' && await projectConfigurationRef.value?.beforeLeave?.() === false) return
   if (view === 'configuration') projectConfigurationVisited.value = true
   projectView.value = view
 }
 const mcpAvailable = ref(false)
 const personalAvailable = ref(false)
-const personalAgents = ref([])
+const personalAgents = ref<Agent[]>([])
 async function loadPersonalAgents() {
   try { personalAgents.value = await request('/api/v1/personal/agents'); personalAvailable.value = true } catch {}
 }
-const configurationPanelRef = ref(null)
+const configurationPanelRef = ref<EditorPanel | null>(null)
 
 onMounted(async () => {
   await loadPersonalAgents()
@@ -159,8 +166,6 @@ const {
   setProjectOwner,
   currentSession,
   messages,
-  tools,
-  agentContext,
   provider,
   draft,
   draftImages,
@@ -192,7 +197,6 @@ const {
   renameDialogTitle,
   renameDialogLabel,
   projectGroups,
-  loadAgentContext,
   loadProvider,
   loadSessions,
   openProjectDialog,
@@ -217,20 +221,21 @@ const {
 async function beforeProjectChange() {
   return projectView.value !== 'configuration' || await projectConfigurationRef.value?.beforeLeave?.() !== false
 }
-async function selectProjectChecked(project) {
+async function selectProjectChecked(project: Project) {
   if (await beforeProjectChange()) await selectProject(project)
 }
-async function changeProjectOwner(owner) {
+async function changeProjectOwner(owner: string) {
   if (await beforeProjectChange()) await setProjectOwner(owner)
 }
-async function selectSessionAndShowChat(sessionId) {
+async function selectSessionAndShowChat(sessionId: string) {
   if (!await beforeProjectChange()) return
   activeView.value = 'chat'
   projectView.value = 'chat'
   await selectSession(sessionId)
 }
 
-async function changeActiveView(view) {
+async function changeActiveView(view?: string | number | boolean) {
+  if (typeof view !== 'string') return
   if (view === activeView.value) return
   if (activeView.value === 'personal' && await personalPanelRef.value?.beforeLeave?.() === false) return
   if (activeView.value === 'chat' && projectView.value === 'configuration' && await projectConfigurationRef.value?.beforeLeave?.() === false) return
@@ -242,14 +247,10 @@ async function changeActiveView(view) {
   if (view === 'chat') { await loadPersonalAgents(); await loadSessions() }
 }
 
-async function openAgentProject(sessionId, ownerAgentId) {
+async function openAgentProject(sessionId: string, ownerAgentId: string) {
   await loadPersonalAgents()
   await setProjectOwner(ownerAgentId)
   await selectSessionAndShowChat(sessionId)
-}
-
-async function refreshAgentContext() {
-  await Promise.all([loadProvider(), loadAgentContext(currentSession.value ? currentSession.value.sessionId : null)])
 }
 </script>
 

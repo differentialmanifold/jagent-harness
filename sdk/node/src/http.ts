@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ChatRequest, ChatResponse } from './types.js'
 import type { SshTunnel } from './ssh.js'
 export class ChatRejected extends Error {
@@ -71,23 +72,33 @@ export class Harness {
       'X-Runner-Secret': this.identity.secret,
       'Content-Type': 'application/octet-stream',
     }
-    const stream = createReadStream(file)
-    try {
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)])
-      const response = this.tunnel
-        ? await this.tunnel.exchange(route, headers, stream, deadline)
-        : await fetch(this.server + route, {
-            method: 'POST',
-            headers,
-            signal: deadline,
-            body: Readable.toWeb(stream),
-            duplex: 'half',
-            redirect: 'error',
-          } as RequestInit)
-      if (!response.ok) throw new HttpError(response.status, (await response.text()).slice(0, 1500))
-      await response.text()
-    } finally {
-      stream.destroy()
+    // Only content-addressed outputs are safe to retransmit. Both attempts
+    // share one deadline and read the journal file from the beginning.
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+    for (let attempt = 0; ; attempt++) {
+      deadline.throwIfAborted()
+      const stream = createReadStream(file)
+      try {
+        const response = this.tunnel
+          ? await this.tunnel.exchange(route, headers, stream, deadline)
+          : await fetch(this.server + route, {
+              method: 'POST',
+              headers,
+              signal: deadline,
+              body: Readable.toWeb(stream),
+              duplex: 'half',
+              redirect: 'error',
+            } as RequestInit)
+        if (!response.ok) throw new HttpError(response.status, (await response.text()).slice(0, 1500))
+        await response.text()
+        return
+      } catch (error) {
+        if (attempt || deadline.aborted || stream.errored) throw error
+        if (error instanceof HttpError && ![408, 502, 503, 504].includes(error.status)) throw error
+      } finally {
+        stream.destroy()
+      }
+      await sleep(250, undefined, { signal: deadline })
     }
   }
   async download(path: string, limit: number, signal: AbortSignal) {
