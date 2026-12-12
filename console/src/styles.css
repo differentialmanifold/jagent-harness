@@ -2808,6 +2808,7 @@ dd {
   }
 
   .app-shell {
+    display: block;
     height: auto;
     min-height: 100vh;
     overflow: visible;
@@ -2824,11 +2825,15 @@ dd {
 
   .app-tabs {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
     width: 100%;
   }
 
   .app-tabs .el-radio-button__inner {
+    padding-inline: 4px;
+    font-size: clamp(11px, 3.4vw, 14px);
     min-width: 0;
     width: 100%;
   }
@@ -2837,7 +2842,7 @@ dd {
   .view-frame.chat-frame,
   .view-frame.management-frame,
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
     min-height: 0;
     overflow: visible;

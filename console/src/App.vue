@@ -116,16 +116,21 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, h, onMounted, ref } from 'vue'
 import { ElRadioButton, ElRadioGroup } from 'element-plus'
 import PersonalAgentsPanel from './components/PersonalAgentsPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
-import ConfigurationPanel from './components/ConfigurationPanel.vue'
 import ProjectDialog from './components/ProjectDialog.vue'
 import RenameDialog from './components/RenameDialog.vue'
 import Sidebar from './components/Sidebar.vue'
 import { useAgentHarness } from './composables/useAgentHarness'
 import { request } from './api/http'
+
+const ConfigurationPanel = defineAsyncComponent({
+  loader: () => import('./components/ConfigurationPanel.vue'),
+  loadingComponent: () => h('p', { role: 'status' }, 'Loading settings…'),
+  errorComponent: () => h('p', { role: 'alert' }, 'Could not load settings. Check the connection and reload the page.'),
+})
 
 const activeView = ref('personal')
 const projectConfigurationVisited = ref(false)

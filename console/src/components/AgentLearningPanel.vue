@@ -235,7 +235,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onBeforeUnmount, onMounted } from "vue";
+import { ref, watch, onBeforeUnmount, onMounted, onActivated, onDeactivated } from "vue";
 import { ElMessageBox, ElMessage, ElRadioGroup, ElRadioButton } from "element-plus";
 import { request } from "../api/http";
 import MarkdownContent from "./MarkdownContent.vue";
@@ -304,21 +304,25 @@ const path = () =>
   `/api/v1/personal/agents/${encodeURIComponent(props.agentId)}`;
 const post = (url, body) =>
   request(url, { method: "POST", body: JSON.stringify(body) });
-let alive = true,
-  timer;
+let alive = true, active = true, polling = false, timer;
 onMounted(() => {
   if (props.skillsOnly) return;
   timer = setInterval(async () => {
-    if (busy.value || !props.agentId) return;
+    if (!active || document.hidden || polling || busy.value || !props.agentId) return;
+    polling = true;
     const id = props.agentId;
     try {
       const data = await request(path() + "/reviews");
       if (alive && id === props.agentId) reviews.value = data;
     } catch (e) {
       if (alive) error.value = e.message;
+    } finally {
+      polling = false;
     }
   }, 3000);
 });
+onDeactivated(() => { active = false; });
+onActivated(() => { active = true; });
 onBeforeUnmount(() => {
   alive = false;
   clearInterval(timer);

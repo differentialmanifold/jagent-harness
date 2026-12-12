@@ -172,7 +172,7 @@
             <SchedulesPanel v-if="tab === 'schedules'" :key="selectedId" :agent-id="selectedId" />
           </el-tab-pane>
           <el-tab-pane label="Knowledge" name="learning">
-            <el-tabs v-model="knowledgeTab">
+            <el-tabs v-model="knowledgeTab" :before-leave="beforeKnowledgeTabLeave">
               <el-tab-pane label="Wiki" name="wiki">
                 <WikiPanel v-if="tab === 'learning' && knowledgeTab === 'wiki'" :key="selectedId"
                   :agent-id="selectedId" @saved="knowledgeSaved" />
@@ -180,7 +180,7 @@
               <el-tab-pane label="Skills & learning" name="skills">
                 <AgentLearningPanel
                   ref="learningPanelRef"
-                  v-if="tab === 'learning'"
+                  v-if="tab === 'learning' && knowledgeTab === 'skills'"
                   :key="selectedId"
                   :agent-id="selectedId"
                   :conversation-id="sessionId"
@@ -275,7 +275,7 @@
                   <p>{{ tool.description }}</p>
                   <div class="personal-tool-actions">
                     <el-checkbox v-for="action in tool.actions" :key="action.name"
-                      :disabled="profile?.disabledTools?.includes(tool.name)"
+                      :disabled="action.restricted || profile?.disabledTools?.includes(tool.name)"
                       :model-value="toolActionEnabled(tool.name, action)"
                       :title="action.description"
                       @change="toggleToolAction(tool.name, action, $event)">
@@ -336,8 +336,8 @@
                     <p v-if="feishu.reactionWarning" class="personal-muted">
                       {{ feishu.reactionWarning }}
                     </p>
-                    <div v-if="qrImage" class="personal-qr">
-                      <img
+                    <div v-if="feishu.authorizationUrl" class="personal-qr">
+                      <img v-if="qrImage"
                         :src="qrImage"
                         alt="Scan with Feishu to authorize this Agent"
                         width="220"
@@ -485,7 +485,6 @@ import {
   ElOption,
   ElCheckbox,
 } from "element-plus";
-import QRCode from "qrcode";
 import { personalChatMessages, mergeTimeline } from "../utils/personalMessages";
 import { personalConversation } from "../utils/personalConversation";
 import ChatPanel from "./ChatPanel.vue";
@@ -507,6 +506,9 @@ const configurationSkillsRef = ref(null);
 async function beforeTabLeave(next, previous) {
   const panel = previous === "learning" ? learningPanelRef : configurationSkillsRef;
   return (await panel.value?.beforeLeave?.()) !== false;
+}
+async function beforeKnowledgeTabLeave(next, previous) {
+  return previous !== "skills" || (await learningPanelRef.value?.beforeLeave?.()) !== false;
 }
 async function beforeConfigTabLeave(next, previous) {
   return previous !== "skills" || (await configurationSkillsRef.value?.beforeLeave?.()) !== false;
@@ -568,7 +570,7 @@ function toggleTool(name, enabled) {
 }
 function toolActionEnabled(name, action) {
   const disabled = profile.value?.disabledTools || [];
-  return !disabled.includes(name) && !action.disabledKeys.some(key => disabled.includes(key));
+  return !action.restricted && !disabled.includes(name) && !action.disabledKeys.some(key => disabled.includes(key));
 }
 function toggleToolAction(name, action, enabled) {
   const disabled = new Set(profile.value.disabledTools || []);
@@ -725,10 +727,15 @@ async function action(fn) {
   }
 }
 async function refresh() {
-  if (polling || !active) return;
+  if (polling || !active || document.hidden) return;
   polling = true;
   try {
-    const [profiles, preferences] = await Promise.all([request(base + "/agents"), request(base + "/defaults")]);
+    const [profiles, preferences, machines] = await Promise.all([
+      request(base + "/agents"),
+      mainbotId.value ? { mainbotAgentId: mainbotId.value } : request(base + "/defaults"),
+      request("/api/v1/runners").catch(() => runners.value),
+    ]);
+    if (!active) return;
     mainbotId.value = preferences.mainbotAgentId;
     agents.value = profiles;
     if (selectedId.value && !profiles.some((p) => p.id === selectedId.value)) {
@@ -738,10 +745,13 @@ async function refresh() {
       conversations.value = [];
       profile.value = null;
     }
-    runners.value = await request("/api/v1/runners").catch(() => []);
+    runners.value = machines;
     const mainbot = profiles.find(p => p.id === mainbotId.value);
-    if (!selectedId.value && mainbot) await selectAgent(mainbot);
-    else if (
+    if (!selectedId.value && mainbot) {
+      await selectAgent(mainbot);
+      return;
+    }
+    if (
       selected.value &&
       profile.value &&
       JSON.stringify(profile.value) === lastProfile
@@ -754,7 +764,7 @@ async function refresh() {
         request(base + `/agents/${id}/cards`),
         request(base + `/agents/${id}/projects`),
       ]);
-      if (id !== selectedId.value) return;
+      if (!active || id !== selectedId.value) return;
       conversations.value = chats;
       cards.value = tasks;
       projectSessions.value = projects;
@@ -762,8 +772,8 @@ async function refresh() {
         stopObserving();
         sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
       }
-      await loadConversation();
-      await loadFeishu();
+      if (tab.value === "chat") await loadConversation();
+      if (channelsVisible.value) await loadFeishu();
     }
   } catch (e) {
     error.value = e.message;
@@ -805,8 +815,8 @@ async function selectAgent(agent) {
   cards.value = tasks;
   projectSessions.value = projects;
   sessionId.value = chats.find(chat => !chat.internalKind)?.sessionId || "";
-  await loadConversation();
-  await loadFeishu();
+  if (tab.value === "chat") await loadConversation();
+  if (channelsVisible.value) await loadFeishu();
 }
 async function loadConversation() {
   const page = pages.value;
@@ -891,6 +901,7 @@ async function saveProfile() {
     }
     resetProfile();
     ElMessage.success("Saved");
+    agentTools.value = await request(base + agentPath() + "/tools");
   });
 }
 async function reloadProfile() {
@@ -914,6 +925,14 @@ async function openTaskConversation(id) {
   tab.value = "chat";
   await loadConversation();
 }
+const channelsVisible = computed(() => tab.value === "settings" && configTab.value === "feishu");
+watch(channelsVisible, (visible) => {
+  if (visible && selectedId.value) void loadFeishu();
+});
+watch(tab, (next) => {
+  if (next !== "chat") stopObserving();
+  else if (active) void loadConversation().catch((e) => { error.value = e.message; });
+});
 async function loadFeishu() {
   const id = selectedId.value;
   try {
@@ -943,10 +962,15 @@ watch(
 watch(
   () => feishu.value.authorizationUrl,
   async (url) => {
-    const image = url
-      ? await QRCode.toDataURL(url, { width: 220, margin: 2 })
-      : "";
-    if (url === feishu.value.authorizationUrl) qrImage.value = image;
+    qrImage.value = "";
+    if (!url) return;
+    try {
+      const { default: QRCode } = await import("qrcode");
+      const image = await QRCode.toDataURL(url, { width: 220, margin: 2 });
+      if (url === feishu.value.authorizationUrl) qrImage.value = image;
+    } catch {
+      if (url === feishu.value.authorizationUrl) ElMessage.error("Could not display the QR code. Open the authorization link instead.");
+    }
   },
 );
 async function registerFeishu() {
@@ -1233,19 +1257,25 @@ input[type="datetime-local"] {
 }
 @media (max-width: 800px) {
   .personal-panel {
-    grid-template-columns: 1fr;
-    overflow: auto;
+    display: block;
+    overflow: visible;
   }
   .personal-directory {
     border-right: 0;
     border-bottom: 1px solid var(--el-border-color-light);
-    max-height: 220px;
+    max-height: 200px;
+    padding: 12px 16px;
+  }
+  .personal-agent-select { margin-top: 0; }
+  .personal-conversations { margin-top: 10px; }
+  .personal-directory > .personal-heading {
+    display: none;
   }
   .personal-detail {
     padding: 16px;
-    min-height: 620px;
+    overflow: visible;
   }
-  .personal-tabs {
+  .personal-tabs, .personal-tabs :deep(.el-tabs__content) {
     height: auto;
   }
   .personal-tabs :deep(#pane-board) {

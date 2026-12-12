@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import {
+  ElAlert,
   ElButton,
   ElDescriptions,
   ElDescriptionsItem,
@@ -29,6 +30,7 @@ import './styles.css'
 const app = createApp(App)
 
 ;[
+  ElAlert,
   ElButton,
   ElDescriptions,
   ElDescriptionsItem,
