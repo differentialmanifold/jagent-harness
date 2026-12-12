@@ -1,5 +1,6 @@
 ---
 name: browser-research
+skill_dependencies: [playwright-cli]
 description: Search the web in a real browser, read original sources, and answer or revisit a question with verifiable links.
 ---
 

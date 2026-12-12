@@ -85,7 +85,7 @@ You should see a clickable image and a description in the same reply. Refresh th
 
 mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Coding Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
 
-These built-in Skills appear only in mainbot's **Configuration → Skills**, even if you rename mainbot. Other Agents can ask mainbot for help through their existing `agents` tool. No source checkout is required on a phone Runner.
+These built-in Skills appear only in mainbot's **Configuration → Skills & MCP**, even if you rename mainbot. Other Agents can ask mainbot for help through their existing `agents` tool. No source checkout is required on a phone Runner.
 
 ## Ask JAgent to prepare an SSH machine
 
@@ -93,7 +93,7 @@ In mainbot’s chat, ask:
 
 > Prepare `deploy@build.example.com` as a Linux execution environment connected to this Harness. Reuse a suitable Runner if one already exists; otherwise deploy one and keep it running. Create a Build Agent on it and report the verified Runner and Agent IDs. SSH access is already configured on your current Runner. The Harness address reachable from the target is `https://harness.example.com`.
 
-mainbot loads its built-in `runner-setup` Skill through its `skill` tool when this workflow is relevant. Ordinary chats only see its short catalog description; the deployment procedure is not included in every system prompt. No manual Skill installation is needed. The Skill uses an approved npm package or release tarball and checks the connection from the target. [Runner installation](../../sdk/node/README.md)
+mainbot loads its built-in `runner-setup` Skill through `skills read` when this workflow is relevant. Ordinary chats only see its short catalog description; the deployment procedure is not included in every system prompt. No manual Skill installation is needed. The Skill uses an approved npm package or release tarball and checks the connection from the target. [Runner installation](../../sdk/node/README.md)
 
 Use your actual SSH destination and reachable Harness address. These are different addresses: the first is a machine to administer, the second is the existing control service. Agents remain in this Harness; the new Runner executes tools on the SSH machine. Do not put passwords, private keys or API tokens in chat; configure access in the execution environment. If the target cannot reach the Harness or lacks required access/software, JAgent needs that prerequisite resolved.
 
@@ -117,7 +117,7 @@ Replies from other Agents and background project events appear as expandable pro
 
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
 - Open **Configuration → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
-- Open **Configuration → Skills** to browse built-in, shared and private Skills, with Preview and Code views for read-only files. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills; they are not shared Agent defaults. Browsing a Skill does not load it into a conversation.
+- Open **Configuration → Skills & MCP** to browse built-in, shared and private Skills, with Preview and Code views for read-only files. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills; they are not shared Agent defaults. Browsing a Skill does not load it into a conversation.
 - **Configuration → Tools** selects this Agent's own server-side operations. The **Bound Runner** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
 - **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
@@ -133,6 +133,7 @@ Each Agent has seven configurable work tools. Their schemas describe the availab
 | `schedules` | List, create, edit and pause recurring jobs. Custom jobs can also be deleted |
 | `memory` | Search and edit the account wiki, including Markdown paths and keywords |
 | `skills` | Discover and maintain private reusable methods |
+| `mcp` | List available MCP services and register a new private endpoint on request |
 | `history` | Find evidence in older conversations and project work |
 
 mainbot also has `harness` for user-requested Console management: models, Agent settings, project sessions, Runner tool selection and virtual knowledge files. It discovers detailed operation schemas only when needed. For example, ask it to add an image-capable model using an existing connection while keeping the default unchanged. See [Manage configuration through mainbot](configuration.md#ask-mainbot-to-configure-jagentharness) for supported operations and credential handling. A visual task does not change the user’s default model.

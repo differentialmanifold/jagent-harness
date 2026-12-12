@@ -85,6 +85,10 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 		if strings.TrimSpace(text) == "" {
 			return nil, invalid("text is required")
 		}
+		grants, err := s.planResources(ctx, owner, ss, a)
+		if err != nil {
+			return nil, err
+		}
 		run := store.Secret("run_")
 		task := str(a, "taskId")
 		modelID := str(a, "modelId")
@@ -105,6 +109,9 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 		}
 		readOnly, _ := a["readOnly"].(bool)
 		next, err := s.enqueueRun(ctx, owner, submission{Session: id, Run: run, Model: modelID, Messages: []input{{Role: "user", Content: text, Images: images}}}, "", func(tx *sql.Tx) error {
+			if err := saveSelection(ctx, tx, owner, ss, grants); err != nil {
+				return err
+			}
 			if err := linkTask(ctx, tx, owner, p.ID, task, run, id, false); err != nil {
 				return err
 			}
@@ -133,7 +140,7 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 			return nil, err
 		}
 		s.startJob(owner, next)
-		return obj{"accepted": true, "sessionId": id, "runId": run}, nil
+		return obj{"accepted": true, "sessionId": id, "runId": run, "resources": grants}, nil
 	case "steer", "stop":
 		run := str(a, "runId")
 		target, err := getJob(ctx, s.db, owner, run)

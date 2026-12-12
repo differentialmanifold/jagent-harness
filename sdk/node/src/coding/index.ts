@@ -45,7 +45,7 @@ export function codingEnvironment(options: { rg?: string; workspaceRoot?: string
     runnerSourceWorkspace: fileURLToPath(new URL('../../src/', import.meta.url)),
     diagnostics: { find: backend, grep: backend },
     instructions: catalog.instructions,
-    capabilities: ['coding', 'browser-research'],
+    capabilities: ['coding'],
     workspaces: new LocalWorkspaces(options.workspaceRoot),
   }
 }

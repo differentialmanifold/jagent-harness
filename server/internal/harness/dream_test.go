@@ -95,7 +95,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	}
 	p := func(agent, query string) string {
 		t.Helper()
-		_, prompt, err := f.s.projectPrompt(ctx, owner, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
+		_, prompt, _, err := f.s.projectPrompt(ctx, owner, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := job{Request: submission{Session: project.ID, Run: "run_calibrate", Messages: []input{{Role: "user", Content: "stargazer"}}}}
-	_, prompt, err := f.s.projectPrompt(ctx, owner, j)
+	_, prompt, _, err := f.s.projectPrompt(ctx, owner, j)
 	if err != nil || !strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
 		t.Fatal("missing project context", err)
 	}
@@ -123,7 +123,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, prompt, err = f.s.projectPrompt(ctx, owner, j)
+	_, prompt, _, err = f.s.projectPrompt(ctx, owner, j)
 	if err != nil || strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
 		t.Fatal("stale project context after steering", err)
 	}

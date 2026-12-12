@@ -27,6 +27,14 @@ Both use the same `sessionId` and stored conversation. A Runner-bound public cal
 
 This document and its OpenAPI cover the application/Runner protocol. To delegate goals to a Personal Agent instead, use the [JAgent skill and client](../skills/jagent/SKILL.md); those Agent APIs have a [separate reference](../skills/jagent/references/api.md).
 
+## Agent resource selection
+
+- `GET /api/v1/personal/agents/{agent}/resources` returns the user-facing Skill and MCP catalog with `enabled` and effective `available` flags. Send `PUT` to the same route with `{"kind":"skill","name":"browser-research","enabled":false}` to toggle a Skill. Use `"kind":"mcp"` for a server.
+- `GET`, `PUT` and `DELETE /api/v1/mcp/config?scope=agent&agentId={agent}` manage private configuration. The PUT body carries the serialized MCP document in `content`. Use `scope=agent-global` for shared Agent defaults.
+- The Agent’s `projects` tool accepts optional string arrays `skills`, `mcpTools` (each `server/tool`) and `mcpServers` on `action: "send"`. Each accepted send replaces only that Project session’s selection. These fields belong to the Agent tool. Runner chat and registration payloads are unchanged.
+
+See [Skills and MCP](../docs/guides/skills-and-mcp.md) for a linked workflow.
+
 ## Submit a user message
 
 Create a session with `POST /api/v1/sessions`. Choose the execution target when creating its project:

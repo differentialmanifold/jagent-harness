@@ -129,6 +129,11 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err != nil {
 			return nil, err
 		}
+		blocked, err := s.resourceBlocks(ctx, owner, j.Agent)
+		if err != nil {
+			return nil, err
+		}
+		maps.DeleteFunc(files, func(path string, _ file) bool { return blocked[resourceBlock{"skill", skillName(path)}] })
 		if name == "knowledge.list" {
 			out := []obj{}
 			for _, p := range slices.Sorted(maps.Keys(files)) {
@@ -137,7 +142,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			return out, nil
 		}
 		p, err := normalized(str(args, "path"))
-		if err != nil || !editable(p) {
+		if err != nil || !editable(p) || blocked[resourceBlock{"skill", skillName(p)}] {
 			return nil, invalid("Invalid knowledge file path")
 		}
 		switch name {
@@ -160,7 +165,15 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 	id := str(args, "sessionId")
 	switch name {
 	case "agents.changes":
-		return s.changes(ctx, owner, agent, asInt(args["beforeRevision"]))
+		changes, err := s.changes(ctx, owner, agent, asInt(args["beforeRevision"]))
+		if err != nil {
+			return nil, err
+		}
+		blocks, err := s.resourceBlocks(ctx, owner, agent)
+		if err != nil {
+			return nil, err
+		}
+		return slices.DeleteFunc(changes, func(v obj) bool { return blocks[resourceBlock{"skill", skillName(str(v, "path"))}] }), nil
 	case "agents.undoKnowledge":
 		return s.undoChange(ctx, owner, agent, str(args, "changeId"), args)
 	case "agents.deleteConversation":
@@ -203,7 +216,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		}
 		return p.toolPolicy().Catalog(), nil
 	case "agents.skills", "agents.readSkill":
-		files, err := s.agentFiles(ctx, owner, agent)
+		files, err := s.visibleAgentFiles(ctx, owner, agent)
 		if err != nil {
 			return nil, err
 		}

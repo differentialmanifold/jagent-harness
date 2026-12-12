@@ -159,8 +159,7 @@
           </el-tab-pane>
           <el-tab-pane label="Configuration" name="settings">
             <p class="personal-muted">
-              Configuration for {{ selected.name }}. Changes affect subsequent
-              model calls; existing projects retain their own settings.
+              Configuration for {{ selected.name }}. Changes apply to subsequent model calls.
             </p>
             <el-tabs v-model="configTab" :before-leave="beforeConfigTabLeave">
               <el-tab-pane label="General & instructions" name="general">
@@ -219,14 +218,13 @@
                 <AgentToolsPanel v-if="profile" v-model="profile.disabledTools" :tools="agentTools"
                   :busy="busy" @save="saveProfile" />
               </el-tab-pane>
-              <el-tab-pane label="Skills" name="skills">
-                <AgentLearningPanel
+              <el-tab-pane label="Skills & MCP" name="skills">
+                <AgentResourcesPanel
                   v-if="tab === 'settings' && configTab === 'skills'"
                   ref="configurationSkillsRef"
                   :key="selectedId"
                   :agent-id="selectedId"
                   :revision="selected.revision"
-                  skills-only
                   @saved="knowledgeSaved"
                 />
               </el-tab-pane>
@@ -292,6 +290,7 @@ import RuntimeContextPanel from "./RuntimeContextPanel.vue";
 import SchedulesPanel from "./SchedulesPanel.vue";
 import WikiPanel from "./WikiPanel.vue";
 import AgentLearningPanel from "./AgentLearningPanel.vue";
+import AgentResourcesPanel from "./AgentResourcesPanel.vue";
 import AgentToolsPanel from "./AgentToolsPanel.vue";
 import AgentChannelsPanel from "./AgentChannelsPanel.vue";
 import AgentTasksPanel from "./AgentTasksPanel.vue";

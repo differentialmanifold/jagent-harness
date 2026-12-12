@@ -39,6 +39,7 @@ Linux 无桌面部署可以使用服务账户安装命令，在其他设备打�
 ## 还能怎样使用 mainbot
 
 - **询问或配置 JAgentHarness。** Coding Runner 会从运行中的 Harness 同步对应版本的源码。即使在隔离网络，mainbot 也能通过 Runner 本机的 Project 查阅服务端和前端代码、解释运行原理，也可以让它添加模型、安装 Skill 等。[配置指南](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness)
+- **按任务分配工具。** 在每个 Agent 的 **Configuration → Skills & MCP** 中控制可用资源。Agent 派发工作时只选择相关的 Skill 和 MCP 工具，常规编码无需加载浏览器。[配置与示例](docs/guides/skills-and-mcp.zh-CN.md)
 - **让文件留在实际工作机器上。** Harness 和网页可部署在远程服务器，笔记本或另一台服务器只运行轻量 Runner。其他浏览器配对后也能进入同一个用户空间。[远程部署与浏览器配对](docs/guides/access.md)
 - **换一种交互入口。** 连接飞书即可收发消息和进展，也可以让其他 AI 助手通过接口使用 Agent。[飞书接入](docs/guides/feishu.md) · [外部 Agent 接入](docs/guides/external-agents.md)
 

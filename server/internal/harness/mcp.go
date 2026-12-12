@@ -14,13 +14,14 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/mcp"
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
-	"gopkg.in/yaml.v3"
 )
 
 type mcpEntry struct {
 	config mcp.Config
 	source string
 	client *mcp.Client
+	// A partial grant can combine eager tools and tools bound to a Skill.
+	direct []string
 }
 type remoteTool struct {
 	server, name string
@@ -51,7 +52,15 @@ func (s *Server) mcpConfig(ctx context.Context, owner, scope string) (*string, m
 	var raw *string
 	scopes := []string{scope}
 	if strings.HasPrefix(scope, "project/") {
-		scopes = []string{"global", scope}
+		p, err := getProject(ctx, s.db, owner, strings.TrimPrefix(scope, "project/"))
+		if err != nil {
+			return nil, nil, err
+		}
+		if p.Agent == "" {
+			scopes = []string{"global", scope}
+		}
+	} else if strings.HasPrefix(scope, "agent/") {
+		scopes = []string{"agent-global", scope}
 	}
 	for _, current := range scopes {
 		var config string
@@ -79,47 +88,50 @@ func (s *Server) mcpConfig(ctx context.Context, owner, scope string) (*string, m
 				s.mcp[k] = cached
 			}
 			s.mu.Unlock()
-			out[name] = mcpEntry{cfg, current, cached.client}
+			out[name] = mcpEntry{config: cfg, source: current, client: cached.client}
 		}
 	}
 	return raw, out, nil
 }
-func (s *Server) mcpCatalog(ctx context.Context, owner string, j job, all bool) (map[string]remoteTool, error) {
-	if j.RepairTarget != "" {
+
+// Discovery is restricted to active servers. While validating a Skill, contact
+// only its dependencies and publish no new bindings until every check passes.
+func (s *Server) mcpCatalog(ctx context.Context, owner, session string, resources projectResources, required []toolDependency) (map[string]remoteTool, error) {
+	servers := resources.servers
+	if len(servers) == 0 {
 		return nil, nil
 	}
-	scope := "global"
-	if j.Agent != "" {
-		scope = "agent-global"
-	}
-	if j.Agent == "" && j.Request.Session != "" {
-		ss, err := getSession(ctx, s.db, owner, j.Request.Session)
-		if err != nil {
-			return nil, err
-		}
-		scope = "project/" + ss.Project
-	}
-	_, servers, err := s.mcpConfig(ctx, owner, scope)
-	if err != nil {
-		return nil, err
-	}
 	active := map[string]bool{}
-	if !all {
-		rows, err := s.db.QueryContext(ctx, "SELECT bindings FROM harness_skills WHERE owner=$1 AND session=$2", owner, j.Request.Session)
+	selected := map[string]bool{}
+	validating := len(required) > 0
+	if validating {
+		for _, dep := range required {
+			selected[dep.Server] = true
+			for _, tool := range dep.Tools {
+				active[dep.Server+"/"+tool] = true
+			}
+		}
+	} else {
+		rows, err := s.db.QueryContext(ctx, "SELECT path,digest,bindings FROM harness_skills WHERE owner=$1 AND session=$2", owner, session)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var raw string
+			var path, digest, raw string
 			var names []string
-			if err = rows.Scan(&raw); err != nil {
+			if err = rows.Scan(&path, &digest, &raw); err != nil {
 				break
+			}
+			if f, ok := resources.files[path]; !ok || digest != skillDigest(f) {
+				continue
 			}
 			if err = json.Unmarshal([]byte(raw), &names); err != nil {
 				break
 			}
 			for _, n := range names {
 				active[n] = true
+				server, _, _ := strings.Cut(n, "/")
+				selected[server] = true
 			}
 		}
 		rows.Close()
@@ -135,7 +147,7 @@ func (s *Server) mcpCatalog(ctx context.Context, owner string, j job, all bool) 
 		if !e.config.Enabled {
 			continue
 		}
-		if !all && e.config.Exposure == "on_skill" && !slices.ContainsFunc(slices.Collect(maps.Keys(active)), func(k string) bool { return strings.HasPrefix(k, name+"/") }) {
+		if (validating || e.config.Exposure == "on_skill" && len(e.direct) == 0) && !selected[name] {
 			continue
 		}
 		_, tools, err := e.client.Discover(ctx)
@@ -143,7 +155,8 @@ func (s *Server) mcpCatalog(ctx context.Context, owner string, j job, all bool) 
 			continue
 		}
 		for _, t := range tools {
-			if e.config.Tools != nil && !slices.Contains(e.config.Tools, t.Name) || !all && e.config.Exposure == "on_skill" && !active[name+"/"+t.Name] {
+			eager := !validating && (e.config.Exposure == "eager" || slices.Contains(e.direct, t.Name))
+			if !allowsTool(e.config, t.Name) || !eager && !active[name+"/"+t.Name] {
 				continue
 			}
 			modelName := mcp.ModelName(name, t.Name)
@@ -155,27 +168,40 @@ func (s *Server) mcpCatalog(ctx context.Context, owner string, j job, all bool) 
 	}
 	return catalog, nil
 }
-func (s *Server) loadSkill(ctx context.Context, owner string, j job, f file) (any, error) {
+
+// The model may have spent several turns streaming since the catalog was
+// built. Never execute against a replaced endpoint or a revoked grant.
+func (s *Server) callRemote(ctx context.Context, owner, session string, rt remoteTool, args obj) (json.RawMessage, error) {
+	resources, err := s.projectResources(ctx, owner, session)
+	if err != nil {
+		return nil, err
+	}
+	entry, ok := resources.servers[rt.server]
+	if ok && entry.client == rt.client && allowsTool(entry.config, rt.name) {
+		resources.servers = map[string]mcpEntry{rt.server: entry}
+		current, err := s.mcpCatalog(ctx, owner, session, resources, nil)
+		if err != nil {
+			return nil, err
+		}
+		if tool, ok := current[rt.tool.Name]; ok && tool.name == rt.name {
+			return rt.client.Call(ctx, rt.name, args)
+		}
+	}
+	return nil, invalid("MCP tool is no longer available")
+}
+
+func skillDigest(f file) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(f.Content))) }
+func (s *Server) loadSkill(ctx context.Context, owner, session string, resources projectResources, f file) (any, error) {
 	if !strings.HasSuffix(f.Path, "/SKILL.md") {
 		return f.Content, nil
 	}
-	var meta struct {
-		Dependencies []struct {
-			Server string   `yaml:"server"`
-			Tools  []string `yaml:"tools"`
-		} `yaml:"tool_dependencies"`
-	}
-	if front, ok := strings.CutPrefix(strings.ReplaceAll(f.Content, "\r\n", "\n"), "---\n"); ok {
-		header, _, found := strings.Cut(front, "\n---")
-		if found {
-			if err := yaml.Unmarshal([]byte(header), &meta); err != nil {
-				return nil, invalid("Invalid skill frontmatter")
-			}
-		}
+	meta, err := parseSkill(f.Content)
+	if err != nil {
+		return nil, err
 	}
 	names := []string{}
 	if len(meta.Dependencies) > 0 {
-		tools, err := s.mcpCatalog(ctx, owner, j, true)
+		tools, err := s.mcpCatalog(ctx, owner, session, resources, meta.Dependencies)
 		if err != nil {
 			return nil, err
 		}
@@ -189,13 +215,24 @@ func (s *Server) loadSkill(ctx context.Context, owner string, j job, f file) (an
 			}
 		}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO harness_skills(owner,session,path,digest,bindings) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,session,path) DO UPDATE SET digest=excluded.digest,bindings=excluded.bindings`, owner, j.Request.Session, f.Path, fmt.Sprintf("%x", sha256.Sum256([]byte(f.Content))), jsonString(names))
+	_, err = s.db.ExecContext(ctx, `INSERT INTO harness_skills(owner,session,path,digest,bindings) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,session,path) DO UPDATE SET digest=excluded.digest,bindings=excluded.bindings`, owner, session, f.Path, skillDigest(f), jsonString(names))
 	return f.Content, err
 }
+func (s *Server) mcpScope(c *request) (string, error) {
+	if c.URL.Query().Get("scope") != "agent" {
+		return s.scope(c)
+	}
+	agent, err := getProfile(c.Context(), s.db, c.id(), c.URL.Query().Get("agentId"))
+	if err != nil {
+		return "", err
+	}
+	return "agent/" + agent.ID, nil
+}
+
 func (s *Server) mcpRoutes() {
 	s.route("GET /mcp/config", business, s.mcpView)
 	s.route("PUT /mcp/config", business, func(c *request) (any, error) {
-		scope, err := s.scope(c)
+		scope, err := s.mcpScope(c)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +250,7 @@ func (s *Server) mcpRoutes() {
 		return s.mcpView(c)
 	})
 	s.route("DELETE /mcp/config", business, func(c *request) (any, error) {
-		scope, err := s.scope(c)
+		scope, err := s.mcpScope(c)
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +295,7 @@ func (s *Server) mcpRoutes() {
 	}
 }
 func (s *Server) mcpView(c *request) (any, error) {
-	scope, err := s.scope(c)
+	scope, err := s.mcpScope(c)
 	if err != nil {
 		return nil, err
 	}
@@ -266,11 +303,18 @@ func (s *Server) mcpView(c *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var blocks map[resourceBlock]bool
+	if id, ok := strings.CutPrefix(scope, "agent/"); ok {
+		blocks, err = s.resourceBlocks(c.Context(), c.id(), id)
+		if err != nil {
+			return nil, err
+		}
+	}
 	servers := []obj{}
 	for _, n := range slices.Sorted(maps.Keys(entries)) {
 		e := entries[n]
 		o := obj{"name": n, "config": e.config, "source": e.source, "overriddenSources": []string{}, "status": "disabled", "tools": []string{}, "availableTools": []string{}, "toolDetails": []any{}}
-		if e.config.Enabled {
+		if e.config.Enabled && !blocks[resourceBlock{"mcp", n}] {
 			version, tools, err := e.client.Discover(c.Context())
 			if err != nil {
 				o["status"] = "error"

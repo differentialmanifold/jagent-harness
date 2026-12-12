@@ -10,7 +10,6 @@ import (
 
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"mime"
 	"os"
@@ -81,43 +80,14 @@ func (s *Server) scope(c *request) (string, error) {
 }
 func (s *Server) files(ctx context.Context, owner, scope string, inherit bool) (map[string]file, error) {
 	files := map[string]file{}
-	if id, ok := strings.CutPrefix(scope, "project/"); ok {
-		p, err := getProject(ctx, s.db, owner, id)
-		if err != nil {
-			return nil, err
-		}
-		if p.Runner != "" && slices.Contains(p.Enabled, "bash") {
-			r, err := getRunner(ctx, s.db, owner, p.Runner)
-			if err != nil {
-				return nil, err
-			}
-			if slices.Contains(r.Capabilities, "coding") || slices.Contains(r.Capabilities, "browser-research") {
-				err = fs.WalkDir(bundled, "builtin/coding", func(name string, d fs.DirEntry, err error) error {
-					if err != nil || d.IsDir() {
-						return err
-					}
-					b, err := bundled.ReadFile(name)
-					if err != nil {
-						return err
-					}
-					p := strings.TrimPrefix(name, "builtin/coding/")
-					files[p] = file{Path: p, Content: string(b), Media: "text/markdown", Source: "builtin"}
-					return nil
-				})
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
+	if inherit && strings.HasPrefix(scope, "project/") {
 		globals, err := s.files(ctx, owner, "global", false)
 		if err != nil {
 			return nil, err
 		}
-		for p, f := range globals {
-			if _, ok := files[p]; ok || inherit {
-				f.Source = "global"
-				files[p] = f
-			}
+		for path, f := range globals {
+			f.Source = "global"
+			files[path] = f
 		}
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT path,content,media,created,updated FROM harness_knowledge WHERE owner=$1 AND scope=$2", owner, scope)
@@ -156,13 +126,8 @@ func manifests(files map[string]file) []obj {
 		}
 		f := files[k]
 		name := parts[1]
-		desc := ""
-		for _, line := range strings.Split(f.Content, "\n") {
-			if v, ok := strings.CutPrefix(line, "description:"); ok {
-				desc = strings.Trim(strings.TrimSpace(v), "'\"")
-				break
-			}
-		}
+		meta, _ := parseSkill(f.Content)
+		desc := meta.Description
 		out = append(out, obj{"name": name, "description": desc, "filePath": k, "scope": f.Source})
 	}
 	return out
@@ -170,35 +135,28 @@ func manifests(files map[string]file) []obj {
 
 var skillTool = model.Tool{Name: "skill", Description: "Load a skill instruction or resource. Use this tool for every path under skills/.", Parameters: obj{"type": "object", "properties": obj{"path": obj{"type": "string", "description": "Skill resource path under skills/{skill}/. Use the SKILL.md path shown in Available skills. For relative references in SKILL.md, resolve them against the SKILL.md directory and pass the full resolved skill path to the skill tool."}}, "additionalProperties": false, "required": []string{"path"}}}
 
-func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, error) {
+func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, projectResources, error) {
 	if j.Agent != "" {
 		tools, prompt, err := s.personalPrompt(ctx, owner, j)
 		if err != nil {
-			return tools, prompt, err
+			return tools, prompt, projectResources{}, err
 		}
 		memory, err := s.wikiContext(ctx, owner, j)
 		if memory != "" {
 			prompt += "\n" + memory
 		}
-		return tools, prompt, err
+		return tools, prompt, projectResources{}, err
 	}
-	scope := "global"
-	if j.Request.Session != "" {
-		ss, err := getSession(ctx, s.db, owner, j.Request.Session)
-		if err != nil {
-			return nil, "", err
-		}
-		scope = "project/" + ss.Project
-	}
-	files, err := s.files(ctx, owner, scope, true)
+	resources, err := s.projectResources(ctx, owner, j.Request.Session)
+	files := resources.files
 	if err != nil {
-		return nil, "", err
+		return nil, "", projectResources{}, err
 	}
 	base, _ := bundled.ReadFile("builtin/project-instructions.txt")
 	instructions := []string{strings.TrimSpace(string(base))}
 	global, err := s.files(ctx, owner, "global", false)
 	if err != nil {
-		return nil, "", err
+		return nil, "", projectResources{}, err
 	}
 	if f := global["AGENTS.md"]; f.Content != "" {
 		instructions = append(instructions, f.Content)
@@ -212,25 +170,22 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	if j.Workspace != "" {
 		instructions = append(instructions, "Runner workspace: "+j.Workspace)
 	}
-	for _, skill := range manifests(files) {
+	skills := manifests(files)
+	for _, skill := range skills {
 		instructions = append(instructions, fmt.Sprintf("Available skill: %s (%s): %s", skill["name"], skill["filePath"], skill["description"]))
 	}
 	tools := slices.Clone(j.Request.Tools)
-	_, enabled, err := s.skillSetting(ctx, owner)
-	if err != nil {
-		return nil, "", err
-	}
-	if enabled && !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
+	if len(skills) > 0 && !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
 		tools = append(tools, skillTool)
 	}
 	memory, err := s.wikiContext(ctx, owner, j)
 	if err != nil {
-		return nil, "", err
+		return nil, "", projectResources{}, err
 	}
 	if memory != "" {
 		instructions = append(instructions, memory)
 	}
-	return tools, strings.Join(instructions, "\n\n"), nil
+	return tools, strings.Join(instructions, "\n\n"), resources, nil
 }
 func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (any, error) {
 	if sc.Name == problemReplyName && j.Agent != "" && j.RepairTarget == "" {
@@ -250,27 +205,13 @@ func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (
 	if err != nil || !strings.HasPrefix(p, "skills/") {
 		return nil, invalid("Use a path under skills/")
 	}
-	_, enabled, err := s.skillSetting(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, unknownTool(sc.Name)
-	}
-	scope := "global"
-	if j.Request.Session != "" {
-		ss, err := getSession(ctx, s.db, owner, j.Request.Session)
-		if err != nil {
-			return nil, err
-		}
-		scope = "project/" + ss.Project
-	}
-	files, err := s.files(ctx, owner, scope, true)
+	resources, err := s.projectResources(ctx, owner, j.Request.Session)
+	files := resources.files
 	if err != nil {
 		return nil, err
 	}
 	if f, ok := files[p]; ok {
-		return s.loadSkill(ctx, owner, j, f)
+		return s.loadSkill(ctx, owner, j.Request.Session, resources, f)
 	}
 	return nil, fmt.Errorf("skill file %s not found", p)
 }
@@ -416,7 +357,6 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			return nil, err
 		}
 	}
-	scope := "global"
 	var j job
 	j.Request.Session = b.SessionID
 	if b.SessionID != "" {
@@ -424,7 +364,6 @@ func (s *Server) contextInfo(c *request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		scope = "project/" + ss.Project
 		j.Workspace = ss.Workspace
 		if ss.Runner != "" {
 			p, err := getProject(c.Context(), s.db, c.id(), ss.Project)
@@ -465,25 +404,22 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			return obj{"tools": []obj{{"name": tool.Name, "description": tool.Description, "parametersSchema": tool.Parameters, "enabled": true, "executionTarget": "server"}}, "skills": []obj{}, "promptFiles": []obj{}}, nil
 		}
 	}
-	var files map[string]file
-	var err error
-	if j.Agent != "" {
-		files, err = s.agentFiles(c.Context(), c.id(), j.Agent)
-	} else {
-		files, err = s.files(c.Context(), c.id(), scope, true)
-	}
-	if err != nil {
-		return nil, err
-	}
-	catalog, prompt, err := s.projectPrompt(c.Context(), c.id(), j)
+	catalog, prompt, resources, err := s.projectPrompt(c.Context(), c.id(), j)
 	if err != nil {
 		return nil, err
 	}
 	if strings.HasSuffix(c.URL.Path, "prompt-preview") {
 		return obj{"systemPrompt": prompt, "workspaceRoot": nullableString(j.Workspace)}, nil
 	}
+	files := resources.files
+	if j.Agent != "" {
+		files, err = s.visibleAgentFiles(c.Context(), c.id(), j.Agent)
+		if err != nil {
+			return nil, err
+		}
+	}
 	tools := []obj{}
-	remote, err := s.mcpCatalog(c.Context(), c.id(), j, false)
+	remote, err := s.mcpCatalog(c.Context(), c.id(), b.SessionID, resources, nil)
 	if err != nil {
 		return nil, err
 	}

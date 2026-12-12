@@ -161,12 +161,12 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}
 	}
 	for step := 0; ; step++ {
-		tools, system, err := s.projectPrompt(ctx, owner, j)
+		tools, system, resources, err := s.projectPrompt(ctx, owner, j)
 		if err != nil {
 			return result, err
 		}
 		tools = append(tools, outputTool)
-		remote, err := s.mcpCatalog(ctx, owner, j, false)
+		remote, err := s.mcpCatalog(ctx, owner, j.Request.Session, resources, nil)
 		if err != nil {
 			return result, err
 		}
@@ -336,7 +336,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			var toolErr error
 			if rt, ok := remote[sc.Name]; ok {
 				var raw json.RawMessage
-				raw, toolErr = rt.client.Call(ctx, rt.name, sc.Arguments)
+				raw, toolErr = s.callRemote(ctx, owner, j.Request.Session, rt, sc.Arguments)
 				if toolErr == nil {
 					value = string(raw)
 				}

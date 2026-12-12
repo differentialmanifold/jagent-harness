@@ -3,8 +3,8 @@
     <p v-if="error" role="alert" class="learning-error">{{ error }}</p>
     <div class="learning-heading">
       <p v-if="skillsOnly">
-        Available methods, loaded by the Agent when needed. Built-in Skills are
-        read-only; shared Skills are managed in System Settings → Agent defaults
+        Projects can load Skills selected by the Agent for a task. Built-in Skills are
+        read-only. Manage shared Skills in System Settings → Agent defaults
         → Skills.
       </p>
       <p v-else>

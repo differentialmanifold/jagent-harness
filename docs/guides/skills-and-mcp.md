@@ -1,89 +1,79 @@
-# Load MCP tools with skills
+# Give a Project the Skills and MCP tools a task needs
 
 **English** | [简体中文](skills-and-mcp.zh-CN.md)
 
 [Documentation](../README.md) · [Configuration and Skills](configuration.md)
 
-Describe a business workflow in a skill and provide its interfaces through MCP. When the model reads the skill, its required tools become available for subsequent calls and remain available in the current session.
+An Agent can send a test failure to a Project with just its Runner tools. If the next request needs live web sources, it can grant `browser-research` to that chat. This also makes `playwright-cli` available. Other chats in the same Project keep their own selections.
 
-## 1. Configure the MCP server
+## Configure an Agent
 
-In the Console's MCP page, select a server, set **Tool loading** to **Load with skill**, and save. You can also edit `mcp.json` directly:
+Open **Agents → select an Agent → Configuration → Skills & MCP**.
+
+- **Availability** shows system, shared and private resources. Switch one off to hide it from this Agent and prevent new grants or calls through existing grants. A Skill with a missing, disabled or cyclic dependency is unavailable too. The two browser Skills start enabled here and require a Project with **bash**. mainbot’s management handbooks stay with mainbot.
+- **Skill files** lets you create or edit a private `skills/<name>/SKILL.md`. You can also ask the Agent to save a verified method using `skills save`. Use **System Settings → Agent defaults** to share a Skill bundle or server across Agents.
+- **MCP servers** lets you configure a private server, add a short `description`, test connectivity and restrict the tools it provides. An Agent can register a new endpoint on request with `mcp add`. Manage credentials and changes to existing servers in the Console. Never paste credentials into chat.
+
+The Agent plans from names, descriptions, dependencies and any cached tool metadata. Planning does not contact MCP servers or load Skill bodies. The Agent can inspect a file for maintenance with `skills read`. Only a Project can activate its linked tools.
+
+## Select resources on dispatch
+
+The Agent includes optional fields in its `projects` tool call. For example, it might send this request after opening a Project session.
+
+```json
+{
+  "action": "send",
+  "sessionId": "<project-session-id>",
+  "text": "Look up the delivery status of order 123.",
+  "skills": ["order-status"]
+}
+```
+
+| Field | What the Project receives |
+| --- | --- |
+| `skills` | Named Skills, any required Skills and their supporting files. Linked tools wait for their own Skill to load. |
+| `mcpTools` | Specific eager tools such as `["inventory/get_stock"]`. |
+| `mcpServers` | All permitted tools from each named eager server. Prefer individual tools where possible. |
+
+Each send replaces that chat’s selection. Repeat needed names on follow-ups. Omitting all three fields clears the Agent’s grants. Changing the selection resets prior Skill activations. Configuration changes apply to future requests and calls. They cannot erase earlier conversation history or stop an operation already running.
+
+Explicit Project settings take precedence. Projects created directly by a user also inherit **Project defaults**. Agent-owned Projects use the Agent’s selections and local Project settings. Shared Project instructions still apply to both.
+
+## Link a Skill to MCP
+
+In **MCP servers**, configure a server with **Load with skill**. Replace the example URL and set `MERCHANT_MCP_TOKEN` in the Harness environment, or omit `headers` for a service without authentication.
 
 ```json
 {
   "mcpServers": {
     "merchant": {
+      "description": "Look up order and delivery status.",
       "transport": "streamable-http",
       "url": "https://merchant.example.com/mcp",
       "exposure": "on_skill",
-      "headers": {
-        "Authorization": "Bearer ${MERCHANT_MCP_TOKEN}"
-      }
+      "enabledTools": ["get_order"],
+      "headers": { "Authorization": "Bearer ${MERCHANT_MCP_TOKEN}" }
     }
   }
 }
 ```
 
-Replace the URL and authentication details with those for your service. Set `MERCHANT_MCP_TOKEN` in the server environment for this example, or omit `headers` if authentication is not required.
-
-Project sessions use project or Project defaults MCP configuration. Personal Agents use Agent defaults MCP configuration.
-
-| Setting | Behavior |
-| --- | --- |
-| `exposure: "on_skill"` | Makes a skill's declared tools available after the skill is loaded. |
-| `exposure: "eager"` | Always provides enabled tools. This is the default when `exposure` is omitted. |
-| `enabled: false` | Disables the entire server. |
-| `enabledTools` | Restricts allowed remote tool names, for example `["get_order", "create_refund"]`. Omit to allow all tools; use an empty array to disable all tools. |
-
-## 2. Write the business skill
-
-Import a skill ZIP through the Console, or use the knowledge-file API to save `skills/order-refund/SKILL.md`:
+Create `skills/order-status/SKILL.md` in **Skill files**.
 
 ```markdown
 ---
-name: order-refund
-description: Look up orders, check refund eligibility, and process refunds.
+name: order-status
+description: Check the delivery status of a customer order.
 tool_dependencies:
   - server: merchant
-    tools:
-      - get_order
-      - check_refund_eligibility
-      - create_refund
+    tools: [get_order]
 ---
 
-# Order refunds
-
-1. Get the order ID and call get_order to check its status and payment amount.
-2. Call check_refund_eligibility to determine whether a refund is allowed.
-3. Once eligible and the refund amount is confirmed, call create_refund.
-4. Explain the result to the user. Use the tools again for follow-up status checks.
-
-Call tools using the modelName values in activatedTools returned by skill,
-and supply arguments according to each tool's parameter definitions.
+Use the supplied order ID to look up the order. Report the carrier and latest delivery event.
 ```
 
-`server` must match a server name in `mcpServers`. Use that MCP server's original tool names in `tools`. You can declare multiple servers. Every declared tool must exist and be enabled; wildcards are not supported. Skills without `tool_dependencies` work as usual.
+When the Project reads this manifest with `skill`, the Harness checks **every** declared tool. If all succeed, the next model request includes `merchant__get_order`. Reading a reference file does not activate tools. Use exact remote tool names. To include another Skill, add a top-level field such as `skill_dependencies: [order-lookup]`.
 
-## 3. Use it in a conversation
-
-A user can ask, “Help me refund order 123.” The model selects the skill based on its description, reads `skills/order-refund/SKILL.md`, and can then call the required tools, such as `merchant__get_order`.
-
-Those tools remain available when the user asks, “Did the refund go through?” Loading another business skill adds its required tools. Users do not need to explicitly end or switch workflows.
-
-## Usage rules
-
-- **Tools stay available for the session.** Completing an answer, changing topics, or compacting context does not unload them. New sessions load tools independently; other sessions are unaffected.
-- **Read the main skill file to load tools.** Only reading `skills/{name}/SKILL.md` loads its dependencies. Reading reference files does not. Repeated reads do not add duplicate tools.
-- **Current configuration applies.** Disabling a server or removing a tool from `enabledTools` prevents further calls to it. Editing a skill's dependencies does not automatically remove tools already loaded in the session.
-- **Restart recovery depends on storage.** SQLite and PostgreSQL persist loaded tools per session.
-
-## Troubleshooting
-
-| Issue | What to check |
-| --- | --- |
-| Tools appear before the skill is read | Check that the server uses `on_skill` and that the current session has not already loaded a relevant skill. |
-| A skill reports an unavailable dependency | Check the configuration scope, server connection, server name, tool names, and `enabledTools`. If any dependency is unavailable, no new tools are loaded. Fix the issue and read the skill again. |
-| Tools are not restored after a restart | Check that you use persistent storage and are continuing the same application and session. |
-
-The Console's tool list shows the tools a server provides. It does not indicate that all of them are loaded in the current session.
+- **A Skill is missing.** Check Availability, the Project’s enabled tools and the dependency names. An invalid send is rejected before work is queued.
+- **A tool appears too early.** An `eager` server (the default) allows direct grants. Choose `on_skill` to require a Skill. Omit `enabledTools` to allow all tools, set it to `[]` to allow none, or set `enabled: false` to disable the server.
+- **A tool is missing.** Check the URL, authentication and allowlist. Fix any failing dependency, then have the Project read the manifest again. Changing the manifest invalidates its activation. Inspect **Project → Configuration → Runtime Context** for the current chat’s tools. The MCP configuration page lists the server’s inventory.

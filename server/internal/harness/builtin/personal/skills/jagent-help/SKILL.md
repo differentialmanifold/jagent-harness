@@ -33,7 +33,7 @@ Normal configuration work does not require a source Project. If a needed resourc
 
 ## Locate the matching source
 
-Read `references/environment.json` with the `skill` tool. The standard Coding Runner synchronizes the running Harness build automatically, including over SSH. All paths in this reference belong to the indicated Runner.
+Read `skills/jagent-help/references/environment.json` using `skills read`. The standard Coding Runner synchronizes the running Harness build automatically, including over SSH. All paths in this reference belong to the indicated Runner.
 
 - For Harness behavior, documentation or its companion web UI, open `sourceWorkspace`. The server source is under `server/`; the frontend is under `console/src/`. For a separately deployed Console compare its `/version.json` with the Harness version and revision. Report any mismatch.
 - For the installed Runner, open `runnerSourceWorkspace` and use `runnerVersion`. The copy under `sdk/node/` in the Harness snapshot describes the Runner at the Harness revision. For another terminal, look up that Runner’s registration and ask its bound Agent to investigate there.
@@ -58,6 +58,6 @@ For orientation questions, inspect the relevant directories or documentation unt
 
 ## Install a Skill in the right place
 
-Console Skills live in server-side virtual storage, not in the Runner filesystem. Use `skills read/save` for your private methods, or `harness` Agent knowledge operations to manage another Agent's private methods at the user's request, preserving revision checks. Use `knowledge` operations to install text Skill files and supporting resources in the chosen project/defaults scope. Supply `scope: global` for project defaults, `agent-global` for Agent defaults, or `project` with an existing `sessionId` for one project. Keep each manifest at `skills/<name>/SKILL.md`. For a ZIP on a Runner, a Project can inspect/extract its text resources for installation; Console also provides ZIP import. Do not claim that copying files into a Runner directory installed a server Skill. Verify discovery, load the Skill and check any required tools; instructions do not install executables or grant permissions.
+Console Skills live in server-side virtual storage, not in the Runner filesystem. Use `skills read/save` for your private methods, or `harness` Agent knowledge operations to manage another Agent's private methods at the user's request, preserving revision checks. Use `knowledge` operations to install text Skill files and supporting resources in the chosen project/defaults scope. Supply `scope: global` for project defaults, `agent-global` for Agent defaults, or `project` with an existing `sessionId` for one project. Keep each manifest at `skills/<name>/SKILL.md`. For a ZIP on a Runner, a Project can inspect/extract its text resources for installation; Console also provides ZIP import. Do not claim that copying files into a Runner directory installed a server Skill. Confirm the catalog entry with `skills list`. Include the Skill name in `projects send` so the Project can load it and check any required tools. Instructions do not install executables or grant permissions.
 
-For deploying, connecting, stopping or recovering a Runner, load `skills/runner-setup/SKILL.md`. Keep those procedures in that Skill.
+For deploying, connecting, stopping or recovering a Runner, consult the Runner handbook with `skills read` if available. Keep those procedures in that Skill.

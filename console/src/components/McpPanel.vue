@@ -64,6 +64,7 @@
                 </el-tag>
                 <el-tag size="small">{{ selectedServer.source }}</el-tag>
               </div>
+              <p v-if="!scope.startsWith('agent') && selectedServer.config.description">{{ selectedServer.config.description }}</p>
               <p>{{ selectedServer.config.url }}</p>
             </div>
             <div class="mcp-detail-actions">
@@ -83,6 +84,15 @@
             </div>
           </header>
 
+          <section v-if="scope.startsWith('agent')" class="mcp-detail-section">
+            <h4>Agent catalog description</h4>
+            <el-input v-model="serverDescriptionDraft" aria-label="Agent catalog description"
+              type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" maxlength="1024"
+              placeholder="Describe when a Project should use this server. Leave out credentials." />
+            <p v-if="scope === 'agent' && selectedServer.source === 'agent-global'">
+              Saving these settings creates a private override for this Agent.
+            </p>
+          </section>
           <dl class="mcp-properties">
             <div><dt>Transport</dt><dd>{{ selectedServer.config.transport }}</dd></div>
             <div><dt>Protocol</dt><dd>{{ selectedServer.protocolVersion || '-' }}</dd></div>
@@ -90,7 +100,7 @@
             <div><dt>Request idle timeout</dt><dd>{{ selectedServer.config.requestTimeoutSeconds }}s</dd></div>
             <div><dt>Tool loading</dt><dd>
               <el-select v-model="serverExposureDraft" aria-label="MCP tool loading mode">
-                <el-option label="Always available" value="eager" />
+                <el-option :label="scope.startsWith('agent') ? 'On dispatch' : 'Always available'" value="eager" />
                 <el-option label="Load with skill" value="on_skill" />
               </el-select>
             </dd></div>
@@ -237,11 +247,12 @@ interface McpTest { success: boolean; tools: string[]; toolDetails?: Metadata[];
 interface McpResult { success: boolean; result?: unknown; error?: string }
 
 const props = defineProps({
+  agentId: { type: String, default: '' },
   sessionId: { type: String, default: '' },
   scope: {
     type: String,
     default: 'global',
-    validator: (value) => typeof value === 'string' && ['global', 'agent-global', 'project'].includes(value)
+    validator: (value) => typeof value === 'string' && ['global', 'agent-global', 'agent', 'project'].includes(value)
   }
 })
 
@@ -257,6 +268,7 @@ const databaseConfig = ref<string | null>(null)
 const selectedName = ref('')
 const jsonDialogOpen = ref(false)
 const jsonDraft = ref('')
+const serverDescriptionDraft = ref('')
 const serverEnabledDraft = ref(true)
 const originalServerEnabled = ref(true)
 const serverExposureDraft = ref('eager')
@@ -274,6 +286,7 @@ const jsonPlaceholder = JSON.stringify({
     catalog: {
       transport: 'streamable-http',
       url: 'https://example.com/mcp',
+      description: 'Look up products and inventory.',
       enabled: true,
       headers: {
         Authorization: 'Bearer ${CATALOG_MCP_TOKEN}'
@@ -287,7 +300,7 @@ const jsonPlaceholder = JSON.stringify({
 const selectedServer = computed(() => servers.value.find((server) => server.name === selectedName.value) || null)
 const availableCount = computed(() => servers.value.filter((server) => server.status === 'available').length)
 const hasDatabaseConfig = computed(() => databaseConfig.value !== null)
-const scopeLabel = computed(() => props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
+const scopeLabel = computed(() => props.scope === 'agent' ? 'Agent' : props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
 const availableToolDetails = computed(() => {
   const details = new Map<string, Metadata>()
   for (const tool of selectedServer.value?.toolDetails || []) {
@@ -303,12 +316,13 @@ const availableToolDetails = computed(() => {
 })
 const availableToolNames = computed(() => availableToolDetails.value.map((tool) => tool.name))
 const serverConfigDirty = computed(() => (
-  serverEnabledDraft.value !== originalServerEnabled.value
+  serverDescriptionDraft.value !== (selectedServer.value?.config.description || '')
+  || serverEnabledDraft.value !== originalServerEnabled.value
   || serverExposureDraft.value !== originalServerExposure.value
   || !sameToolSelection(toolSelectionDraft.value, originalToolSelection.value)
 ))
 
-watch(() => [props.sessionId, props.scope], load)
+watch(() => [props.sessionId, props.scope, props.agentId], load)
 watch(selectedName, syncServerDraft)
 onMounted(load)
 
@@ -458,6 +472,7 @@ function preserveToolCatalogs(previousServers: Metadata[], nextServers: Metadata
 
 function syncServerDraft() {
   const server = selectedServer.value
+  serverDescriptionDraft.value = server?.config.description || ''
   if (!server) {
     serverEnabledDraft.value = true
     originalServerEnabled.value = true
@@ -500,6 +515,8 @@ async function saveServerSettings() {
   }
   if (!isPlainObject(document.mcpServers)) document.mcpServers = {}
   const config = JSON.parse(JSON.stringify(server.config || {}))
+  if (serverDescriptionDraft.value.trim()) config.description = serverDescriptionDraft.value.trim()
+  else delete config.description
   config.enabled = serverEnabledDraft.value
   config.exposure = serverExposureDraft.value
   const toolSelectionChanged = !sameToolSelection(toolSelectionDraft.value, originalToolSelection.value)
@@ -600,6 +617,7 @@ function headerEntries(config: Metadata) {
 
 function sessionQuery() {
   const query = new URLSearchParams({ scope: props.scope })
+  if (props.scope === 'agent') query.set('agentId', props.agentId)
   if (props.scope === 'project' && props.sessionId) query.set('sessionId', props.sessionId)
   return `?${query.toString()}`
 }
