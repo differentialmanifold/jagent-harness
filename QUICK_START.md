@@ -32,6 +32,8 @@ For an executable that supplies model credentials instead of a static API key, s
 
 Open **mainbot → Projects** to see the tool calls and results. Follow up in the same chat with “Mark the release notes complete.” For a longer task, **mainbot → Tasks** shows what it is tracking. [Personal Agent walkthrough](docs/guides/agents.md)
 
+Open **Knowledge → Wiki** to see saved project notes. Open **Schedules** to check mainbot’s built-in Dream task or create a recurring check. Cron expressions use the server timezone. [Memory, learning and schedules](docs/guides/knowledge.md)
+
 ## Use a remote Harness
 
 On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
@@ -75,7 +77,7 @@ JAGENT_DATASOURCE_USERNAME=jagent
 JAGENT_DATASOURCE_PASSWORD=your-database-password
 ```
 
-The Harness initializes the schema on startup. An empty database creates a new user space. Switching the URL does not transfer existing data. Both databases use the same Runner.
+The Harness initializes the schema on startup. An empty database creates a new user space. Switching the URL does not transfer existing data. Both databases use the same Runner. Before upgrading an older installation, check the [wiki and schedule storage requirements](server/README.md#storage-and-credentials).
 
 ## Run from source
 
@@ -93,6 +95,9 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | --- | --- |
 | `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL`, `JAGENT_OPENAI_API_KEY` | Harness model connection |
 | `JAGENT_MODEL_AUTH_EXEC` | Absolute path to a credential plugin on the Harness host. When unset and no static key is configured, Harness looks for `jagent-model-auth` on its `PATH`. An empty value disables discovery. |
+| `JAGENT_MODEL_TIMEOUT_SECONDS` | Initial model idle limit in seconds, default 120. Chats, background reviews and Dream may keep streaming while data arrives |
+| `JAGENT_PERSONAL_LEARNING_ENABLED` | Set to `false` to disable automatic reviews and Dream. Other schedules keep running |
+| `TZ` | Harness host timezone for five-field cron expressions, including Dream’s default `0 3 * * *` |
 | `AGENT_BIND_ADDRESS`, `AGENT_SERVER_PORT` | Harness listener, `127.0.0.1:18181` |
 | `JAGENT_CONSOLE_HOST`, `JAGENT_CONSOLE_PORT` | Frontend listener, `127.0.0.1:5175` |
 | `JAGENT_SERVER_URL` | API origin for Runner and frontend |

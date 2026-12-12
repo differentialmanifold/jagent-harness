@@ -43,6 +43,12 @@ A Runner keeps its identity, job receipts and tool results under `~/.jagent-runn
 
 Use `--home` for another identity, `--name` and `--description` for its Console listing, or `--console` for a separate Console URL. When several profiles match, `--profile <id>` selects the ID printed at registration. After registration, a lost poll triggers re-registration with the same identity and backoff up to 60 seconds, including after a laptop wakes. An idle Runner exits after 24 hours of continuous disconnection by default. Set `--idle-disconnect-timeout <seconds>` to change this. The credential, server and timeout environment variables match the [configuration reference](../../QUICK_START.md#configuration-reference).
 
+## Check a Runner and recover results
+
+Open **System Settings → Runners**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed** to restore it.
+
+The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
+
 ## Embed your own tools
 
 The package exports a typed SDK. Supply the tools available on the device. Add `workspaces` only if Projects choose a local directory.

@@ -64,7 +64,7 @@ Instructions, Skills and supporting resources in the Console belong to the serve
 
 ## Understand tools and Skills
 
-**Tools execute operations.** Server tools run on the Harness; client tools run on the selected Runner. Their descriptions and parameter schemas tell the model how to call them. Select project client tools under **Configuration → Tools**; shared built-in server tools are read-only there. Agent tools manage projects, tasks, memory, Skills and history; they do not directly expose the Runner's file and shell tools to the Agent chat.
+**Tools execute operations.** Server tools run on the Harness; client tools run on the selected Runner. Their descriptions and parameter schemas tell the model how to call them. Select project client tools under **Configuration → Tools**; shared built-in server tools are read-only there. Agent tools manage projects, delegation, tasks, [recurring schedules](knowledge.md#scheduled-tasks), wiki files, Skills and history. A Runner binding lets the Agent delegate file and shell work through Projects.
 
 **Skills describe reusable methods.** Their names and descriptions allow discovery; the model reads the full Skill when useful. A Skill does not install tools or grant execution permissions. Core Agent planning rules and tool schemas do not depend on loading a Skill first.
 

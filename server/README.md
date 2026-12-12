@@ -68,6 +68,17 @@ See the [get-only demo](../examples/credential-plugin/README.md) to exercise the
 
 ## Source layout
 
-The entry point is `cmd/jagent-server`. `internal/harness` implements the API and orchestration. `internal/store` owns the SQL schema, `internal/model` communicates with model providers and `internal/mcp` communicates with MCP servers. `go generate ./internal/source` prepares the archive verified by Coding Runners.
+[`cmd/jagent-server`](cmd/jagent-server) starts the HTTP service and command-line tools. Follow a request from the routes in [`internal/harness`](internal/harness) into the package that owns the operation.
+
+| Area | Code and responsibilities |
+| --- | --- |
+| Conversation lifecycle | [run.go](internal/harness/run.go) enqueues, stops and finishes runs. [conversation.go](internal/harness/conversation.go) advances model and tool turns |
+| Runner transport | [runner.go](internal/harness/runner.go) handles registration, availability and workspace requests. [runner_jobs.go](internal/harness/runner_jobs.go) handles claims, cancellations, chat exchanges, completion and recovery |
+| Agent tools | [agenttools](internal/agenttools) embeds the action and management schemas. One policy controls what the model sees and what dispatch accepts. [personal_tools.go](internal/harness/personal_tools.go) routes calls to the project, task, delegation and history handlers |
+| Knowledge and schedules | [wiki](internal/wiki) indexes Markdown and ranks matches. [schedule](internal/schedule) calculates cron occurrences and reserves jobs. [learning.go](internal/harness/learning.go) and [dream.go](internal/harness/dream.go) coordinate reviews and curation |
+| Providers and storage | [model](internal/model) and [mcp](internal/mcp) use [idlehttp](internal/idlehttp) for streamed requests. [store](internal/store) owns the SQL schema and transactions |
+| Source distribution | [source](internal/source) embeds the archive verified by Coding Runners. Run `go generate ./internal/source` after source changes |
+
+When adding a personal Agent operation, update [personal-tools.json](internal/agenttools/personal-tools.json), implement the handler, then test both the advertised schema and dispatch permissions. Management operations for mainbot live in [operations.json](internal/agenttools/operations.json).
 
 [Quick start](../QUICK_START.md) · [Console hosting](../console/README.md) · [HTTP protocol](../protocol/README.md)
