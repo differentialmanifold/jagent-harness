@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS harness_changes (
     resource TEXT NOT NULL,sequence BIGINT NOT NULL,PRIMARY KEY(owner,id),UNIQUE(owner,resource,sequence)
 );
 
+CREATE TABLE IF NOT EXISTS harness_resource_blocks (
+  owner TEXT NOT NULL, agent TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+  PRIMARY KEY(owner,agent,kind,name)
+);
+CREATE TABLE IF NOT EXISTS harness_project_resources (
+  owner TEXT NOT NULL, session TEXT NOT NULL, agent TEXT NOT NULL, selection TEXT NOT NULL,
+  PRIMARY KEY(owner,session)
+);
 CREATE TABLE IF NOT EXISTS harness_mcp (owner TEXT NOT NULL,scope TEXT NOT NULL,content TEXT NOT NULL,PRIMARY KEY(owner,scope));
 CREATE TABLE IF NOT EXISTS harness_skills (owner TEXT NOT NULL,session TEXT NOT NULL,path TEXT NOT NULL,digest TEXT NOT NULL,bindings TEXT NOT NULL,PRIMARY KEY(owner,session,path));
 

@@ -35,6 +35,7 @@ test(
     let fullReads = 0
     let contextRejections = 0
     let delegatedReviews = 0
+    let delegatedSkillsSeen = false
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
@@ -44,6 +45,12 @@ test(
         slow = JSON.stringify(last.content).includes('slow run')
       const device = messages.some((m) => m.role === 'user' && m.content === 'device clock')
       const sourceQuestion = messages.some(m => m.role === 'user' && m.content === 'inspect console source')
+      if (last.content === 'read the delegated file with browser research available') {
+        delegatedSkillsSeen = true
+        assert.match(messages[0].content, /Available skill: browser-research/)
+        assert.match(messages[0].content, /Available skill: playwright-cli/)
+        assert.ok(tools.some(t => t.function.name === 'skill'))
+      }
       const readArgs = sourceQuestion ? { path: 'console/src/App.vue', limit: 3 } : { path: 'example.txt' }
       const message =
         last.role === 'tool' || (device && messages.some((m) => m.role === 'tool'))
@@ -80,7 +87,12 @@ test(
         else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'Mainbot check' })
         else if (!sent) {
           const sessionId = JSON.parse(opened.content).sessionId
-          reply = call('send_workspace', { action: 'send', sessionId, text: 'read the delegated file' })
+          assert.match(messages[0].content, /browser-research/)
+          assert.ok(!tools.some(t => t.function.name === 'skill'))
+          reply = call('send_workspace', {
+            action: 'send', sessionId, text: 'read the delegated file with browser research available',
+            skills: ['browser-research'],
+          })
         } else reply = toolCall('progress', 'reply_to_user', { state: 'open', reply: 'The Runner is checking the file.' })
       }
       function toolCall(id: string, name: string, args: object) {
@@ -411,7 +423,7 @@ test(
       ),
     )
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
-    assert.ok(ctx.skills.some((s: WireRow) => s.name === 'browser-research' && s.scope === 'builtin'))
+    assert.deepEqual(ctx.skills, [], 'ordinary coding sessions have no implicit browser Skills')
     await writeFile(join(dir, 'example.txt'), 'verified local tool')
     const snapshotSession = await api('sessions', {
       title: 'Snapshot',
@@ -447,6 +459,7 @@ test(
       for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
       return inbox.messages.some((row: WireRow) => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
     })
+    assert.ok(delegatedSkillsSeen, 'the delegated Project received the requested Skills')
     await until(() => delegatedReviews === 1)
     const reviewRows = await api('personal/agents/agent_mainbot/reviews')
     assert.ok(reviewRows.some((row: WireRow) => row.reviewChat))

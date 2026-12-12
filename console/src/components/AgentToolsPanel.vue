@@ -1,9 +1,7 @@
 <template>
   <p class="personal-muted">
-    These tools run on the server for this Agent. The default
-    Runner is used by its projects, not directly by this chat.
-    Other available server and MCP tools are listed in Runtime
-    Context.
+    These tools run on the server for this Agent. Its Projects use the default Runner.
+    Configure resources for delegated tasks in Skills &amp; MCP.
   </p>
   <el-button type="primary" :loading="busy" @click="emit('save')"
     >Save tool selection</el-button

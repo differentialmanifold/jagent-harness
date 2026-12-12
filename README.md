@@ -39,6 +39,7 @@ On a headless Linux host, use the per-user CLI from a service account. SQLite wo
 ## Other ways to use mainbot
 
 - **Ask about your installation.** The Coding Runner automatically downloads the running Harness’s source. mainbot can inspect the server and Console code through a local Project, including on an offline network. It can also manage supported settings, such as adding a model or installing a Skill. [Configuration](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness)
+- **Choose tools per task.** Set each Agent’s catalog under **Configuration → Skills & MCP**. The Agent selects relevant Skills and MCP tools when sending work to a Project. Everyday coding starts without browser Skills. [Setup and example](docs/guides/skills-and-mcp.md)
 - **Keep the files on another machine.** Host the Harness and Console together and run a lightweight Runner on your laptop or server. A second browser can pair with the same personal workspace. [Remote deployment and browser pairing](docs/guides/access.md)
 - **Choose another interface.** Connect Feishu for messages and progress updates, or let another assistant use the Agent API. [Feishu](docs/guides/feishu.md) · [External Agent access](docs/guides/external-agents.md)
 

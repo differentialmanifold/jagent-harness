@@ -75,7 +75,7 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 
 - 点击会话旁的 **…** 重命名或删除。Agent 正在执行时不能删除会话；删除会清理排队消息、解除后续检查，但保留项目、记忆和 Skills。下一条飞书消息会创建新会话。
 - 打开 **Configuration → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
-- 打开 **Configuration → Skills** 查看内置、共享和私有 Skill，只读文件支持预览和查看原文。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`，它们不属于共享的 Agent defaults。浏览 Skill 不会将它加载到会话中。
+- 打开 **Configuration → Skills & MCP** 查看内置、共享和私有 Skill，只读文件支持预览和查看原文。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`，它们不属于共享的 Agent defaults。浏览 Skill 不会将它加载到会话中。
 - **Configuration → Tools** 选择 Agent 自己可用的服务端操作。创建时选定的 **Bound Runner** 决定项目在哪里执行，不代表 Agent 聊天直接拥有 Runner 的全部工具；项目工具仍在项目的 **Configuration → Tools** 中选择。
 - **Configuration → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
 
@@ -91,6 +91,7 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 | `schedules` | 查看、创建、修改和暂停定时任务，也可以删除自定义任务 |
 | `memory` | 检索和编辑账户共享的 Wiki，管理 Markdown 文件路径和关键词 |
 | `skills` | 发现和维护自己的可复用方法 |
+| `mcp` | 查看可派发的服务说明，按要求注册新的私有 MCP 服务 |
 | `history` | 从过去的会话和项目工作中查找证据 |
 
 mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型、修改 Agent、管理项目会话、选择 Runner 工具，以及安装 Instructions/Skill 文本文件。它按需查询操作参数，复用页面背后的业务服务，范围限于当前用户空间。普通 Agent 和 Project 没有这个工具；可将系统管理需求委托给 mainbot。你可以在 mainbot 的 **Configuration → Tools** 中查看或关闭它。
@@ -101,7 +102,7 @@ mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 
 已有密钥只在服务端复用，且要求供应商和地址完全相同；新的密钥仍通过 **Models** 页面填写，不要放进聊天。连接测试只验证文本请求，不能据此宣称图片能力已验证。为一次识图任务使用视觉模型不会更改默认配置。
 
-当前开放的操作见 [配置指南](configuration.md#ask-mainbot-to-configure-jagentharness)。MCP 配置、渠道授权、设备接入和 ZIP 上传仍使用对应的页面流程；工作执行和委托继续使用原有工具。
+当前开放的操作见 [配置指南](configuration.md#ask-mainbot-to-configure-jagentharness)。MCP 凭据和已有服务配置、渠道授权、设备接入和 ZIP 上传仍使用对应的页面流程；工作执行和委托继续使用原有工具。
 
 核心规划规则始终存在，不需要读取某个 Skill 才能启用这些工具。Agent 通过 Project 会话调查文件、执行修改并验证结果；选择 Runner 不等于给 Agent 聊天直接开放 Shell。
 
@@ -131,7 +132,7 @@ Agent 在创建时绑定一个 Runner，创建项目时自动使用它。其他�
 
 mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过普通 Project 查询。后续复用该源码项目，不同问题可使用独立会话。源码由运行中的 Go 服务端 提供，包含该版本的 Console 源码。独立部署的页面可以通过其 `/version.json` 核对版本。改完源码不代表已经部署修复。
 
-这两份内置 Skill 仅出现在 mainbot 的 **Configuration → Skills** 中，改名后仍然可用。其他 Agent 可通过现有 `agents` 工具向 mainbot 求助，手机 Runner 无需获取源码。
+这两份内置 Skill 仅出现在 mainbot 的 **Configuration → Skills & MCP** 中，改名后仍然可用。其他 Agent 可通过现有 `agents` 工具向 mainbot 求助，手机 Runner 无需获取源码。
 
 ## 让 JAgent 准备一台 SSH 机器
 
@@ -139,7 +140,7 @@ mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过�
 
 > 把 `deploy@build.example.com` 配置成当前 Harness 的 Linux 执行环境。如果已有合适的 Runner 就复用，否则部署一个并保持运行。为它创建 Build Agent，最后告诉我验证过的 Runner ID 和 Agent ID。当前 Runner 已经配置好 SSH 登录；目标机器能访问的 Harness 地址是 `https://harness.example.com`。
 
-在 mainbot 对话中要求准备执行环境时，它会通过 `skill` 工具加载内置的 `runner-setup` Skill。普通聊天只看到简短的目录说明，系统提示词不会常驻完整部署步骤，也不需要手动安装 Skill。Skill 会引导它安装经确认的 npm 包，并从目标机器验证到 Harness 的连接。[Runner 安装](../../sdk/node/README.zh-CN.md)
+在 mainbot 对话中要求准备执行环境时，它会通过 `skills read` 查阅内置的 `runner-setup` Skill。普通聊天只看到简短的目录说明，系统提示词不会常驻完整部署步骤，也不需要手动安装 Skill。Skill 会引导它安装经确认的 npm 包，并从目标机器验证到 Harness 的连接。[Runner 安装](../../sdk/node/README.zh-CN.md)
 
 替换成实际地址。SSH 地址是要操作的机器，Harness 地址是现有的控制服务。Agent 仍然创建在当前 Harness 中，远程机器运行 Runner 来执行工具。不要把密码、私钥或 API Token 放进聊天，使用执行环境中已配置的凭据；缺少登录权限、必要软件或目标到 Harness 的网络连接时，需要先解决对应条件。
 

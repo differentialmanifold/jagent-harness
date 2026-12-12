@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"maps"
 	"slices"
 	"strconv"
@@ -26,23 +25,16 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[strin
 		f.Source = "agent-global"
 		all[name] = f
 	}
+	for path, f := range codingSkills {
+		if _, ok := all[path]; !ok {
+			all[path] = f
+		}
+	}
 	if agent == mainbot {
-		err = fs.WalkDir(bundled, "builtin/personal", func(name string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
+		for path, f := range personalSkills {
+			if _, ok := all[path]; !ok {
+				all[path] = f
 			}
-			b, err := bundled.ReadFile(name)
-			if err != nil {
-				return err
-			}
-			p := strings.TrimPrefix(name, "builtin/personal/")
-			if _, ok := all[p]; !ok {
-				all[p] = file{Path: p, Content: string(b), Media: "text/markdown", Source: "builtin"}
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
 		p := "skills/jagent-help/references/environment.json"
 		e := obj{"harnessVersion": s.Source.Version, "harnessRevision": s.Source.Revision, "repository": "https://github.com/differentialmanifold/jagent-harness"}
@@ -173,6 +165,11 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
 			return invalid("Invalid skill path")
 		}
+		if origin != "USER" {
+			if err := checkSkillEdit(ctx, tx, owner, agent, path); err != nil {
+				return err
+			}
+		}
 		var previous string
 		err = tx.QueryRowContext(ctx, "SELECT content FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path).Scan(&previous)
 		if err == nil {
@@ -192,8 +189,8 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_knowledge WHERE owner=$1 AND scope='agent-global' AND path=$2)", owner, path).Scan(&inherited); err != nil {
 					return err
 				}
-				_, builtinErr := fs.Stat(bundled, "builtin/personal/"+path)
-				if before != nil || inherited || agent == mainbot && builtinErr == nil {
+				_, handbook := personalSkills[path]
+				if _, system := codingSkills[path]; before != nil || inherited || system || agent == mainbot && handbook {
 					return invalid("Review may only patch a previously read skill or create a new manifest")
 				}
 			}
@@ -376,7 +373,7 @@ func (s *Server) agentKnowledgeRoutes() {
 	})
 }
 
-func (s *Server) changes(ctx context.Context, owner, agent string, before int64) (any, error) {
+func (s *Server) changes(ctx context.Context, owner, agent string, before int64) ([]obj, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT body,NOT EXISTS(SELECT 1 FROM harness_changes newer WHERE newer.owner=c.owner AND newer.resource=c.resource AND newer.sequence>c.sequence)
  FROM harness_changes c WHERE owner=$1 AND agent=$2 AND ($3=0 OR revision<$3) ORDER BY revision DESC LIMIT 40`, owner, agent, before)
 	if err != nil {

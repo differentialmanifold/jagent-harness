@@ -4,9 +4,9 @@
 
 Ask mainbot a question that needs current sources. It sends the investigation to a Project, whose Coding Runner searches and reads pages in a real browser. The answer comes back to the original web or Feishu conversation with links. This uses the Runner's network access and requires no search API key.
 
-## Try it in a Coding Project
+## Try it through an Agent
 
-Projects on a Coding Runner include the **browser-research** and **playwright-cli** Skills automatically when **bash** is enabled. You can inspect both under **Project → Configuration → Skills**. The model loads their instructions when a question needs a browser.
+In **Agent → Configuration → Skills & MCP**, allow **browser-research** and **playwright-cli**. Enable **bash** in the Project. When the Agent selects browser research for a task, the Project also receives Playwright. Ordinary coding tasks start without either Skill. See [Skills and MCP](skills-and-mcp.md).
 
 > Look up the most recent stable SQLite release. Verify its date on the official website and link the release notes.
 

@@ -8,10 +8,11 @@ Configure the Project or Agent where the behavior is needed. Use System Settings
 
 | Scope | What belongs here | Console entry |
 | --- | --- | --- |
-| Project defaults | Instructions, Skills and MCP servers available to projects | System Settings → Project defaults |
+| Project defaults | Shared instructions and default Skills and MCP servers for user-created Projects | System Settings → Project defaults |
 | One Project | That project's instructions, Skills, MCP configuration and enabled tools | Project → Configuration |
-| Agent defaults | Instructions, Skills and MCP servers available to personal Agents | System Settings → Agent defaults |
+| Agent defaults | Shared instructions and resources for Agent catalogs | System Settings → Agent defaults |
 | One Agent | Its instructions, tool operations, bound Runner and channels | Agent → Configuration |
+| One Agent | Select system, shared and private resources for dispatch | Agent → Configuration → Skills & MCP |
 | Agent knowledge | The account wiki, this Agent's private Skills and learned changes | Agent → Knowledge |
 
 Project and Agent defaults are separate. An Agent's private knowledge does not automatically become configuration for the Projects it creates; it passes requirements to those Projects through their conversations.
@@ -54,11 +55,11 @@ Changes stay inside the current user's space and appear through the existing Con
 
 Model edits preserve unrelated entries and use the same revision checks as the page. Existing keys can be reused server-side for the same provider and endpoint; they are never returned to the model. New keys should be entered in **Models**, not pasted into chat. A text connection test does not prove image support. Visual work never changes the default model.
 
-The supported operations are explicit, not a general HTTP proxy. MCP configuration, channel authorization, device access and ZIP upload still use their documented Console workflows. Execution and delegation continue through the existing `projects` and `agents` tools. Browser-only preferences are separate from server configuration.
+The supported operations are explicit, not a general HTTP proxy. Existing MCP connections, credentials, channel authorization, device access and ZIP upload still use their documented Console workflows. Execution and delegation continue through the existing `projects` and `agents` tools. Browser-only preferences are separate from server configuration.
 
 ## Instructions and virtual files
 
-Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions are appended to the shared project rules; same-name project Skills and MCP servers override their defaults. An Agent's own **Configuration → General → Instructions** adds guidance for that Agent.
+Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions are appended to the shared project rules; same-name project Skills and MCP servers override their defaults. Agent-owned Projects receive the resources selected on each `projects send` plus explicit Project settings. Only user-created Projects inherit default Project Skills and MCP servers. An Agent's own **Configuration → General → Instructions** adds guidance for that Agent.
 
 Instructions, Skills and supporting resources in the Console belong to the server's scoped virtual file storage. In the SQLite demo they are persisted by the server; they are not files in the Runner's workspace. Editing a Skill here does not write to a checked-out repository. The Runner's `read`, `write` and shell tools operate on its real local files.
 
@@ -66,7 +67,7 @@ Instructions, Skills and supporting resources in the Console belong to the serve
 
 **Tools execute operations.** Server tools run on the Harness; client tools run on the selected Runner. Their descriptions and parameter schemas tell the model how to call them. Select project client tools under **Configuration → Tools**; shared built-in server tools are read-only there. Agent tools manage projects, delegation, tasks, [recurring schedules](knowledge.md#scheduled-tasks), wiki files, Skills and history. A Runner binding lets the Agent delegate file and shell work through Projects.
 
-**Skills describe reusable methods.** Their names and descriptions allow discovery; the model reads the full Skill when useful. A Skill does not install tools or grant execution permissions. Core Agent planning rules and tool schemas do not depend on loading a Skill first.
+**Skills describe reusable methods.** Their names and descriptions allow discovery; the Agent selects relevant Skills on dispatch and the Project reads the full instructions when useful. A Skill does not install tools or grant execution permissions. Core Agent planning rules and tool schemas do not depend on loading a Skill first.
 
 To add a Skill to a Project or a defaults scope, open its **Skills** page and import a ZIP. Supported layouts include:
 
@@ -76,7 +77,7 @@ my-skill/SKILL.md            A single skill directory
 SKILL.md                    A skill at the archive root
 ```
 
-Include YAML `name` and `description` in `SKILL.md`. Resources keep their paths relative to that file. For a root-level archive, the declared name (or archive name if absent) determines the destination directory. For Agent-private methods, use **Knowledge → Skills & learning** or ask the Agent to save a verified method; see [Memory and learning](knowledge.md).
+Include YAML `name` and `description` in `SKILL.md`. Resources keep their paths relative to that file. For a root-level archive, the declared name (or archive name if absent) determines the destination directory. For Agent-private methods, use **Configuration → Skills & MCP → Skill files** or ask the Agent to save a verified method; see [Memory and learning](knowledge.md).
 
 MCP servers can provide business tools eagerly or after a Skill declares and loads them. See [Skills and MCP](skills-and-mcp.md) for configuration, `tool_dependencies` and a complete example.
 

@@ -24,14 +24,15 @@ import (
 )
 
 type Config struct {
-	URL       string            `json:"url"`
-	Transport string            `json:"transport"`
-	Exposure  string            `json:"exposure"`
-	Enabled   bool              `json:"enabled"`
-	Headers   map[string]string `json:"headers"`
-	Connect   int               `json:"connectTimeoutSeconds"`
-	Timeout   int               `json:"requestTimeoutSeconds"`
-	Tools     []string          `json:"enabledTools"`
+	Description string            `json:"description,omitempty"`
+	URL         string            `json:"url"`
+	Transport   string            `json:"transport"`
+	Exposure    string            `json:"exposure"`
+	Enabled     bool              `json:"enabled"`
+	Headers     map[string]string `json:"headers"`
+	Connect     int               `json:"connectTimeoutSeconds"`
+	Timeout     int               `json:"requestTimeoutSeconds"`
+	Tools       []string          `json:"enabledTools"`
 }
 
 func (c *Config) UnmarshalJSON(b []byte) error {
@@ -190,6 +191,17 @@ func (c *Client) exchange(ctx context.Context, method string, params any, notifi
 	}
 	return e.Result, nil
 }
+
+// KnownTools returns metadata from past discovery without initiating or
+// waiting for network activity. The dispatching Agent never connects to MCP.
+func (c *Client) KnownTools() []Tool {
+	if !c.mu.TryLock() {
+		return nil
+	}
+	defer c.mu.Unlock()
+	return slices.Clone(c.tools)
+}
+
 func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

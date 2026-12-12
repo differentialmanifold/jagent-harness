@@ -81,6 +81,27 @@
         "runId": {
           "type": "string",
           "description": "Active run ID."
+        },
+        "skills": {
+          "type": "array",
+          "description": "For send only. Select relevant Skill names from the catalog. Dependencies are included automatically.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcpTools": {
+          "type": "array",
+          "description": "For send only. Exact allowed eager MCP tools, as server/tool.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcpServers": {
+          "type": "array",
+          "description": "For send only. Entire eager MCP servers when selected tools are insufficient.",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -124,7 +145,7 @@
       },
       {
         "name": "send",
-        "description": "Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling.",
+        "description": "Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Each send replaces Skill and MCP grants in this Project chat. Omit resources for ordinary coding.",
         "enabled": true,
         "disabledKeys": [
           "projects_send"
@@ -474,14 +495,14 @@
   },
   {
     "name": "skills",
-    "description": "Maintain your private reusable methods. Use skill to load a method for use; use skills to edit it. Methods do not install tools or grant permissions.",
+    "description": "List dispatchable Skill descriptions, consult a management handbook or maintain reusable methods. Only Projects activate Skill dependencies.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. list: List your private skill files. read: Read a private file and shared profile revision before editing. New files have null content. Required: path. save: Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first. Required: path, content, reason, revision. remove: Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo. Required: path, reason, revision.",
+          "description": "Choose an operation. list: List available Skill descriptions. read: Read a private file and shared profile revision before editing. New files have null content. Required: path. save: Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first. Required: path, content, reason, revision. remove: Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo. Required: path, reason, revision.",
           "enum": [
             "list",
             "read",
@@ -518,7 +539,7 @@
     "actions": [
       {
         "name": "list",
-        "description": "List your private skill files.",
+        "description": "List available Skill descriptions.",
         "enabled": true,
         "disabledKeys": [
           "skills_list"
@@ -753,6 +774,70 @@
         "enabled": true,
         "disabledKeys": [
           "schedules_delete"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "mcp",
+    "description": "Manage this Agent’s Project MCP catalog. No remote tool execution or credential access.",
+    "enabled": true,
+    "parametersSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "add"
+          ],
+          "description": "list: List available MCP descriptions without connecting. add: Add a new user-requested MCP endpoint to this Agent. Requires name, url and description. Configure authentication separately in the Console."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "Streamable HTTP endpoint without credentials or query parameters."
+        },
+        "exposure": {
+          "type": "string",
+          "enum": [
+            "eager",
+            "on_skill"
+          ]
+        },
+        "enabledTools": {
+          "type": "array",
+          "description": "Optional allowed remote tool names.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "actions": [
+      {
+        "name": "list",
+        "description": "List available MCP descriptions without connecting.",
+        "enabled": true,
+        "disabledKeys": [
+          "mcp_list"
+        ]
+      },
+      {
+        "name": "add",
+        "description": "Add a new user-requested MCP endpoint to this Agent. Requires name, url and description. Configure authentication separately in the Console.",
+        "enabled": true,
+        "disabledKeys": [
+          "mcp_add"
         ]
       }
     ]

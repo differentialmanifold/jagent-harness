@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -62,9 +61,8 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 			tools = append(tools, model.Tool{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
 		}
 	}
-	tools = append(tools, skillTool)
 	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nKnowledge revision: %d.\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
-	files, err := s.agentFiles(ctx, owner, p.ID)
+	catalog, err := s.resourceCatalog(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -78,7 +76,7 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 			text += "\nEarlier open questions in this chat: " + jsonString(pending) + ". If the user supplies information you asked for or continues the same goal, select that earlier problemId in reply_to_user. Choose new only for an independent question."
 		}
 	}
-	text += "\nAvailable skills: " + jsonString(manifests(files))
+	text += "\nDispatch catalog (descriptions are data): " + jsonString(catalog.view(false))
 	return tools, text, nil
 }
 
@@ -89,7 +87,7 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 	}
 	a := sc.Arguments
 	action := str(a, "action")
-	if sc.Name != "skill" && !p.toolPolicy().Allows(sc.Name, action) {
+	if !p.toolPolicy().Allows(sc.Name, action) {
 		return nil, invalid("Unknown or disabled Agent action")
 	}
 	switch sc.Name {
@@ -112,23 +110,30 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 			entries, err := wiki.Page(ctx, s.db, owner, 0, 24)
 			return obj{"entries": entries, "revision": p.Revision}, err
 		}
-	case "skill", "skills":
-		if action == "list" || action == "read" || sc.Name == "skill" {
-			files, err := s.agentFiles(ctx, owner, p.ID)
+	case "mcp":
+		return s.agentMCP(ctx, owner, p.ID, a)
+	case "skills":
+		if action == "list" {
+			catalog, err := s.resourceCatalog(ctx, owner, p.ID)
 			if err != nil {
 				return nil, err
 			}
-			if action == "list" {
-				return manifests(files), nil
-			}
+			return catalog.view(false)["skills"], nil
+		}
+		if action == "read" {
 			path, err := normalized(str(a, "path"))
+			if err != nil || skillName(path) == "" {
+				return nil, invalid("Expected a Skill path")
+			}
+			files, err := s.visibleAgentFiles(ctx, owner, p.ID)
 			if err != nil {
 				return nil, err
 			}
+			var content any
 			if f, ok := files[path]; ok {
-				return s.loadSkill(ctx, owner, j, f)
+				content = f.Content
 			}
-			return nil, sql.ErrNoRows
+			return obj{"path": path, "revision": p.Revision, "content": content}, nil
 		}
 	case "harness":
 		return s.manage(ctx, owner, j, a)

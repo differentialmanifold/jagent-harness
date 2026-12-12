@@ -49,7 +49,7 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 	main := job{Agent: mainbot, Request: submission{Session: initial[0].ID}}
 	checkBinding := func(j job, want string) {
 		t.Helper()
-		_, prompt, err := f.s.projectPrompt(ctx, owner, j)
+		_, prompt, _, err := f.s.projectPrompt(ctx, owner, j)
 		if err != nil || !strings.Contains(prompt, want) {
 			t.Fatalf("expected %q in prompt for %s (err=%v)", want, j.Agent, err)
 		}

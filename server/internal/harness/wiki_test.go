@@ -45,7 +45,7 @@ func TestAccountWikiIsShared(t *testing.T) {
 	}
 	prompt := func(account, agent, query string) string {
 		t.Helper()
-		_, text, err := f.s.projectPrompt(ctx, account, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
+		_, text, _, err := f.s.projectPrompt(ctx, account, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

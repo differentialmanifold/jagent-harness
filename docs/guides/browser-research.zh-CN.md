@@ -4,9 +4,9 @@
 
 在网页或飞书里问 mainbot 一个需要查证的问题。mainbot 会交给 Project，由 Coding Runner 使用真实浏览器搜索、阅读原文，再把结论和来源链接带回原对话。检索使用 Runner 所在机器的网络，无需搜索 API Key。
 
-## 在 Coding Project 中试用
+## 通过 Agent 试用
 
-绑定 Coding Runner 的 Project 默认启用 **bash**，自动获得 **browser-research** 和 **playwright-cli** 两个 Skill。在 **Project → Configuration → Skills** 可以查看内容，模型遇到需要浏览器的问题时才读取使用说明。
+打开 **Agent → Configuration → Skills & MCP**，确认已允许 **browser-research** 和 **playwright-cli**，并在 Project 中启用 **bash**。Agent 派发检索任务时选择前者，系统会自动带上后者。日常编码任务默认不加载这两个 Skill。参见[按任务选择资源](skills-and-mcp.zh-CN.md)。
 
 > 帮我查 SQLite 最新稳定版的版本号和发布日期，打开官网核对，附上发布说明链接。
 
