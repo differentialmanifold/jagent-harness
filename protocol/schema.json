@@ -723,7 +723,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 3600,
-          "default": 120
+          "default": 120,
+          "description": "Idle limit for connecting and for gaps between bytes. A streamed reply may run longer while data continues to arrive."
         },
         "streamEnabled": {
           "type": "boolean",

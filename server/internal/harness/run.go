@@ -215,7 +215,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		if n == 0 {
 			return fail(409, "RUN_ACTIVE", "Run ID or session is already active")
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, req.Run, jsonString(chosen.Config), int64(chosen.HTTP.Timeout)); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, req.Run, jsonString(chosen.Config), int64(model.ConfiguredTimeout(chosen.HTTP))); err != nil {
 			return err
 		}
 		if linked != nil {

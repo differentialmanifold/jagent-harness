@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -45,7 +44,7 @@ func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 	err := s.db.QueryRowContext(ctx, "SELECT content FROM harness_models WHERE owner=$1", owner).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		cfg := s.model.Config
-		return catalog{Source: "bootstrap", Default: "default", Models: []profile{{ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible", BaseURL: cfg.BaseURL, APIKey: cfg.Key, Window: cfg.Window, Temperature: cfg.Temperature, Timeout: int(s.model.HTTP.Timeout.Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage, Enabled: true, Configured: cfg.Key != "" || cfg.UseExecCredential, Inputs: []string{"text"}, Capabilities: []string{}}}}, nil
+		return catalog{Source: "bootstrap", Default: "default", Models: []profile{{ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible", BaseURL: cfg.BaseURL, APIKey: cfg.Key, Window: cfg.Window, Temperature: cfg.Temperature, Timeout: int(model.ConfiguredTimeout(s.model.HTTP).Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage, Enabled: true, Configured: cfg.Key != "" || cfg.UseExecCredential, Inputs: []string{"text"}, Capabilities: []string{}}}}, nil
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &out)
@@ -87,7 +86,7 @@ func (s *Server) selectedModel(ctx context.Context, owner, id string) (model.Cli
 				client.Config.BaseURL = p.BaseURL
 				client.Config.Key = p.APIKey
 			}
-			client.HTTP = &http.Client{Timeout: time.Duration(p.Timeout) * time.Second, CheckRedirect: s.model.HTTP.CheckRedirect, Transport: s.model.HTTP.Transport}
+			client.HTTP = model.NewHTTPClient(time.Duration(p.Timeout)*time.Second, s.model.HTTP)
 			return client, nil
 		}
 	}
@@ -187,7 +186,7 @@ func (s *Server) runModel(ctx context.Context, owner, run string) (model.Client,
 	if err := s.db.QueryRowContext(ctx, "SELECT config,timeout FROM harness_run_models WHERE owner=$1 AND id=$2", owner, run).Scan(&raw, &timeout); err != nil {
 		return client, err
 	}
-	client.HTTP = &http.Client{Timeout: time.Duration(timeout), Transport: s.model.HTTP.Transport, CheckRedirect: s.model.HTTP.CheckRedirect}
+	client.HTTP = model.NewHTTPClient(time.Duration(timeout), s.model.HTTP)
 	client.Config = model.Config{}
 	err := json.Unmarshal([]byte(raw), &client.Config)
 	return client, err

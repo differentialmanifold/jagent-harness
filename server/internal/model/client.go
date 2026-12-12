@@ -151,6 +151,7 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 		}
 		resp, err := c.HTTP.Do(req)
 		if err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			resp.Body = withIdleTimeout(resp.Body, c.HTTP, ctx)
 			return resp, key, nil
 		}
 		retry := true

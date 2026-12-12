@@ -169,8 +169,8 @@ func reviewTimeout(client model.Client) time.Duration {
 	if n, err := strconv.ParseInt(os.Getenv("JAGENT_PERSONAL_LEARNING_TIMEOUT_MS"), 10, 32); err == nil && n > 0 {
 		return time.Duration(n) * time.Millisecond
 	}
-	if client.HTTP.Timeout > 0 {
-		return client.HTTP.Timeout
+	if d := model.ConfiguredTimeout(client.HTTP); d > 0 {
+		return d
 	}
 	return 2 * time.Minute
 }
