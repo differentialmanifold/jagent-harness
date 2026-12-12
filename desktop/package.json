@@ -1,0 +1,26 @@
+{
+  "name": "jagent-desktop",
+  "productName": "JAgentHarness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "node build.mts",
+    "package": "node build.mts --package",
+    "start": "electron .",
+    "test": "npm run typecheck && node --test test/*.test.mts",
+    "typecheck": "tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "^22.20.8",
+    "electron": "45.7.0",
+    "jagent": "file:../sdk/node",
+    "playwright-core": "^1.66.0",
+    "typescript": "~5.9.3"
+  }
+}
