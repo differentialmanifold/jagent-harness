@@ -60,6 +60,13 @@ func entries(ctx context.Context, db Reader, query string, args ...any) ([]Entry
 func List(ctx context.Context, db Reader, owner string) ([]Entry, error) {
 	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version,id", owner)
 }
+
+// MatchingSpan needs at most two files to distinguish a unique edit from
+// an ambiguous one. SQL replace is literal and case-sensitive on both stores.
+func MatchingSpan(ctx context.Context, db Reader, owner, old string) ([]Entry, error) {
+	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND replace(content,$2,'')<>content LIMIT 2", owner, old)
+}
+
 func Page(ctx context.Context, db Reader, owner string, offset, limit int) ([]Entry, error) {
 	return entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 ORDER BY version DESC,id LIMIT $2 OFFSET $3", owner, limit, offset)
 }
@@ -92,7 +99,7 @@ func tokenize(text string, visit func(string)) {
 				paired = true
 			}
 			prev = r
-		} else if unicode.IsLetter(r) || unicode.IsNumber(r) {
+		} else if unicode.IsLetter(r) || unicode.IsNumber(r) || word.Len() > 0 && (r == '+' || r == '#') {
 			if prev != 0 {
 				flush()
 			}
@@ -103,6 +110,13 @@ func tokenize(text string, visit func(string)) {
 	}
 	flush()
 }
+
+// Use a reserved prefix for complete keywords so an exact phrase remains
+// searchable even when it contains punctuation or only stop words.
+func keywordTerm(text string) string {
+	return "=" + strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
 func Delete(ctx context.Context, tx *sql.Tx, owner, id string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM harness_wiki_terms WHERE owner=$1 AND id=$2", owner, id); err != nil {
 		return err
@@ -131,10 +145,11 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry) error {
 	tokenize(e.Topic, add)
 	tokenize(strings.TrimSuffix(e.Path, ".md"), add)
 	for _, k := range e.Keywords {
+		freq[keywordTerm(k)] = 1
 		tokenize(k, func(term string) { tags[term] = true; add(term); add(term) })
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO harness_wiki(owner,id,agent,path,content,keywords,topic,length,version,reviewed_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,id) DO UPDATE SET agent=excluded.agent,path=excluded.path,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,reviewed_at=excluded.reviewed_at`, owner, e.ID, e.Agent, e.Path, e.Content, string(keywords), e.Topic, length, e.Version, e.ReviewedAt)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,id) DO UPDATE SET agent=excluded.agent,path=excluded.path,content=excluded.content,keywords=excluded.keywords,topic=excluded.topic,length=excluded.length,version=excluded.version,reviewed_at=excluded.reviewed_at`, owner, e.ID, e.Agent, e.Path, e.Content, string(keywords), e.Topic, max(1, length), e.Version, e.ReviewedAt)
 	if err != nil {
 		return err
 	}
@@ -154,7 +169,7 @@ func Put(ctx context.Context, tx *sql.Tx, owner string, e Entry) error {
 	return nil
 }
 
-var stop = strings.Fields("a an and are as at be by can could did do does for from had has have how i if in into is it its me my of on or our please should so some than that the their them then there these they this to us use using was we were what when where which who why will with would you your tell about help explain fact lesson preference")
+var stop = strings.Fields("a an and are as at be by can could did do does for from had has have how i if in into is it its me my of on or our please should so some than that the their them then there these they this to us use using was we were what when where which who why will with would you your tell about help explain fact lesson preference 如何 什么 怎么 这个 可以 是否 需要 我们")
 
 func Search(ctx context.Context, db Reader, owner, query string, offset, limit int) ([]Entry, error) {
 	return search(ctx, db, owner, query, offset, limit, false)
@@ -169,7 +184,11 @@ func search(ctx context.Context, db Reader, owner, query string, offset, limit i
 			terms = append(terms, term)
 		}
 	})
-	if len(terms) == 0 {
+	wordCount := len(terms)
+	if key := keywordTerm(query); len(key) > 1 && utf8.RuneCountInString(key) <= 65 {
+		terms = append(terms, key)
+	}
+	if len(terms) == 0 || offset < 0 || limit <= 0 {
 		return []Entry{}, nil
 	}
 	args := []any{owner}
@@ -191,6 +210,7 @@ func search(ctx context.Context, db Reader, owner, query string, offset, limit i
 		version     int64
 		count       int
 		distinctive bool
+		exact       bool
 	}
 	matches := map[string]*match{}
 	for rows.Next() {
@@ -207,6 +227,10 @@ func search(ctx context.Context, db Reader, owner, query string, offset, limit i
 			m = &match{version: version}
 			matches[id] = m
 		}
+		if strings.HasPrefix(term, "=") {
+			m.exact = true
+			continue
+		}
 		contribution := math.Log1p((n-df+0.5)/(df+0.5)) * tf * 2.2 / (tf + 1.2*(0.25+0.75*length/avg))
 		m.score += contribution
 		m.count++
@@ -222,38 +246,60 @@ func search(ctx context.Context, db Reader, owner, query string, offset, limit i
 	}
 	ids := make([]string, 0, len(matches))
 	for id, m := range matches {
-		if relevant && len(terms) > 1 && m.count == 1 && !m.distinctive {
+		if relevant && !m.exact && wordCount > 1 && m.count == 1 && !m.distinctive {
 			continue
 		}
 		ids = append(ids, id)
 	}
 	slices.SortFunc(ids, func(a, b string) int {
+		if matches[a].exact != matches[b].exact {
+			if matches[a].exact {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(cmp.Compare(matches[b].score, matches[a].score), strings.Compare(a, b))
 	})
 	out := []Entry{}
-	if offset >= len(ids) || limit <= 0 {
+	if offset >= len(ids) {
 		return out, nil
 	}
-	// The browser exposes all lexical matches. Automatic injection also requires
-	// support from multiple question terms or an explicit keyword for partial hits.
-	for _, id := range ids[offset:] {
-		if relevant && matches[id].score < 0.25*matches[ids[0]].score {
-			break
+	// Fetch a ranked page in one round trip. Skip any files whose versions
+	// changed since scoring so stale postings cannot inject unrelated content.
+	ids = ids[offset : offset+min(limit, len(ids)-offset)]
+	best := matches[ids[0]]
+	if relevant {
+		for i, id := range ids {
+			m := matches[id]
+			if !m.exact && (best.exact || m.score < 0.25*best.score) {
+				ids = ids[:i]
+				break
+			}
 		}
-		e, err := scan(db.QueryRowContext(ctx, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND id=$2 AND version=$3", owner, id, matches[id].version))
-		if err == sql.ErrNoRows {
+	}
+	args = []any{owner}
+	bindings = make([]string, len(ids))
+	for i, id := range ids {
+		bindings[i] = fmt.Sprintf("$%d", i+2)
+		args = append(args, id)
+	}
+	docs, err := entries(ctx, db, "SELECT "+columns+" FROM harness_wiki WHERE owner=$1 AND id IN ("+strings.Join(bindings, ",")+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Entry, len(docs))
+	for _, doc := range docs {
+		byID[doc.ID] = doc
+	}
+	for _, id := range ids {
+		e, ok := byID[id]
+		if !ok || e.Version != matches[id].version {
 			continue
-		}
-		if err != nil {
-			return nil, err
 		}
 		if relevant {
 			e.Content = excerpt(e.Content, matches[id].bestTerm, 400)
 		}
 		out = append(out, e)
-		if len(out) == limit {
-			break
-		}
 	}
 	return out, nil
 }

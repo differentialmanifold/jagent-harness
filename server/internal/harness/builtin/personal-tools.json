@@ -671,7 +671,7 @@
   },
   {
     "name": "schedules",
-    "description": "Manage this agent’s recurring tasks. Use list for IDs and revisions. Create and update take a complete task with a title, instructions, enabled flag and cadence. Update and delete require the current revision. Dream can be edited and paused.",
+    "description": "Manage this agent’s recurring tasks. Use list for IDs and revisions. Create and update take a complete task with a title, instructions, enabled flag and five-field cron expression. Update and delete require the current revision. Dream can be edited and paused.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
@@ -693,9 +693,11 @@
         },
         "task": {
           "type": "object",
+          "additionalProperties": false,
           "required": [
             "title",
             "prompt",
+            "cron",
             "enabled"
           ],
           "properties": {
@@ -708,13 +710,10 @@
             "enabled": {
               "type": "boolean"
             },
-            "dailyAt": {
+            "cron": {
               "type": "string",
-              "description": "Daily server-local time in HH:MM format."
-            },
-            "intervalMinutes": {
-              "type": "integer",
-              "description": "Repeat every N minutes instead of dailyAt."
+              "maxLength": 256,
+              "description": "Server-local 5-field cron: minute hour day-of-month month day-of-week (0 = Sunday). Example: 30 9 * * MON-FRI."
             }
           }
         }

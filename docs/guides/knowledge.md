@@ -32,11 +32,11 @@ A personal Agent can keep a problem open across clarification, Project work and 
 
 After completion, mainbot creates a background chat under **Internal chats**. Open it to inspect the decision, its source and any retry or failure. Recovery chats appear in the same collapsible group. **Review latest answered problem** reviews the latest answered problem in the selected chat. The reviews API also accepts an optional `runId` to select a specific answered problem.
 
-The reviewer receives bounded excerpts from the original question, related turns and associated Project runs. It can submit one evidence-backed change to the originating Agent's knowledge, or choose no change. Ordinary Agent and Project tools cannot invoke the review submission. One correction or transient-error retry is allowed. Existing memory spans are updated with `memory.edit` and an empty replacement removes the matched span. Actual edits appear in learning history and can be undone.
+The reviewer receives bounded excerpts from the original question, related turns and associated Project runs. It can submit one evidence-backed change to the originating Agent's knowledge, or choose no change. Ordinary Agent and Project tools cannot invoke the review submission. The reviewer uses the same idle timeout and network retry settings as chat. It can correct a malformed submission once. Existing memory spans are updated with `memory.edit` and an empty replacement removes the matched span. Actual edits appear in learning history and can be undone.
 
 ## Retrieval and dreaming
 
-For each question, BM25 ranks the account wiki by matching words, keywords and topics. The index supports overlapping bigrams for Chinese, Japanese and Korean text. Personal chats and project sessions in the account receive up to four matching passages, including projects that are not assigned to an Agent. Weak matches are filtered, and a question with no qualifying matches adds no wiki text. The Wiki tab also supports broader keyword searches.
+For each question, BM25 ranks the account wiki by matching words, keywords, paths and topics. Exact keyword matches take priority, including multiword labels and terms such as `C++` and `C#`. Each injected passage includes its file path for project context. The index supports overlapping bigrams for Chinese, Japanese and Korean text. Personal chats and project sessions in the account receive up to four matching passages, including projects that are not assigned to an Agent. Weak matches are filtered, and a question with no qualifying matches adds no wiki text. The Wiki tab also supports broader keyword searches.
 
 By default, mainbot opens a dedicated **Dreaming** session at 03:00 in the server timezone. Dream reviews new files first, followed by changed files and older material. It reads related files together to consolidate duplicates, incorporate new evidence, correct errors and remove obsolete content. Each edit has an audit trail. A version check protects files changed while Dream was reading them.
 
@@ -44,8 +44,8 @@ Dream also maintains up to 1,200 characters of injected memory. It selects trans
 
 ## Scheduled tasks
 
-Open **Agent Chat → Schedules** to create a daily task at a server-local time or repeat a task every N minutes. Set its instructions, edit its cadence, or pause it. Agents can manage their own schedules through the `schedules` tool. A custom task starts a new conversation under the Agent that owns it. The built-in Dream schedule accepts edits and can be paused. It is protected from deletion.
+Open **Agents → Schedules** to set a task’s instructions, edit its cron expression or pause it. Enter five fields in server time, in the order minute, hour, day of month, month and day of week (0–6, Sunday first). For example, `30 9 * * MON-FRI` runs on weekdays at 09:30 and `*/15 * * * *` runs every quarter hour. Dream defaults to `0 3 * * *`. Agents can manage their own schedules through the `schedules` tool. A custom task starts a new conversation under the Agent that owns it. The built-in Dream schedule accepts edits and can be paused. It is protected from deletion.
 
-After downtime, an overdue schedule runs once when its Agent becomes available. Runs of the same schedule do not overlap. A failed Dream can retry after 15 minutes, up to three attempts before the next scheduled occurrence.
+After downtime, an overdue schedule runs once when its Agent becomes available. Runs of the same schedule do not overlap. A failed Dream can retry after 15 minutes, up to three attempts before the next scheduled occurrence. Retries skip completed batches and use the original start time as their cutoff. Files saved later are searchable immediately and enter the next scheduled review.
 
 The server host can configure automatic learning using the [Personal Agent settings](../../server/README.md). Foreground memory and Skill editing remain available when automatic learning is disabled.

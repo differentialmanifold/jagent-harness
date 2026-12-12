@@ -8,63 +8,65 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/robfig/cron/v3"
 )
 
 const DreamID = "dream"
 
-var ErrInvalid = errors.New("provide a title, task instructions and either a daily HH:MM time or an interval of 1–525600 minutes")
+var ErrInvalid = errors.New("provide a title, task instructions and a valid five-field cron expression with a future occurrence")
 var ErrConflict = errors.New("schedule changed; reload before editing")
 var ErrBuiltin = errors.New("the built-in Dream schedule can be edited or paused")
 
 type Spec struct {
-	Title    string `json:"title"`
-	Prompt   string `json:"prompt"`
-	DailyAt  string `json:"dailyAt"`
-	Interval int    `json:"intervalMinutes"`
-	Enabled  bool   `json:"enabled"`
+	Title   string `json:"title"`
+	Prompt  string `json:"prompt"`
+	Cron    string `json:"cron"`
+	Enabled bool   `json:"enabled"`
 }
 type Task struct {
 	Spec
-	ID       string `json:"id"`
-	Revision int64  `json:"revision"`
-	NextAt   int64  `json:"nextAt"`
-	RetryAt  int64  `json:"retryAt,omitempty"`
-	Attempts int    `json:"-"`
-	Builtin  bool   `json:"builtin"`
+	ID          string `json:"id"`
+	Revision    int64  `json:"revision"`
+	NextAt      int64  `json:"nextAt"`
+	RetryAt     int64  `json:"retryAt,omitempty"`
+	Attempts    int    `json:"-"`
+	LastReceipt string `json:"-"`
+	Builtin     bool   `json:"builtin"`
 }
 
-func (s Spec) Validate() error {
+// Accept only five calendar fields in the server timezone. In particular,
+// do not accept @every, seconds fields or per-task timezone overrides.
+var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+func (s Spec) Next(after time.Time) (time.Time, error) {
 	if strings.TrimSpace(s.Title) == "" || utf8.RuneCountInString(s.Title) > 128 || strings.TrimSpace(s.Prompt) == "" || utf8.RuneCountInString(s.Prompt) > 4000 {
-		return ErrInvalid
+		return time.Time{}, ErrInvalid
 	}
-	if s.DailyAt == "" {
-		if s.Interval < 1 || s.Interval > 525600 {
-			return ErrInvalid
+	if len(s.Cron) > 256 || len(strings.Fields(s.Cron)) != 5 || strings.ContainsAny(s.Cron, "=?@") {
+		return time.Time{}, ErrInvalid
+	}
+	for _, field := range strings.Fields(s.Cron) {
+		if strings.HasPrefix(field, ",") || strings.HasSuffix(field, ",") || strings.Contains(field, ",,") {
+			return time.Time{}, ErrInvalid
 		}
-		return nil
 	}
-	if _, err := time.Parse("15:04", s.DailyAt); err != nil || len(s.DailyAt) != 5 || s.Interval != 0 {
-		return ErrInvalid
+	plan, err := parser.Parse(s.Cron)
+	if err != nil {
+		return time.Time{}, ErrInvalid
 	}
-	return nil
-}
-func (s Spec) Next(after time.Time) time.Time {
-	if s.Interval > 0 {
-		return after.Add(time.Duration(s.Interval) * time.Minute)
+	next := plan.Next(after)
+	if next.IsZero() {
+		return time.Time{}, ErrInvalid
 	}
-	clock, _ := time.Parse("15:04", s.DailyAt)
-	next := time.Date(after.Year(), after.Month(), after.Day(), clock.Hour(), clock.Minute(), 0, 0, after.Location())
-	if !next.After(after) {
-		next = next.AddDate(0, 0, 1)
-	}
-	return next
+	return next, nil
 }
 
-const fields = "id,revision,title,prompt,daily_at,interval_minutes,enabled,next_at,retry_at,attempts"
+const fields = "id,revision,title,prompt,cron,enabled,next_at,retry_at,attempts,last_receipt"
 
 func scan(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	err := row.Scan(&t.ID, &t.Revision, &t.Title, &t.Prompt, &t.DailyAt, &t.Interval, &t.Enabled, &t.NextAt, &t.RetryAt, &t.Attempts)
+	err := row.Scan(&t.ID, &t.Revision, &t.Title, &t.Prompt, &t.Cron, &t.Enabled, &t.NextAt, &t.RetryAt, &t.Attempts, &t.LastReceipt)
 	t.Builtin = t.ID == DreamID
 	return t, err
 }
@@ -85,11 +87,12 @@ func List(ctx context.Context, db *sql.DB, owner, agent string) ([]Task, error) 
 	return out, rows.Err()
 }
 func Create(ctx context.Context, tx *sql.Tx, owner, agent, id string, s Spec, now time.Time) error {
-	if err := s.Validate(); err != nil {
+	next, err := s.Next(now)
+	if err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO harness_schedules(owner,agent,id,revision,title,prompt,daily_at,interval_minutes,enabled,next_at)
- VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9) ON CONFLICT(owner,agent,id) DO NOTHING`, owner, agent, id, s.Title, s.Prompt, s.DailyAt, s.Interval, s.Enabled, s.Next(now).UnixMilli())
+	_, err = tx.ExecContext(ctx, `INSERT INTO harness_schedules(owner,agent,id,revision,title,prompt,cron,enabled,next_at)
+ VALUES($1,$2,$3,1,$4,$5,$6,$7,$8) ON CONFLICT(owner,agent,id) DO NOTHING`, owner, agent, id, s.Title, s.Prompt, s.Cron, s.Enabled, next.UnixMilli())
 	return err
 }
 func changed(res sql.Result, err error) error {
@@ -103,10 +106,16 @@ func changed(res sql.Result, err error) error {
 	return err
 }
 func Update(ctx context.Context, tx *sql.Tx, owner, agent, id string, rev int64, s Spec, now time.Time) error {
-	if err := s.Validate(); err != nil {
+	next, err := s.Next(now)
+	if err != nil {
 		return err
 	}
-	return changed(tx.ExecContext(ctx, `UPDATE harness_schedules SET title=$1,prompt=$2,next_at=CASE WHEN daily_at=$3 AND interval_minutes=$4 AND enabled=$5 THEN next_at ELSE $6 END,daily_at=$3,interval_minutes=$4,enabled=$5,revision=revision+1,retry_at=CASE WHEN daily_at=$3 AND interval_minutes=$4 AND enabled=$5 THEN retry_at ELSE 0 END,attempts=CASE WHEN daily_at=$3 AND interval_minutes=$4 AND enabled=$5 THEN attempts ELSE 0 END WHERE owner=$7 AND agent=$8 AND id=$9 AND revision=$10`, s.Title, s.Prompt, s.DailyAt, s.Interval, s.Enabled, s.Next(now).UnixMilli(), owner, agent, id, rev))
+	return changed(tx.ExecContext(ctx, `UPDATE harness_schedules SET
+ title=$1,prompt=$2,cron=$3,enabled=$4,revision=revision+1,
+ next_at=CASE WHEN cron=$3 AND enabled=$4 THEN next_at ELSE $5 END,
+ retry_at=CASE WHEN cron=$3 AND enabled=$4 THEN retry_at ELSE 0 END,
+ attempts=CASE WHEN cron=$3 AND enabled=$4 THEN attempts ELSE 0 END
+ WHERE owner=$6 AND agent=$7 AND id=$8 AND revision=$9`, s.Title, s.Prompt, s.Cron, s.Enabled, next.UnixMilli(), owner, agent, id, rev))
 }
 func Delete(ctx context.Context, tx *sql.Tx, owner, agent, id string, rev int64) error {
 	if id == DreamID {
@@ -122,7 +131,7 @@ type Execution struct {
 type Dispatch func(context.Context, *sql.Tx, Execution) (string, error)
 
 // DispatchDue inserts the receipt and advances the clock in one transaction.
-// A missed interval produces one run. A still-active receipt prevents overlap.
+// Missed occurrences produce one run. A still-active receipt prevents overlap.
 func DispatchDue(ctx context.Context, db *sql.DB, now time.Time, dreamEnabled bool, dispatch Dispatch) error {
 	const eligible = `enabled AND (next_at<=$1 OR (retry_at>0 AND retry_at<=$1))
  AND (id!='dream' OR $2) AND EXISTS(SELECT 1 FROM harness_users u WHERE u.id=harness_schedules.owner AND u.active)
@@ -160,6 +169,9 @@ func DispatchDue(ctx context.Context, db *sql.DB, now time.Time, dreamEnabled bo
 			if err != nil {
 				return err
 			}
+			if task.NextAt <= now.UnixMilli() {
+				task.RetryAt = 0
+			}
 			receipt, err := dispatch(ctx, tx, Execution{ids[0], ids[1], task})
 			if err != nil {
 				return err
@@ -168,12 +180,11 @@ func DispatchDue(ctx context.Context, db *sql.DB, now time.Time, dreamEnabled bo
 			attempts := task.Attempts + 1
 			if next <= now.UnixMilli() {
 				attempts = 1
-				if task.Interval > 0 {
-					period := int64(task.Interval) * 60000
-					next += ((now.UnixMilli()-next)/period + 1) * period
-				} else {
-					next = task.Next(now).UnixMilli()
+				occurrence, err := task.Next(now)
+				if err != nil {
+					return err
 				}
+				next = occurrence.UnixMilli()
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE harness_schedules SET next_at=$1,retry_at=0,attempts=$2,last_receipt=$3 WHERE owner=$4 AND agent=$5 AND id=$6", next, attempts, receipt, ids[0], ids[1], ids[2])
 			if err != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
@@ -19,9 +20,16 @@ func (s *Server) scheduleAction(ctx context.Context, owner, agent string, a obj)
 	}
 	var spec schedule.Spec
 	if action != "delete" {
-		if err := json.Unmarshal([]byte(jsonString(a["task"])), &spec); err != nil {
-			return nil, invalid("Invalid schedule")
+		task, _ := a["task"].(obj)
+		if _, ok := task["enabled"].(bool); !ok {
+			return nil, invalid("Specify whether the schedule is enabled")
 		}
+		decoder := json.NewDecoder(strings.NewReader(jsonString(a["task"])))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&spec); err != nil {
+			return nil, invalid("Use title, prompt, cron and enabled to define a schedule")
+		}
+		spec.Cron = strings.Join(strings.Fields(spec.Cron), " ")
 	}
 	id := str(a, "id")
 	revision := asInt(a["revision"])
@@ -66,6 +74,15 @@ func (s *Server) dispatchSchedule(ctx context.Context, tx *sql.Tx, exec schedule
 	r := receipt{ID: store.Secret("scheduled_"), Agent: exec.Agent, Session: chat.ID, Run: store.Secret("run_"), Source: "SCHEDULED", Text: task.Prompt}
 	if task.Builtin {
 		r.Source = dreamSource
+		// Retries resume the original review window, including after a restart.
+		r.DreamCutoff = time.Now().UnixMicro()
+		if task.RetryAt > 0 {
+			previous, err := getReceipt(ctx, tx, exec.Owner, task.LastReceipt)
+			if err != nil {
+				return "", err
+			}
+			r.DreamCutoff = previous.DreamCutoff
+		}
 	}
 	if err = enqueue(ctx, tx, exec.Owner, r); err != nil {
 		return "", err
@@ -76,5 +93,5 @@ func (s *Server) dispatchSchedule(ctx context.Context, tx *sql.Tx, exec schedule
 	return r.ID, err
 }
 func ensureDream(ctx context.Context, tx *sql.Tx, owner string) error {
-	return schedule.Create(ctx, tx, owner, mainbot, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", DailyAt: "03:00", Enabled: true}, time.Now())
+	return schedule.Create(ctx, tx, owner, mainbot, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", Cron: "0 3 * * *", Enabled: true}, time.Now())
 }

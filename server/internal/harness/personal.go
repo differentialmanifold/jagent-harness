@@ -44,6 +44,7 @@ type conversation struct {
 	Failed           bool     `json:"latestTurnFailed"`
 }
 type receipt struct {
+	DreamCutoff      int64           `json:"dreamCutoff,omitempty"`
 	ReviewOutcome    string          `json:"reviewOutcome,omitempty"`
 	Review           *reviewEvidence `json:"reviewEvidence,omitempty"`
 	Parent           string          `json:"-"`

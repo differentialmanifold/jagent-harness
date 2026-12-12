@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/idlehttp"
 )
 
 type Config struct {
@@ -82,9 +83,8 @@ type Client struct {
 }
 
 func New(config Config) *Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = (&net.Dialer{Timeout: time.Duration(config.Connect) * time.Second}).DialContext
-	return &Client{Config: config, client: &http.Client{Transport: tr, Timeout: time.Duration(config.Timeout) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	base := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{Config: config, client: idlehttp.New(base, time.Duration(config.Connect)*time.Second, time.Duration(config.Timeout)*time.Second)}
 }
 
 var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)

@@ -31,22 +31,27 @@ func TestSchedulesSharedByAgentToolAndConsole(t *testing.T) {
 		return tasks
 	}
 	tasks := list()
-	if len(tasks) != 1 || !tasks[0].Builtin || tasks[0].DailyAt != "03:00" {
+	if len(tasks) != 1 || !tasks[0].Builtin || tasks[0].Cron != "0 3 * * *" {
 		t.Fatalf("default: %+v", tasks)
 	}
 	dream := tasks[0]
 	dream.Enabled = false
+	dream.Cron = "0 4 * * MON"
 	dream.Title = "Weekly planning principles"
 	post(obj{"action": "update", "id": dream.ID, "revision": dream.Revision, "task": dream.Spec}, 200)
 	post(obj{"action": "update", "id": dream.ID, "revision": dream.Revision, "task": dream.Spec}, 409)
 	post(obj{"action": "delete", "id": dream.ID, "revision": 2}, 400)
-	ret, err := f.s.personalTool(ctx, "local", job{Agent: mainbot}, call{Name: "schedules", Arguments: obj{"action": "create", "task": obj{"title": "Check report", "prompt": "Check the current report.", "intervalMinutes": 5, "enabled": true}}})
+	for _, extra := range []obj{{"dailyAt": "04:00"}, {"intervalMinutes": 10}, {"cron": "0 12 * * *", "intervalMinutes": 1}} {
+		extra["title"], extra["prompt"], extra["enabled"] = "bad", "unsupported cadence", true
+		post(obj{"action": "create", "task": extra}, 400)
+	}
+	ret, err := f.s.personalTool(ctx, "local", job{Agent: mainbot}, call{Name: "schedules", Arguments: obj{"action": "create", "task": obj{"title": "Check report", "prompt": "Check the current report.", "cron": "*/5 * * * *", "enabled": true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := ret.(obj)["id"].(string)
 	tasks = list()
-	if len(tasks) != 2 || tasks[1].Enabled || tasks[1].Title != dream.Title || tasks[0].ID != id {
+	if len(tasks) != 2 || tasks[1].Enabled || tasks[1].Title != dream.Title || tasks[1].Cron != dream.Cron || tasks[0].ID != id {
 		t.Fatalf("persisted schedules: %+v", tasks)
 	}
 	custom := tasks[0]
@@ -87,6 +92,7 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 	due := time.UnixMilli(tasks[0].NextAt)
 	var attempts int
 	var last string
+	var firstCutoff int64
 	// Claim the test receipts inside dispatch's transaction so the background
 	// worker leaves them alone while this test advances the clock.
 	dispatch := func(at time.Time, want int) {
@@ -112,6 +118,12 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if firstCutoff == 0 {
+			firstCutoff = r.DreamCutoff
+		}
+		if r.DreamCutoff == 0 || r.DreamCutoff != firstCutoff {
+			t.Fatalf("retry lost original cutoff: %d vs %d", r.DreamCutoff, firstCutoff)
+		}
 		if err = f.s.recordLearningFailure(ctx, "local", r, errors.New("model unavailable"), at); err != nil {
 			t.Fatal(err)
 		}
@@ -125,5 +137,9 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 	dispatch(due.Add(35*time.Minute), 3)
 	failed(due.Add(36 * time.Minute))
 	dispatch(due.Add(time.Hour), 3)
-	dispatch(tasks[0].Next(due), 4)
+	next, err := tasks[0].Next(due)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch(next, 4)
 }

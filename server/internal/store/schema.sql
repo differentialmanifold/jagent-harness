@@ -150,14 +150,14 @@ CREATE TABLE IF NOT EXISTS harness_wiki_terms (
  PRIMARY KEY(owner,id,term),
  FOREIGN KEY(owner,id) REFERENCES harness_wiki(owner,id) ON DELETE CASCADE
 );
-CREATE INDEX IF NOT EXISTS harness_wiki_doc_terms ON harness_wiki_terms(owner,id);
+CREATE INDEX IF NOT EXISTS harness_wiki_lookup ON harness_wiki_terms(owner,term,id);
 CREATE TABLE IF NOT EXISTS harness_dreams (
  owner TEXT PRIMARY KEY, insights TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS harness_schedules (
  owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, revision BIGINT NOT NULL,
- title TEXT NOT NULL, prompt TEXT NOT NULL, daily_at TEXT NOT NULL, interval_minutes INTEGER NOT NULL,
+ title TEXT NOT NULL, prompt TEXT NOT NULL, cron TEXT NOT NULL,
  enabled BOOLEAN NOT NULL, next_at BIGINT NOT NULL, retry_at BIGINT NOT NULL DEFAULT 0,
  attempts INTEGER NOT NULL DEFAULT 0, last_receipt TEXT NOT NULL DEFAULT '', PRIMARY KEY(owner,agent,id)
 );

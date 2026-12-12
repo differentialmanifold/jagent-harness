@@ -91,7 +91,7 @@
                 :min="1024"
                 :max="10000000"
             /></el-form-item>
-            <el-form-item label="Timeout (seconds)"
+            <el-form-item label="Idle timeout (seconds)"
               ><el-input-number
                 v-model="model.timeoutSeconds"
                 :min="1"

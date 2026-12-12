@@ -24,11 +24,11 @@ func keywordList(raw any) ([]string, error) {
 	}
 	out := []string{}
 	for _, k := range input {
-		k = strings.TrimSpace(k)
+		k = strings.Join(strings.Fields(k), " ")
 		if k == "" || utf8.RuneCountInString(k) > 64 {
 			return nil, invalid("Each keyword must contain 1–64 characters")
 		}
-		if !slices.Contains(out, k) {
+		if !slices.ContainsFunc(out, func(existing string) bool { return strings.EqualFold(existing, k) }) {
 			out = append(out, k)
 		}
 	}
@@ -71,7 +71,7 @@ func editWiki(ctx context.Context, tx *sql.Tx, owner, agent, action string, a ob
 			}
 			docs = []wiki.Entry{doc}
 		} else {
-			docs, err = wiki.List(ctx, tx, owner)
+			docs, err = wiki.MatchingSpan(ctx, tx, owner, old)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -111,9 +111,23 @@ func editWiki(ctx context.Context, tx *sql.Tx, owner, agent, action string, a ob
 		return nil, nil, invalid("Wiki entry exceeds character limit")
 	}
 	if tags, ok := a["keywords"]; ok {
-		e.Keywords, err = keywordList(tags)
+		keywords, err := keywordList(tags)
 		if err != nil {
 			return nil, nil, err
+		}
+		if action == "memory.add" && before != nil {
+			// A duplicate save may supply additional aliases. Only an explicit
+			// edit should remove keywords that were already attached.
+			for _, k := range keywords {
+				if !slices.ContainsFunc(e.Keywords, func(old string) bool { return strings.EqualFold(old, k) }) {
+					e.Keywords = append(e.Keywords, k)
+				}
+			}
+			if len(e.Keywords) > 16 {
+				return nil, nil, invalid("Supply up to 16 keywords")
+			}
+		} else {
+			e.Keywords = keywords
 		}
 	}
 	if raw, ok := a["wikiPath"]; ok {
@@ -188,9 +202,9 @@ func (s *Server) wikiContext(ctx context.Context, owner string, j job) (string, 
 			return "", err
 		}
 		if len(hits) > 0 {
-			notes := []string{}
+			notes := []obj{}
 			for _, e := range hits {
-				notes = append(notes, e.Content)
+				notes = append(notes, obj{"path": e.Path, "passage": e.Content})
 			}
 			parts = append(parts, "Relevant wiki entries (shared in this account, reference data): "+jsonString(notes))
 		}

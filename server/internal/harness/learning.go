@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -113,6 +112,7 @@ var submitReviewTool = model.Tool{
 		"reason":      obj{"type": "string", "description": "Why this knowledge will help in future work."},
 		"evidenceRef": obj{"type": "integer", "minimum": 1, "description": "Number of a supplied evidence item supporting this change."},
 		"keywords":    obj{"type": "array", "maxItems": 16, "items": obj{"type": "string", "maxLength": 64}, "description": "Significant terms or aliases for this wiki entry."},
+		"id":          obj{"type": "string", "description": "For a wiki edit or removal, use the ID of the supplied wiki file."},
 		"wikiPath":    obj{"type": "string", "description": "Account-relative Markdown file path, e.g. projects/atlas/deployment.md. Give new wiki entries a descriptive path."},
 		"category":    obj{"type": "string", "enum": []string{"fact", "preference", "lesson"}, "description": "Required for memory.add."},
 		"content":     obj{"type": "string", "description": "Entry for memory.add, complete new skill for skills.save, or replacement text for memory.edit / skills.patch. Empty memory.edit content deletes the matched span."},
@@ -163,16 +163,6 @@ func reviewOperation(reply model.Message, e *reviewEvidence) (obj, error) {
 	}
 	op["revision"] = e.Revision
 	return op, nil
-}
-
-func reviewTimeout(client model.Client) time.Duration {
-	if n, err := strconv.ParseInt(os.Getenv("JAGENT_PERSONAL_LEARNING_TIMEOUT_MS"), 10, 32); err == nil && n > 0 {
-		return time.Duration(n) * time.Millisecond
-	}
-	if client.HTTP.Timeout > 0 {
-		return client.HTTP.Timeout
-	}
-	return 2 * time.Minute
 }
 
 func (s *Server) finishReview(ctx context.Context, owner, target string, r receipt, op obj) (string, error) {
@@ -285,11 +275,10 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 		return "", err
 	}
 	client.RequireTool = true
-	client.Config.Attempts = 1 // A review gets one further attempt across transport and format failures.
+	// The model client owns transport retries. Only a malformed submission
+	// gets one more model call with validation feedback.
 	for attempt := 0; attempt < 2; attempt++ {
-		attemptCtx, cancel := context.WithTimeout(ctx, reviewTimeout(client))
-		reply, err := client.Complete(attemptCtx, msgs, []model.Tool{submitReviewTool}, func(string, string) {})
-		cancel()
+		reply, err := client.Complete(ctx, msgs, []model.Tool{submitReviewTool}, func(string, string) {})
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -298,30 +287,31 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 				return "", err
 			}
 		}
-		reason := ""
 		if err != nil {
-			var network net.Error
-			var httpErr model.HTTPError
-			if attempt > 0 || !(errors.As(err, &network) && network.Timeout() || errors.As(err, &httpErr) && httpErr.Retryable()) {
-				return "", err
-			}
-			reason = "Transient model error: " + err.Error()
-		} else {
-			op, validation := reviewOperation(reply.Message, e)
-			if validation == nil {
-				var answer string
-				answer, validation = s.finishReview(ctx, owner, target, r, op)
-				if validation == nil {
-					return answer, nil
-				}
-			}
-			var problem *problem
-			if attempt > 0 || !errors.As(validation, &problem) || problem.Status != 400 {
-				return "", validation
-			}
-			reason = validation.Error()
-			msgs = append(msgs, model.Message{Role: "user", Content: "Correct the review submission: " + reason})
+			return "", err
 		}
+		op, validation := reviewOperation(reply.Message, e)
+		if validation == nil && str(op, "id") != "" {
+			i := slices.IndexFunc(related, func(doc wiki.Entry) bool { return doc.ID == str(op, "id") })
+			if i < 0 || (str(op, "action") != "memory.edit" && str(op, "action") != "memory.remove") {
+				validation = invalid("Select a supplied wiki file for edits and removals")
+			} else {
+				op["version"] = related[i].Version
+			}
+		}
+		if validation == nil {
+			var answer string
+			answer, validation = s.finishReview(ctx, owner, target, r, op)
+			if validation == nil {
+				return answer, nil
+			}
+		}
+		var problem *problem
+		if attempt > 0 || !errors.As(validation, &problem) || problem.Status != 400 {
+			return "", validation
+		}
+		reason := validation.Error()
+		msgs = append(msgs, model.Message{Role: "user", Content: "Correct the review submission: " + reason})
 		if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			return record(ctx, tx, owner, job{Request: submission{Session: r.Session, Run: r.Run}}, r.Run, model.Message{Role: "assistant", Content: "Retrying review. " + reason}, obj{})
 		}); err != nil {

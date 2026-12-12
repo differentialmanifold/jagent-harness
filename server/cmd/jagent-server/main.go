@@ -156,7 +156,7 @@ func providerConfig() (model.Client, error) {
 		cfg.UseExecCredential = true
 		cfg.Key = ""
 	}
-	return model.Client{Config: cfg, ExecAuth: source, HTTP: &http.Client{Timeout: time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"]) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return model.Client{Config: cfg, ExecAuth: source, HTTP: model.NewHTTPClient(time.Duration(settings["JAGENT_MODEL_TIMEOUT_SECONDS"])*time.Second, &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})}, nil
 }
 
 func modelCredentialPath(cfg model.Config) (string, error) {
