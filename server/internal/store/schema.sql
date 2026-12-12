@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS harness_dreams (
 
 CREATE TABLE IF NOT EXISTS harness_schedules (
  owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, revision BIGINT NOT NULL,
- title TEXT NOT NULL, prompt TEXT NOT NULL, daily_at TEXT NOT NULL, interval_minutes INTEGER NOT NULL,
+ title TEXT NOT NULL, prompt TEXT NOT NULL, cron TEXT NOT NULL,
  enabled BOOLEAN NOT NULL, next_at BIGINT NOT NULL, retry_at BIGINT NOT NULL DEFAULT 0,
  attempts INTEGER NOT NULL DEFAULT 0, last_receipt TEXT NOT NULL DEFAULT '', PRIMARY KEY(owner,agent,id)
 );

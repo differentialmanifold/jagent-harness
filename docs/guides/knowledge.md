@@ -44,7 +44,7 @@ Dream also maintains up to 1,200 characters of injected memory. It selects trans
 
 ## Scheduled tasks
 
-Open **Agent Chat → Schedules** to create a daily task at a server-local time or repeat a task every N minutes. Set its instructions, edit its cadence, or pause it. Agents can manage their own schedules through the `schedules` tool. A custom task starts a new conversation under the Agent that owns it. The built-in Dream schedule accepts edits and can be paused. It is protected from deletion.
+Open **Agents → Schedules** to set a task’s instructions, edit its cron expression or pause it. Enter five fields in server time, in the order minute, hour, day of month, month and day of week (0–6, Sunday first). For example, `30 9 * * MON-FRI` runs on weekdays at 09:30 and `*/15 * * * *` runs every quarter hour. Dream defaults to `0 3 * * *`. Agents can manage their own schedules through the `schedules` tool. A custom task starts a new conversation under the Agent that owns it. The built-in Dream schedule accepts edits and can be paused. It is protected from deletion.
 
 After downtime, an overdue schedule runs once when its Agent becomes available. Runs of the same schedule do not overlap. A failed Dream can retry after 15 minutes, up to three attempts before the next scheduled occurrence.
 

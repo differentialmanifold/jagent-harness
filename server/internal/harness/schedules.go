@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
@@ -19,9 +20,12 @@ func (s *Server) scheduleAction(ctx context.Context, owner, agent string, a obj)
 	}
 	var spec schedule.Spec
 	if action != "delete" {
-		if err := json.Unmarshal([]byte(jsonString(a["task"])), &spec); err != nil {
-			return nil, invalid("Invalid schedule")
+		decoder := json.NewDecoder(strings.NewReader(jsonString(a["task"])))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&spec); err != nil {
+			return nil, invalid("Use title, prompt, cron and enabled to define a schedule")
 		}
+		spec.Cron = strings.Join(strings.Fields(spec.Cron), " ")
 	}
 	id := str(a, "id")
 	revision := asInt(a["revision"])
@@ -76,5 +80,5 @@ func (s *Server) dispatchSchedule(ctx context.Context, tx *sql.Tx, exec schedule
 	return r.ID, err
 }
 func ensureDream(ctx context.Context, tx *sql.Tx, owner string) error {
-	return schedule.Create(ctx, tx, owner, mainbot, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", DailyAt: "03:00", Enabled: true}, time.Now())
+	return schedule.Create(ctx, tx, owner, mainbot, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", Cron: "0 3 * * *", Enabled: true}, time.Now())
 }

@@ -141,13 +141,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	}
 }
 
-func TestDreamClockAndValidation(t *testing.T) {
-	zone := time.FixedZone("test", 8*60*60)
-	before := time.Date(2030, 2, 3, 2, 59, 59, 0, zone)
-	next := (schedule.Spec{DailyAt: "03:00"}).Next(before)
-	if next.Sub(before) != time.Second || (schedule.Spec{DailyAt: "03:00"}).Next(next).Day() != 4 {
-		t.Fatal("unexpected nightly schedule")
-	}
+func TestDreamValidation(t *testing.T) {
 	docs := []wiki.Entry{{ID: "known"}}
 	for _, arguments := range []string{`{}`, `{"insights":null}`, `{"insights":"test","entries":[{"id":"other","topic":"test","keywords":[]}]}`, `{"insights":"x","extra":true}`} {
 		msg := model.Message{Calls: []model.Call{{Function: model.Function{Name: dreamTool.Name, Arguments: arguments}}}}
