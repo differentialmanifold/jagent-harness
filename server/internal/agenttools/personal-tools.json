@@ -1,14 +1,14 @@
 [
   {
     "name": "projects",
-    "description": "Create, inspect and advance your own projects on your configured Runner.",
+    "description": "Create, inspect and advance your own projects. Each project runs on its assigned device.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. list: List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work. open: Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Runner is automatic. Set newSession for an independent conversation in an existing project. inspect: Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images. Required: sessionId. attach_images: Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required. Required: sessionId, attachmentIds. send: Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Required: sessionId, text. steer: Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations. Required: sessionId, runId, text. stop: Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification. Required: sessionId, runId.",
+          "description": "Choose an operation. list: List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work. open: Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only mainbot can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project. inspect: Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images. Required: sessionId. attach_images: Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required. Required: sessionId, attachmentIds. send: Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Required: sessionId, text. steer: Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations. Required: sessionId, runId, text. stop: Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification. Required: sessionId, runId.",
           "enum": [
             "list",
             "open",
@@ -18,6 +18,10 @@
             "steer",
             "stop"
           ]
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "For mainbot projects open only. Select a listed device ID when the user requests a particular machine. Existing projects keep their device."
         },
         "projectName": {
           "type": "string",
@@ -120,7 +124,7 @@
       },
       {
         "name": "open",
-        "description": "Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Runner is automatic. Set newSession for an independent conversation in an existing project.",
+        "description": "Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only mainbot can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project.",
         "enabled": true,
         "disabledKeys": [
           "projects_create",
@@ -178,7 +182,7 @@
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. discover: Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Conversations are not exposed. The account wiki is shared and is read with the memory tool. create: Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared across Agents in this account. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents. Required: name, description. send: Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal. Required: agentId, text. inspect: Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning. Required: agentId, sessionId.",
+          "description": "Choose an operation. discover: Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentDeviceId for reuse. Conversations are not exposed. The account wiki is shared and is read with the memory tool. create: Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared across Agents in this account. Omit deviceId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents. Required: name, description. send: Send a goal or follow-up asynchronously. Omit sessionId for a new independent delegation; reuse the returned sessionId for follow-ups. Replies wake this conversation automatically; finish this turn instead of polling. Attach taskId to track the goal. Required: agentId, text. inspect: Read replies and execution state for a delegation you initiated. Does not expose unrelated conversations or private reasoning. Required: agentId, sessionId.",
           "enum": [
             "discover",
             "create",
@@ -202,7 +206,7 @@
           "type": "string",
           "description": "Role instructions."
         },
-        "runnerId": {
+        "deviceId": {
           "type": "string",
           "description": "Optional existing Runner ID from discover. Defaults to your bound Runner. Never put a hostname or SSH address here."
         },
@@ -246,7 +250,7 @@
     "actions": [
       {
         "name": "discover",
-        "description": "Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentRunnerId for reuse. Conversations are not exposed. The account wiki is shared and is read with the memory tool.",
+        "description": "Find Agents and registered Runners in this Harness by purpose, environment or capability. Returns your currentDeviceId for reuse. Conversations are not exposed. The account wiki is shared and is read with the memory tool.",
         "enabled": true,
         "disabledKeys": [
           "agents_discover"
@@ -254,7 +258,7 @@
       },
       {
         "name": "create",
-        "description": "Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared across Agents in this account. Omit runnerId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents.",
+        "description": "Create a persistent Agent in this Harness for a separate role or project ownership. Wiki entries are shared across Agents in this account. Omit deviceId to share your current Runner; pass a registered Runner ID for another machine. Multiple Agents can share a Runner with separately allocated project directories. This does not start a Runner, install software or log into an SSH host. Models are selected per run, not bound to Agents.",
         "enabled": true,
         "disabledKeys": [
           "agents_create"

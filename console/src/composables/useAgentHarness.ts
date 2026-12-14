@@ -30,7 +30,7 @@ import { addDraftImages, removeDraftImage } from '../chat/attachments.ts'
 import { createSessionObserver } from '../chat/observer.ts'
 import { useProjectDirectory } from './useProjectDirectory.ts'
 
-export function useAgentHarness({ autoStart = true } = {}) {
+export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } = {}) {
   const projectOwner = ref('')
   const sessions = ref<Session[]>([])
   const currentSession = ref<Session | null>(null)
@@ -66,10 +66,11 @@ export function useAgentHarness({ autoStart = true } = {}) {
 
   const sessionCollectionUrl = () => '/api/v1/sessions' + (projectOwner.value ? '?ownerAgentId=' + encodeURIComponent(projectOwner.value) : '')
   const directory = useProjectDirectory({
+    originDeviceId,
     currentSession, sessions, anyRunning, sessionCollectionUrl, loadSessions,
     selectSession, clearSelection, isRunning: id => runtimeState(id).running, forgetSession: id => sessionRuntimeStates.delete(id),
   })
-  const { loadRunners, firstVisibleSession, currentProjectLabel, shouldAutoNameChat, renameChatFromPrompt, ...projectControls } = directory
+  const { loadDevices, firstVisibleSession, currentProjectLabel, shouldAutoNameChat, renameChatFromPrompt, ...projectControls } = directory
 
   const providerLabel = computed(() => {
     if (!provider.value) return 'Loading runtime'
@@ -124,7 +125,7 @@ export function useAgentHarness({ autoStart = true } = {}) {
   })
 
   async function bootstrap() {
-    await Promise.all([loadProvider(), loadSessions(), loadRunners()])
+    await Promise.all([loadProvider(), loadSessions(), loadDevices()])
     const first = firstVisibleSession()
     if (!currentSession.value && first) {
       await selectSession(first.sessionId)

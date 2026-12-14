@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRenderer } from 'vue'
+import { createRenderer, ref } from 'vue'
 import { useAgentHarness } from './useAgentHarness.ts'
 
 import type { TestContext } from 'node:test'
@@ -17,12 +17,15 @@ const renderer = createRenderer<object, object>({
 })
 
 function fixture(t: TestContext, historyEvents: object[] = []) {
-  const sessions = ['a', 'b'].map(sessionId => ({ sessionId, title: 'New Chat', runnerId: 'runner' }))
+  const sessions = ['a', 'b'].map(sessionId => ({ sessionId, title: 'New Chat', deviceId: 'desk' }))
   const streams = new Map<string, ChatStream>()
   let finishRename: (() => void) | undefined
   t.mock.method(globalThis, 'fetch', async (url: string, options: { body?: string } = {}) => {
     const body = JSON.parse(options.body || '{}')
     if (url === '/api/v1/sessions/detail') return Response.json({ session: sessions.find(s => s.sessionId === body.sessionId), events: historyEvents })
+    if (url === '/api/v1/devices') return Response.json([
+      { deviceId: 'other', online: true }, { deviceId: 'desk', online: true },
+    ])
     if (url === '/api/v1/sessions') return Response.json(sessions)
     if (url === '/api/v1/sessions/rename') return new Promise(resolve => { finishRename = () => resolve(Response.json(sessions[1])) })
     if (url.endsWith('/inputs')) return Response.json({ inputId: body.inputId, status: 'REJECTED' })
@@ -35,7 +38,7 @@ function fixture(t: TestContext, historyEvents: object[] = []) {
   Object.assign(globalThis, { window: { clearTimeout, clearInterval, localStorage: { getItem() { return null } } } })
   Object.assign(globalThis, { EventSource: class { addEventListener() {} close() {} } })
   let harness!: ReturnType<typeof useAgentHarness>
-  const app = renderer.createApp({ setup() { harness = useAgentHarness({ autoStart: false }); return () => null } })
+  const app = renderer.createApp({ setup() { harness = useAgentHarness({ autoStart: false, originDeviceId: ref('desk') }); return () => null } })
   app.mount({})
   t.after(() => { app.unmount(); globalThis.window = oldWindow; globalThis.EventSource = oldEvents })
   return { harness, streams, finishRename: () => finishRename?.() }
@@ -160,4 +163,10 @@ test('a rejected live input is removed from the queue and restored to the draft'
   sink.enqueue(new TextEncoder().encode('event: response\ndata: {"sessionId":"b","status":"COMPLETED"}\n\n'))
   sink.close()
   await sending
+})
+
+test('new projects prefer the signed-in device even when another device polled more recently', async t => {
+  const { harness } = fixture(t)
+  await harness.openProjectDialog()
+  assert.equal(harness.projectDeviceDraft.value, 'desk')
 })

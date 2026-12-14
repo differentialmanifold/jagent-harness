@@ -14,11 +14,11 @@ func (p agentProfile) toolPolicy() agenttools.Policy {
 	return agenttools.Policy{Mainbot: p.ID == mainbot, Disabled: p.Disabled}
 }
 
-func (s *Server) runnerBindingPrompt(ctx context.Context, owner, runnerID string) (string, error) {
-	if runnerID == "" {
-		return "Runner binding: unbound. Project execution requires a bound Runner.", nil
+func (s *Server) deviceBindingPrompt(ctx context.Context, owner, deviceID string) (string, error) {
+	if deviceID == "" {
+		return "Device binding: unbound. Assign a device for project execution.", nil
 	}
-	r, err := getRunner(ctx, s.db, owner, runnerID)
+	r, err := getDevice(ctx, s.db, owner, deviceID)
 	if err != nil {
 		return "", err
 	}
@@ -29,7 +29,7 @@ func (s *Server) runnerBindingPrompt(ctx context.Context, owner, runnerID string
 	case !r.Online:
 		status = "offline"
 	}
-	return fmt.Sprintf("Bound Runner: %s (name %q, status %s).", runnerID, r.Name, status), nil
+	return fmt.Sprintf("Assigned device: %s (name %q, status %s).", deviceID, r.Name, status), nil
 }
 
 func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, error) {
@@ -47,9 +47,12 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 	}
 	base, _ := bundled.ReadFile("builtin/project-instructions.txt")
 	instructions, _ := bundled.ReadFile("builtin/agent-instructions.txt")
-	binding, err := s.runnerBindingPrompt(ctx, owner, p.Runner)
+	binding, err := s.deviceBindingPrompt(ctx, owner, p.Device)
 	if err != nil {
 		return nil, "", err
+	}
+	if j.OriginDevice != "" {
+		binding += "\nThis request came from device " + j.OriginDevice + "."
 	}
 	taskList, err := s.promptTasks(ctx, owner, p.ID, j.Request.Session)
 	if err != nil {

@@ -1,7 +1,8 @@
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
+import { SshTunnel } from '../dist/ssh.js'
 import { deferred } from '../dist/deferred.js'
-import { AgentRunner, success } from '../dist/index.js'
+import { AgentRunner, codingEnvironment, success } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
@@ -319,28 +320,22 @@ test(
         untrusted,
         (await readFile(sshConfig, 'utf8')).replace(known, join(dir, 'missing-known-hosts')),
       )
-      await assert.rejects(
-        promisify(execFile)(
-          process.execPath,
-          [
-            cli,
-            'runner',
-            '--server',
-            server,
-            '--ssh',
-            'test-harness',
-            '--ssh-config',
-            untrusted,
-            '--credentials',
-            credential,
-            '--no-browser',
-          ],
-          { cwd: dir, env, timeout: 6000 },
-        ),
-        (e) => e instanceof Error && 'code' in e && e.code === 1 && 'stderr' in e && /Host key verification failed/i.test(String(e.stderr)),
-      )
+      const tunnel = new SshTunnel('test-harness', new URL(server), untrusted)
+      try {
+        await assert.rejects(tunnel.exchange('/api/v1/health', {}, undefined, AbortSignal.timeout(6000)),
+          /OpenSSH|hang up|ECONNRESET/i)
+      } finally { tunnel.close() }
       sshArgs.push('--ssh', 'test-harness', '--ssh-config', sshConfig)
     }
+    const local = await AgentRunner.create({
+      ...codingEnvironment(), server, home: join(dir, 'runner'), userId: 'local',
+      ...(sshd && { ssh: 'test-harness', sshConfig }),
+    })
+    try {
+      await local.enroll(async (device, headers) => {
+        await api('devices/enroll', device, { ...headers, Authorization: 'Bearer ' + token })
+      })
+    } finally { await local.close() }
     const runnerLog = start(process.execPath, [
       cli,
       'runner',
@@ -349,15 +344,14 @@ test(
       server,
       '--home',
       join(dir, 'runner'),
-      '--credentials',
-      credential,
+      '--user', 'local',
     ])
     const runner = await until(async () => {
       runnerLog()
-      const row = (await api('runners')).find((r: WireRow) => r.online && r.runtime === 'node')
+      const row = (await api('devices')).find((r: WireRow) => r.online && r.runtime === 'node')
       if (!row) return
       assert.equal(row.tools, undefined)
-      return api('runners/' + row.runnerId)
+      return api('devices/' + row.deviceId)
     })
     for (const path of ['source/manifest', 'source/archive'])
       assert.equal((await fetch(server + '/api/v1/' + path)).status, 401)
@@ -393,20 +387,11 @@ test(
     assert.equal(runner.version, version.trim())
     const names = runner.tools.map((t: WireRow) => t.name).sort()
     assert.deepEqual(names, ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write'])
-    const { stdout: link } = await promisify(execFile)(
-      process.execPath,
-      [cli, 'open', '--link', '--console', server],
-      {
-        env,
-        cwd: dir,
-      },
-    )
-    assert.ok(link.trim().startsWith(server + '/#jagent-ticket=jht_'))
-    assert.ok(!link.includes(token))
+    const { ticket } = await api('access/sessions/link', {})
     const cookie = await fetch(server + '/api/v1/access/exchange', {
       method: 'POST',
       headers: { 'X-JAgent-Console': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticket: link.trim().split('#jagent-ticket=')[1] }),
+      body: JSON.stringify({ ticket }),
     })
     assert.equal(cookie.status, 200)
     const status = await fetch(server + '/api/v1/access/status', {
@@ -414,12 +399,12 @@ test(
     })
     assert.equal((await status.json()).mainbotOnline, true)
     const listing = await api(
-      'runners/' + runner.runnerId + '/workspaces?path=' + encodeURIComponent(dir),
+      'devices/' + runner.deviceId + '/workspaces?path=' + encodeURIComponent(dir),
     )
     assert.ok(listing.directories.some((p: string) => p.endsWith('runner')))
     const sessions = await Promise.all(
       ['Slow', 'Fast'].map((title) =>
-        api('sessions', { title, projectName: title, runnerId: runner.runnerId, workspacePath: dir }),
+        api('sessions', { title, projectName: title, deviceId: runner.deviceId, workspacePath: dir }),
       ),
     )
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
@@ -428,7 +413,7 @@ test(
     const snapshotSession = await api('sessions', {
       title: 'Snapshot',
       projectName: 'Snapshot',
-      runnerId: runner.runnerId,
+      deviceId: runner.deviceId,
       workspacePath: dir,
     })
     const side = Buffer.alloc(20 * 1024 * 1024, 97)
@@ -506,7 +491,7 @@ test(
     const submit = (sessionId: string, content: string, stream: boolean) =>
       api('chat', { sessionId, messages: [{ role: 'user', content }], stream })
     const sourceProject = await api('sessions', {
-      title: 'Inspect Console', projectName: 'Harness source', runnerId: environment.runnerId,
+      title: 'Inspect Console', projectName: 'Harness source', deviceId: environment.deviceId,
       workspacePath: environment.sourceWorkspace,
     })
     const inspection = await submit(sourceProject.sessionId, 'inspect console source', false)
@@ -531,7 +516,8 @@ test(
     const registered = deferred<void>()
     const device = await AgentRunner.create({
       server,
-      token,
+      userId: 'local',
+      runnerType: 'clock',
       home: join(dir, 'device'),
       onRegistered: () => registered.resolve(),
       tools: [
@@ -550,16 +536,24 @@ test(
         },
       ],
     })
+    await device.enroll(async (descriptor, headers) => {
+      const response = await fetch(server + '/api/v1/devices/enroll', {
+        method: 'POST', headers: { ...headers, Cookie: cookie.headers.get('set-cookie')!.split(';')[0] },
+        body: JSON.stringify(descriptor),
+      })
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).deviceId, device.identity.deviceId)
+    })
     const serving = device.serve()
     try {
       await registered.promise
-      const online = (await api('runners')).filter((r: WireRow) => r.online).map((r: WireRow) => r.runnerId)
-      assert.ok(online.includes(device.identity.runnerId) && online.includes(runner.runnerId))
-      assert.notEqual(device.identity.runnerId, runner.runnerId)
+      const online = (await api('devices')).filter((r: WireRow) => r.online).map((r: WireRow) => r.deviceId)
+      assert.ok(online.includes(device.identity.deviceId) && online.includes(runner.deviceId))
+      assert.notEqual(device.identity.deviceId, runner.deviceId)
       const session = await api('sessions', {
         title: 'Device',
         projectName: 'Device',
-        runnerId: device.identity.runnerId,
+        deviceId: device.identity.deviceId,
       })
       assert.ok(!session.workspacePath)
       const result = await submit(session.sessionId, 'device clock', false)

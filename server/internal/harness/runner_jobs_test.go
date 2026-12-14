@@ -12,11 +12,11 @@ import (
 func TestRunnerPollBatchesCancellations(t *testing.T) {
 	f := newAuthFixture(t)
 	c := &request{Request: httptest.NewRequestWithContext(t.Context(), "GET", "/poll", nil), user: store.User{ID: "local"}}
-	add := func(owner, runner, run, phase string, cancelled bool) {
+	add := func(owner, device, run, phase string, cancelled bool) {
 		t.Helper()
-		j := job{Runner: runner, Request: submission{Run: run, Session: run}}
-		if _, err := f.db.Exec(`INSERT INTO harness_runs(owner,id,session,runner,phase,cancelled,job,response,pending,started_at)
-			VALUES($1,$2,$2,$3,$4,$5,$6,'','[]',0)`, owner, run, runner, phase, cancelled, jsonString(j)); err != nil {
+		j := job{Device: device, Request: submission{Run: run, Session: run}}
+		if _, err := f.db.Exec(`INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at)
+			VALUES($1,$2,$2,$3,$4,$5,$6,'','[]',0)`, owner, run, device, phase, cancelled, jsonString(j)); err != nil {
 			t.Fatal(err)
 		}
 	}

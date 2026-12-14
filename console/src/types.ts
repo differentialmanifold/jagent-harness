@@ -59,8 +59,10 @@ export interface PendingInput {
   sequence: number
 }
 
-export interface Runner {
-  runnerId: string
+export interface Device {
+  runnerType?: string
+  revoked?: boolean
+  deviceId: string
   name: string
   online: boolean
   hidden?: boolean
@@ -74,7 +76,7 @@ export interface Runner {
   workspaces?: boolean
 }
 
-export interface RunnerDetail extends Runner {
+export interface DeviceDetail extends Device {
   buildRevision?: string
   protocolVersion?: string
   harnessSourceWorkspace?: string
@@ -88,7 +90,7 @@ export interface Session {
   title: string
   projectName?: string
   projectId?: string
-  runnerId?: string
+  deviceId?: string
   workspacePath?: string
   running?: boolean
   latestTurnFailed?: boolean
@@ -100,7 +102,7 @@ export interface Project {
   projectId: string
   projectName: string
   workspacePath?: string
-  runnerId?: string
+  deviceId?: string
   name: string
   pathLabel: string
   sessions: Session[]
@@ -112,7 +114,7 @@ export interface Agent {
   description: string
   enabled: boolean
   revision: number
-  runnerId?: string
+  deviceId?: string
   sourceWorkspace?: string
   instructions: string
   disabledTools: string[]

@@ -6,17 +6,9 @@
   <main v-else class="access-welcome">
     <section>
       <span class="access-brand">JAgentHarness</span>
-      <h1>{{ checking ? 'Connecting to your workspace' : authenticated ? 'Waiting for mainbot' : 'Connect to your workspace' }}</h1>
-      <p>{{ message || linkError || (authenticated ? 'Start the Runner bound to your mainbot. This page will open automatically when it reconnects.' : 'Approve this browser from the machine running your Runner.') }}</p>
-      <p class="access-hint">{{ authenticated ? `Signed in as ${userName}. Your sign-in is retained while mainbot is offline.` : 'You can also open a fresh link from jagent open --link or from System Settings → Devices on a signed-in browser.' }}</p>
-      <div v-if="!checking && !authenticated && !message" class="pair-controls">
-        <template v-if="pair">
-          <p>Run this command on your Runner machine and confirm the code. This page opens automatically after approval.</p>
-          <code class="pair-command">jagent pair {{ pair.code }}</code>
-          <p class="access-hint">Expires at {{ new Date(pair.expiresAt).toLocaleTimeString() }}.</p>
-        </template>
-        <button v-else class="access-refresh pair-start" :disabled="starting" @click="startPair">{{ starting ? 'Requesting code…' : 'Pair with a Runner' }}</button>
-      </div>
+      <h1>{{ checking ? 'Connecting to your workspace' : 'Connect to your workspace' }}</h1>
+      <p>{{ message || linkError || 'Sign in with a one-time link.' }}</p>
+      <p class="access-hint">Get a link from System Settings → Login Sessions in a signed-in Console or ask your Harness operator for one.</p>
       <button class="access-refresh" :disabled="manualCheck || checking" @click="checkConnection">{{ manualCheck ? 'Checking…' : 'Check connection' }}</button>
       <p role="status" aria-live="polite" class="access-hint">{{ feedback }}</p>
     </section>
@@ -29,53 +21,14 @@ import { ref, provide, onMounted, onUnmounted } from 'vue'
 import App from './App.vue'
 import { setStorageUser } from './utils/storage.ts'
 const ready = ref(false), checking = ref(true), insecure = ref(false), userId = ref(''), message = ref('')
-const authenticated = ref(false), userName = ref(''), personalAccess = ref(true)
+const personalAccess = ref(true)
 const manualCheck = ref(false), feedback = ref(''), linkError = ref('')
 provide('personalAccess', personalAccess)
+const originDeviceId = ref('')
+provide('originDeviceId', originDeviceId)
 let timer: ReturnType<typeof setInterval>
 let pending: Promise<void> | null = null
 let disposed = false
-const pair = ref<{ code: string; expiresAt: number } | null>(null), starting = ref(false)
-let pollTimer: ReturnType<typeof setTimeout>
-async function pairRequest(action: string, body: object) {
-  const response = await fetch('/api/v1/access/pair/' + action, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' },
-    body: JSON.stringify(body), cache: 'no-store'
-  })
-  const result = await response.json()
-  if (!response.ok) throw Object.assign(new Error(result.message || 'Pairing failed. Try again.'), { status: response.status })
-  return result
-}
-async function startPair() {
-  starting.value = true
-  feedback.value = ''
-  try {
-    const challenge = await pairRequest('start', {})
-    if (disposed || authenticated.value) return
-    pair.value = challenge
-    async function poll() {
-      if (disposed || authenticated.value || !pair.value) return
-      try {
-        if (Date.now() >= challenge.expiresAt) throw Object.assign(new Error('Pairing code expired. Request a new code.'), { status: 410 })
-        const result = await pairRequest('poll', { claim: challenge.claim })
-        if (disposed) return
-        if (result.accepted) {
-          pair.value = null
-          feedback.value = ''
-          if (pending) await pending
-          await refresh()
-          return
-        }
-      } catch (error) {
-        feedback.value = errorText(error)
-        if (error instanceof Error && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500) { pair.value = null; return }
-      }
-      if (!disposed) pollTimer = setTimeout(poll, 2000)
-    }
-    pollTimer = setTimeout(poll, 2000)
-  } catch (error) { feedback.value = errorText(error) }
-  finally { starting.value = false }
-}
 function refresh() {
   if (!pending) pending = loadStatus().finally(() => { pending = null })
   return pending
@@ -88,14 +41,11 @@ async function loadStatus() {
     const status = await response.json()
     if (disposed) return
     message.value = ''
-    authenticated.value = Boolean(status.authenticated)
-    ready.value = authenticated.value && Boolean(status.mainbotOnline)
-    if (authenticated.value) {
-      pair.value = null
-      clearTimeout(pollTimer)
+    ready.value = Boolean(status.authenticated)
+    originDeviceId.value = status.originDeviceId || ''
+    if (ready.value) {
       setStorageUser(status.user.userId)
       userId.value = status.user.userId
-      userName.value = status.user.name
       insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
       linkError.value = ''
     }
@@ -109,7 +59,6 @@ async function checkConnection() {
     await refresh()
     if (!disposed && !ready.value) {
       feedback.value = message.value ? 'Connection check failed. Try again when the Harness is reachable.'
-        : authenticated.value ? 'Harness is reachable. Your mainbot Runner is still offline.'
           : 'Harness is reachable. This browser is not signed in.'
     }
   } finally { manualCheck.value = false }
@@ -134,7 +83,7 @@ onMounted(async () => {
   await connect()
   if (!disposed) timer = setInterval(refresh, 3000)
 })
-onUnmounted(() => { disposed = true; clearTimeout(pollTimer); clearInterval(timer); window.removeEventListener('hashchange', connect) })
+onUnmounted(() => { disposed = true; clearInterval(timer); window.removeEventListener('hashchange', connect) })
 </script>
 
 <style scoped>
@@ -148,6 +97,4 @@ onUnmounted(() => { disposed = true; clearTimeout(pollTimer); clearInterval(time
 .access-welcome p { line-height: 1.7; color: #536174; }
 .access-hint { font-size: 14px; }
 .access-refresh { margin-top: 12px; padding: 10px 16px; background: #fff; border: 1px solid #d0d5dd; border-radius: 8px; color: #344054; cursor: pointer; font: inherit; }
-.pair-command { display: inline-block; padding: 10px 14px; background: #eef2f7; border-radius: 6px; user-select: all; }
-.pair-start { background: #2563eb; border-color: #2563eb; color: white; }
 </style>

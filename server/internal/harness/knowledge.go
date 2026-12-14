@@ -365,12 +365,12 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			return nil, err
 		}
 		j.Workspace = ss.Workspace
-		if ss.Runner != "" {
+		if ss.Device != "" {
 			p, err := getProject(c.Context(), s.db, c.id(), ss.Project)
 			if err != nil {
 				return nil, err
 			}
-			r, err := getRunner(c.Context(), s.db, c.id(), ss.Runner)
+			r, err := getDevice(c.Context(), s.db, c.id(), ss.Device)
 			if err != nil {
 				return nil, err
 			}
@@ -429,7 +429,7 @@ func (s *Server) contextInfo(c *request) (any, error) {
 	for _, t := range catalog {
 		target := "server"
 		if slices.ContainsFunc(j.Request.Tools, func(r model.Tool) bool { return r.Name == t.Name }) {
-			target = "runner"
+			target = "device"
 		}
 		tools = append(tools, obj{"name": t.Name, "description": t.Description, "parametersSchema": t.Parameters, "enabled": true, "executionTarget": target})
 	}

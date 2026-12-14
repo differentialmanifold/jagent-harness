@@ -57,7 +57,7 @@
             <ul class="tool-list">
               <li v-for="tool in tools" :key="tool.name">
                 <strong>{{ tool.name }}</strong>
-                <el-tag size="small">{{ tool.executionTarget === 'runner' ? 'Runner' : 'Server' }}</el-tag>
+                <el-tag size="small">{{ tool.executionTarget === 'device' ? 'Device' : 'Server' }}</el-tag>
                 <details><summary>Input schema</summary><pre>{{ JSON.stringify(tool.parametersSchema, null, 2) }}</pre></details>
                 <span>{{ tool.description }}</span>
               </li>

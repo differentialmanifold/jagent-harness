@@ -1,6 +1,6 @@
 {
   "projectId": "project_example",
-  "runnerId": "runner_linux",
+  "deviceId": "runner_linux",
   "workspace": "/srv/project",
   "enabledTools": [
     "read"

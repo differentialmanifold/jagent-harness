@@ -12,8 +12,10 @@ Once the package is published to your configured npm registry, run this on the m
 
 ```sh
 npm install --global jagent
-jagent runner --server https://harness.example.com --credentials /path/to/user.env
+jagent runner --server https://harness.example.com
 ```
+
+On first launch, enter the terminal code in **System Settings → My Devices → Add device** in a signed-in Console. Review the tools and approve. Check the account in the terminal and type `yes`. The device then reconnects with its own locally generated credential.
 
 Before publication or in an isolated network, install a supplied tarball with `npm install --global /path/to/jagent-0.2.1.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
 
@@ -22,12 +24,12 @@ Before publication or in an isolated network, install a supplied tarball with `n
 When the Harness listens on the SSH host's default loopback address, start the Runner with:
 
 ```sh
-jagent runner --ssh deploy@harness.example.com --credentials /path/to/user.env
+jagent runner --ssh deploy@harness.example.com
 ```
 
-For a gateway, add the Harness address as seen **from the gateway**, for example `--server https://harness.internal`. The system OpenSSH client must be on PATH, and the SSH server must allow TCP forwarding to that destination. SSH verifies the host key; unattended runs need a trusted host key and a working key or SSH agent. The Harness still authenticates the user credential. Use `jagent open --console https://console.example.com` to sign in to a browser-accessible frontend.
+For a gateway, add the Harness address as seen **from the gateway**, for example `--server https://harness.internal`. The system OpenSSH client must be on PATH, and the SSH server must allow TCP forwarding to that destination. SSH verifies the host key; unattended runs need a trusted host key and a working key or SSH agent. Use `--console` to display a browser-accessible Console URL.
 
-An SSH config alias works with `--ssh`; set `Port`, `IdentityFile` or `ProxyJump` in that entry. Use `--ssh-config <file>` for another config file. The SDK equivalents are `ssh` and `sshConfig` on `AgentRunner.create`. Keep the same SSH alias, config path, Harness origin and home to reuse this Runner's identity. After registering with a credential file, `jagent runner`, `open`, `pair` and `recover` can reuse the saved profile.
+An SSH config alias works with `--ssh`; set `Port`, `IdentityFile` or `ProxyJump` in that entry. Use `--ssh-config <file>` for another config file. The SDK equivalents are `ssh` and `sshConfig` on `AgentRunner.create`. Keep the same SSH alias, config path, Harness origin and home to reuse this Runner's identity. After pairing, `jagent runner` and `jagent recover` reuse the saved profile.
 
 ## Use the CLI
 
@@ -35,17 +37,16 @@ An SSH config alias works with `--ssh`; set `Port`, `IdentityFile` or `ProxyJump
 | --- | --- |
 | `jagent version` | Print the installed Runner version. Works offline. |
 | `jagent runner` | Start the Runner using its saved connection. |
-| `jagent open --link` | Print a single-use Console sign-in link. |
-| `jagent pair <code>` | Confirm another browser from the Runner's terminal. |
+| `jagent runner --enroll` | Pair the device again. |
 | `jagent recover --session <id>` | Return recorded results for an interrupted run after stopping the serving Runner. |
 
 A Runner keeps its identity, job receipts and tool results under `~/.jagent-runner`, separated by server and user. The Harness owns the SQLite or PostgreSQL database. Runner machines need filesystem access to their workspaces and outbound HTTP(S) access to the Harness. Use HTTPS on untrusted networks.
 
-Use `--home` for another identity, `--name` and `--description` for its Console listing, or `--console` for a separate Console URL. When several profiles match, `--profile <id>` selects the ID printed at registration. After registration, a lost poll triggers re-registration with the same identity and backoff up to 60 seconds, including after a laptop wakes. An idle Runner exits after 24 hours of continuous disconnection by default. Set `--idle-disconnect-timeout <seconds>` to change this. The credential, server and timeout environment variables match the [configuration reference](../../QUICK_START.md#configuration-reference).
+Use `--home` for another identity, `--name` and `--description` for its Console listing, or `--console` for a separate Console URL. When several profiles match, `--profile <id>` selects the ID printed at registration. After registration, a lost poll triggers re-registration with the same identity and backoff up to 60 seconds, including after a laptop wakes. An idle Runner exits after 24 hours of continuous disconnection by default. Set `--idle-disconnect-timeout <seconds>` to change this. The server and timeout environment variables match the [configuration reference](../../QUICK_START.md#configuration-reference).
 
 ## Check a Runner and recover results
 
-Open **System Settings → Runners**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed** to restore it.
+Open **System Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed** to restore it.
 
 The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 
@@ -56,12 +57,11 @@ The package exports a typed SDK. Supply the tools available on the device. Add `
 ```ts
 import { AgentRunner, success } from 'jagent'
 
-const { JAGENT_SERVER_URL: server, JAGENT_USER_TOKEN: token } = process.env
-if (!server || !token) throw new Error('Set JAGENT_SERVER_URL and JAGENT_USER_TOKEN')
-
+// The embedding app supplies its signed-in account and authenticated fetch.
 const runner = await AgentRunner.create({
   server,
-  token,
+  userId,
+  runnerType: 'clock',
   name: 'Device clock',
   tools: [{
     name: 'clock',
@@ -70,6 +70,15 @@ const runner = await AgentRunner.create({
     execute: () => success(new Date().toISOString())
   }]
 })
+if (!runner.identity.secret) {
+  await runner.enroll(async (device, headers) => {
+    const response = await signedInFetch(server + '/api/v1/devices/enroll', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(device), redirect: 'error'
+    })
+    if (!response.ok) throw new Error('Device enrollment failed')
+  })
+}
 process.once('SIGINT', () => runner.stop())
 await runner.serve()
 ```

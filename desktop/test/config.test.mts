@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { initialProfile, readToken, serverOrigin, workerEnvironment } from '../src/config.ts'
+import { initialProfile, parseLoginLink, serverOrigin, workerEnvironment } from '../src/config.ts'
 
 test('Harness connections use a single HTTP(S) origin', () => {
   assert.equal(serverOrigin('http://localhost:18181/'), 'http://localhost:18181')
@@ -14,22 +14,22 @@ test('Harness connections use a single HTTP(S) origin', () => {
   }
 })
 
-test('credentials stay tied to the saved origin and outside the shell environment', async t => {
+test('Sessions stay tied to the saved origin and outside the shell environment', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jagent config '))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const path = join(dir, 'connection.json')
-  const profile = { server: 'https://example.org', credentials: join(dir, 'user.env') }
+  const profile = { server: 'https://example.org', user: 'local', deviceId: 'device_one' }
   assert.equal(await initialProfile({}, path), undefined)
   await writeFile(path, JSON.stringify(profile))
   assert.deepEqual(await initialProfile({}, path), profile)
   assert.deepEqual(await initialProfile({ JAGENT_SERVER_URL: profile.server }, path), profile)
   assert.equal(await initialProfile({ JAGENT_SERVER_URL: 'https://other.example.org' }, path), undefined)
-  await writeFile(profile.credentials, 'JAGENT_USER_TOKEN="issued"\n')
-  assert.equal(await readToken(profile.credentials), 'issued')
-  await writeFile(profile.credentials, 'JAGENT_MODEL=unused\n')
-  await assert.rejects(readToken(profile.credentials), /JAGENT_USER_TOKEN/)
+  const ticket = 'jht_' + 'a'.repeat(43)
+  assert.deepEqual(parseLoginLink(profile.server + '/#jagent-ticket=' + ticket), { server: profile.server, ticket })
+  for (const invalid of ['https://example.org/?jagent-ticket=' + ticket, 'https://x@y/#jagent-ticket=' + ticket, 'file:///#jagent-ticket=' + ticket])
+    assert.throws(() => parseLoginLink(invalid))
   assert.deepEqual(workerEnvironment({
-    PATH: '/bin', JAGENT_USER_TOKEN: 'private', JAGENT_USER_CREDENTIALS: profile.credentials,
+    PATH: '/bin', JAGENT_USER_TOKEN: 'private', JAGENT_LOGIN_LINK: ticket,
     JAGENT_LOCAL_TOKEN_FILE: 'file', JAGENT_DATASOURCE_PASSWORD: 'pw', JAGENT_OPENAI_API_KEY: 'key',
   }), { PATH: '/bin' })
 })

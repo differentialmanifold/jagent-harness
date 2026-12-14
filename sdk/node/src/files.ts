@@ -68,7 +68,7 @@ export async function lease(dir: string) {
 }
 
 export interface Identity {
-  runnerId: string
+  deviceId: string
   secret: string
   server: string
 }

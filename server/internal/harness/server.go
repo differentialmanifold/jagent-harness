@@ -31,17 +31,17 @@ type Server struct {
 	cors       map[string]bool
 	compaction contextPolicy
 	mcp        map[string]cachedMCP
-	runnerMux  *http.ServeMux
-	db         *sql.DB
-	model      model.Client
-	mux        *http.ServeMux
-	ctx        context.Context
-	mu         sync.Mutex
-	waiting    map[string]chan struct{}
-	lookups    map[string]*lookup
-	running    map[string]context.CancelFunc
-	wg         sync.WaitGroup
-	Source     Source
+
+	db      *sql.DB
+	model   model.Client
+	mux     *http.ServeMux
+	ctx     context.Context
+	mu      sync.Mutex
+	waiting map[string]chan struct{}
+	lookups map[string]*lookup
+	running map[string]context.CancelFunc
+	wg      sync.WaitGroup
+	Source  Source
 }
 type Source struct {
 	Archive                   []byte
@@ -65,7 +65,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		}
 		origins[origin] = true
 	}
-	s := &Server{bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), runnerMux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
+	s := &Server{bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
 	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
 	if err := s.interruptAbandoned(ctx); err != nil {
 		return nil, err
@@ -80,16 +80,17 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	s.personalRoutes()
 	s.scheduleRoutes()
 	s.accessRoutes()
+	s.deviceRoutes()
 	s.runnerRoutes()
 	s.projectRoutes()
 	s.runRoutes()
 	s.route("GET /health", public, func(c *request) (any, error) {
 		return obj{"status": "ok", "model": provider.Config.Model, "provider": "openai-compatible", "store": "sql"}, nil
 	})
-	s.route("GET /source/manifest", business, func(c *request) (any, error) {
+	s.route("GET /source/manifest", deviceRead, func(c *request) (any, error) {
 		return obj{"version": source.Version, "revision": source.Revision, "sha256": source.Digest}, nil
 	})
-	s.route("GET /source/archive", business, func(c *request) (any, error) {
+	s.route("GET /source/archive", deviceRead, func(c *request) (any, error) {
 		c.w.Header().Set("Content-Type", "application/zip")
 		_, err := c.w.Write(source.Archive)
 		return served, err
@@ -117,10 +118,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, pattern := s.mux.Handler(r); pattern == "" {
-		s.runnerMux.ServeHTTP(w, r)
-		return
-	}
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -129,16 +126,18 @@ type access int
 const (
 	public access = iota
 	business
-	account
+	deviceOnly
+	deviceRead // Shared source and device-scoped recovery reads
 	browserOnly
 	bearerOnly
 )
 
 type request struct {
 	*http.Request
-	w              http.ResponseWriter
-	user           store.User
-	cookie, bearer string
+	w                    http.ResponseWriter
+	user                 store.User
+	cookie, bearer       string
+	device, deviceSecret string
 }
 
 func (c *request) id() string { return c.user.ID }
@@ -186,13 +185,14 @@ var served = new(struct{})
 
 func (s *Server) route(pattern string, mode access, fn func(*request) (any, error)) {
 	method, path, _ := strings.Cut(pattern, " ")
-	mux := s.mux
-	if strings.HasPrefix(path, "/runners/{id}") {
-		mux = s.runnerMux
-	}
-	mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if path != "/runners/{id}/runs/{run}/outputs/{digest}" {
+		switch path {
+		case "/device/runs/{run}/outputs/{digest}":
+			// Stream raw tool output directly to disk.
+		case "/devices/pair/start", "/devices/pair/poll":
+			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 16<<10))
+		default:
 			r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
 		}
 		c := &request{Request: r, w: w}
@@ -235,7 +235,17 @@ func (s *Server) authorize(c *request, mode access) error {
 	if k, err := c.Cookie("jagent_session"); err == nil {
 		c.cookie = k.Value
 	}
-	if scheme, token, ok := strings.Cut(c.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+	scheme, token, _ := strings.Cut(c.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "Device") {
+		if mode != deviceOnly && mode != deviceRead {
+			return denied()
+		}
+		return s.authenticateDevice(c, token)
+	}
+	if mode == deviceOnly {
+		return denied()
+	}
+	if strings.EqualFold(scheme, "Bearer") && mode != browserOnly {
 		c.bearer = token
 	}
 	mutation := c.Method != "GET" && c.Method != "HEAD" && c.Method != "OPTIONS"
@@ -257,15 +267,7 @@ func (s *Server) authorize(c *request, mode access) error {
 		return err
 	}
 	c.user = user
-	if mode == business && c.bearer == "" {
-		online, err := s.mainbotOnline(c.Context(), c.id())
-		if err != nil {
-			return err
-		}
-		if !online {
-			return fail(503, "MAINBOT_OFFLINE", "Start the Runner bound to mainbot")
-		}
-	}
+
 	return nil
 }
 
@@ -282,7 +284,7 @@ func (s *Server) requestUser(c *request, mode access) (store.User, error) {
 
 func (s *Server) mainbotOnline(ctx context.Context, user string) (bool, error) {
 	var online bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_mainbot m JOIN harness_runners r ON r.owner=m.owner AND r.id=m.runner_id WHERE m.owner=$1 AND r.last_seen>$2)`, user, time.Now().Add(-65*time.Second).UnixMilli()).Scan(&online)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_mainbot m JOIN harness_devices r ON r.owner=m.owner AND r.id=m.device_id WHERE m.owner=$1 AND r.revoked_at=0 AND r.last_seen>$2)`, user, time.Now().Add(-65*time.Second).UnixMilli()).Scan(&online)
 	return online, err
 }
 

@@ -17,7 +17,7 @@ test(
     const home = await mkdtemp(join(tmpdir(), 'node-journal-'))
     let phase = 0,
       effects = 0,
-      runnerId,
+      deviceId,
       secret: string | string[] | undefined,
       job: object | undefined,
       completed = 0
@@ -37,16 +37,14 @@ test(
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(value))
       }
-      assert.equal(req.headers.authorization, 'Bearer test')
-      if (path === 'access/identity') return json({ userId: 'user1' })
-      if (!secret) secret = req.headers['x-runner-secret']
-      assert.ok(secret)
-      assert.equal(req.headers['x-runner-secret'], secret)
-      if (path === 'runners') {
-        runnerId ??= body.runnerId
-        assert.equal(body.runnerId, runnerId)
+      assert.match(req.headers.authorization!, /^Device [a-f0-9]{64}$/)
+      secret ??= req.headers.authorization
+      assert.equal(req.headers.authorization, secret)
+      if (path === 'device/register') {
+        deviceId ??= body.deviceId
+        assert.equal(body.deviceId, deviceId)
         job = {
-          runnerId,
+          deviceId,
           request: {
             sessionId: pending.sessionId,
             runId: pending.runId,
@@ -69,7 +67,7 @@ test(
         res.once('close', () => clearTimeout(timer))
         return
       }
-      if (path === 'runners/chat') {
+      if (path === 'device/chat') {
         if (body.messages[0].role === 'user') return json(pending)
         const { content, ...envelope } = body.messages[0]
         assert.deepEqual(envelope, { role: 'tool', toolCallId: 'call1', status: 'SUCCEEDED' })
@@ -100,7 +98,7 @@ test(
           ...pending,
           toolCalls: [...pending.toolCalls, { ...pending.toolCalls[0], toolCallId: 'no-record' }],
         })
-      if (path === 'runners/runs/run_test') return json(job)
+      if (path === 'device/runs/run_test') return json(job)
       if (path.endsWith('/recover')) {
         phase = 4
         return json(job)
@@ -113,7 +111,7 @@ test(
     const options = {
       home,
       server: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
-      token: 'test',
+      userId: 'user1',
       tools: [
         {
           name: 'increment',
@@ -126,6 +124,7 @@ test(
       ],
     }
     const runner = await AgentRunner.create(options)
+    await runner.enroll(async () => {})
     t.after(async () => {
       await runner.close()
       server.closeAllConnections()
@@ -145,7 +144,7 @@ test(
 )
 
 test(
-  'an upgrade reuses the bound Runner and job receipt, while a second user gets a separate identity',
+  'a restart reuses the bound Runner and job receipt, while a second user gets a separate identity',
   { timeout: 10000 },
   async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'jagent-upgrade-'))
@@ -154,20 +153,18 @@ test(
       effects = 0
     const runId = 'run_saved',
       sessionId = 'ses_saved',
-      runnerId = 'runner_existing'
+      deviceId = 'device_existing'
     const response = { runId, sessionId, status: 'COMPLETED', answer: 'saved outcome' }
     const wire = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null
       let reply = {}
-      if ((req.url || '').endsWith('/identity'))
-        reply = { userId: req.headers.authorization === 'Bearer first' ? 'local' : 'usr_other' }
-      else if ((req.url || '').includes('/poll?') && !offered) {
+      if ((req.url || '').includes('/poll?') && !offered) {
         offered = true
         reply = {
           job: {
-            runnerId,
+            deviceId,
             request: {
               runId,
               sessionId,
@@ -192,11 +189,11 @@ test(
       await rm(home, { recursive: true, force: true })
     })
     const server = 'http://127.0.0.1:' + (wire.address() as AddressInfo).port
-    const base = join(home, 'servers', createHash('sha256').update(server).digest('hex'))
+    const base = join(home, 'servers', createHash('sha256').update(server).digest('hex'), 'local')
     await mkdir(join(base, 'jobs'), { recursive: true })
     await writeFile(
       join(base, 'config.json'),
-      JSON.stringify({ runnerId, server, secret: 'old-secret' }),
+      JSON.stringify({ deviceId, server, secret: 'old-secret' }),
     )
     await writeFile(join(base, 'jobs', runId + '.json'), JSON.stringify(response))
     const options = {
@@ -204,10 +201,10 @@ test(
       home,
       tools: [{ name: 'clock', parameters: {}, description: 'Clock', execute: () => success(1) }],
     }
-    const first = await AgentRunner.create({ ...options, token: 'first' })
-    const other = await AgentRunner.create({ ...options, token: 'second' })
-    assert.equal(first.identity.runnerId, runnerId)
-    assert.notEqual(other.identity.runnerId, runnerId)
+    const first = await AgentRunner.create({ ...options, userId: 'local' })
+    const other = await AgentRunner.create({ ...options, userId: 'usr_other' })
+    assert.equal(first.identity.deviceId, deviceId)
+    assert.notEqual(other.identity.deviceId, deviceId)
     await other.close()
     const serving = first.serve()
     try {

@@ -16,7 +16,7 @@ Export `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and, if required by the provider
 
 ## Storage and credentials
 
-Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup. The wiki and cron schedule formats require a fresh database or an externally converted schema. Startup does not import older wiki or profile memory.
+Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup. Device enrollment, wiki and cron schedule storage require a fresh database or an externally converted schema. Rebuild all clients and pair devices again. Startup does not import older wiki or profile memory.
 
 Use the executable with `users create`, `list`, `reset`, `revoke` or `link` against the same database. [Access guide](../docs/guides/access.md)
 
@@ -73,6 +73,7 @@ See the [get-only demo](../examples/credential-plugin/README.md) to exercise the
 | Area | Code and responsibilities |
 | --- | --- |
 | Conversation lifecycle | [run.go](internal/harness/run.go) enqueues, stops and finishes runs. [conversation.go](internal/harness/conversation.go) advances model and tool turns |
+| Device enrollment | [devices.go](internal/harness/devices.go) handles pairing, credential authentication and revocation. [Access guide](../docs/guides/access.md) |
 | Runner transport | [runner.go](internal/harness/runner.go) handles registration, availability and workspace requests. [runner_jobs.go](internal/harness/runner_jobs.go) handles claims, cancellations, chat exchanges, completion and recovery |
 | Agent tools | [agenttools](internal/agenttools) embeds the action and management schemas. One policy controls what the model sees and what dispatch accepts. [personal_tools.go](internal/harness/personal_tools.go) routes calls to the project, task, delegation and history handlers |
 | Knowledge and schedules | [wiki](internal/wiki) indexes Markdown and ranks matches. [schedule](internal/schedule) calculates cron occurrences and reserves jobs. [learning.go](internal/harness/learning.go) and [dream.go](internal/harness/dream.go) coordinate reviews and curation |

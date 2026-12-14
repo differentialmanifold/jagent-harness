@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { parseEnv } from 'node:util'
 
 export interface Profile {
   server: string
-  credentials: string
+  user: string
+  deviceId?: string
 }
 
 export function serverOrigin(input: string) {
@@ -17,31 +16,28 @@ export function serverOrigin(input: string) {
 }
 
 export async function initialProfile(env: NodeJS.ProcessEnv, path: string): Promise<Profile | undefined> {
-  if (env.JAGENT_USER_TOKEN || env.JAGENT_USER_CREDENTIALS) {
-    return {
-      server: env.JAGENT_SERVER_URL || 'http://127.0.0.1:18181',
-      credentials: env.JAGENT_USER_CREDENTIALS ? resolve(env.JAGENT_USER_CREDENTIALS) : '',
-    }
-  }
-  // A different server must never inherit the previous server's credential.
   try {
     const saved = JSON.parse(await readFile(path, 'utf8'))
     if (env.JAGENT_SERVER_URL && serverOrigin(env.JAGENT_SERVER_URL) !== saved.server) return
-    if (typeof saved.server === 'string' && typeof saved.credentials === 'string')
-      return { server: saved.server, credentials: saved.credentials }
+    if (typeof saved.server === 'string' && typeof saved.user === 'string')
+      return { server: serverOrigin(saved.server), user: saved.user, ...(saved.deviceId && { deviceId: saved.deviceId }) }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
 }
 
-export async function readToken(file: string) {
-  const token = parseEnv(await readFile(file, 'utf8')).JAGENT_USER_TOKEN
-  if (!token) throw new Error('Choose a Harness credential file containing JAGENT_USER_TOKEN.')
-  return token
-}
-
 export function workerEnvironment(env: NodeJS.ProcessEnv) {
   // The Runner's shell tools inherit its environment.
   return Object.fromEntries(Object.entries(env).filter(([key]) =>
-    !/^JAGENT_(USER_|LOCAL_TOKEN|OPENAI_|MODEL|DATASOURCE|CONFIG_ROOT)/i.test(key)))
+    !/^JAGENT_(USER_|LOGIN_LINK|LOCAL_TOKEN|OPENAI_|MODEL|DATASOURCE|CONFIG_ROOT)/i.test(key)))
+}
+
+// The link itself selects the Harness. Never forward a ticket to a separately
+// typed address or retain the ticket in a saved connection profile.
+export function parseLoginLink(input: string) {
+  const url = new URL(input)
+  const ticket = new URLSearchParams(url.hash.slice(1)).get('jagent-ticket')
+  if (!ticket || !/^jht_[\w-]{43}$/.test(ticket)) throw new Error('Paste a fresh JAgent sign-in link.')
+  url.hash = ''
+  return { server: serverOrigin(url.href), ticket }
 }

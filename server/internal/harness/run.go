@@ -27,6 +27,7 @@ type input struct {
 	Images  []imageRef `json:"images,omitempty"`
 }
 type submission struct {
+	OriginDevice string       `json:"-"`
 	Session      string       `json:"sessionId"`
 	Run          string       `json:"runId"`
 	Model        string       `json:"modelId,omitempty"`
@@ -51,11 +52,12 @@ type response struct {
 	Attachments []string      `json:"attachmentIds,omitempty"`
 }
 type job struct {
+	OriginDevice  string     `json:"originDeviceId,omitempty"`
 	RepairTarget  string     `json:"repairTarget,omitempty"`
 	ResumeContext bool       `json:"resumeContext,omitempty"`
 	OutputLimit   int        `json:"outputLimitBytes,omitempty"`
 	Agent         string     `json:"personalAgentId,omitempty"`
-	Runner        string     `json:"runnerId,omitempty"`
+	Device        string     `json:"deviceId,omitempty"`
 	Workspace     string     `json:"workspace,omitempty"`
 	Request       submission `json:"request"`
 	Status        string     `json:"status"`
@@ -87,21 +89,27 @@ func initial(j job, status string) response {
 	return response{Session: j.Request.Session, Run: j.Request.Run, Status: status, Tools: []call{}}
 }
 func (s *Server) runRoutes() {
-	s.route("POST /runners/{id}/runs/{run}/outputs/{digest}", bearerOnly, s.uploadOutput)
+	s.route("POST /device/runs/{run}/outputs/{digest}", deviceOnly, s.uploadOutput)
 	s.route("POST /chat", business, s.submit)
-	s.route("POST /runners/chat", bearerOnly, s.runnerChat)
-	s.route("POST /runners/{id}/events", bearerOnly, s.runnerEvent)
-	s.route("POST /runners/{id}/complete", bearerOnly, s.completeJob)
-	s.route("POST /runners/{id}/runs/{run}/recover", bearerOnly, s.recoverJob)
-	s.route("GET /runners/runs/{run}", business, func(c *request) (any, error) { return getJob(c.Context(), s.db, c.id(), c.PathValue("run")) })
-	s.route("GET /runners/runs/{run}/events", business, func(c *request) (any, error) {
+	s.route("POST /device/chat", deviceOnly, s.runnerChat)
+	s.route("POST /device/events", deviceOnly, s.runnerEvent)
+	s.route("POST /device/complete", deviceOnly, s.completeJob)
+	s.route("POST /device/runs/{run}/recover", deviceOnly, s.recoverJob)
+	s.route("GET /device/runs/{run}", deviceOnly, func(c *request) (any, error) {
+		j, err := getJob(c.Context(), s.db, c.id(), c.PathValue("run"))
+		if err == nil && j.Device != c.device {
+			return nil, sql.ErrNoRows
+		}
+		return j, err
+	})
+	s.route("GET /runs/{run}/events", business, func(c *request) (any, error) {
 		j, err := getJob(c.Context(), s.db, c.id(), c.PathValue("run"))
 		if err != nil {
 			return nil, err
 		}
 		return s.observe(c, j, true)
 	})
-	s.route("GET /sessions/{id}/state", business, s.state)
+	s.route("GET /sessions/{id}/state", deviceRead, s.state)
 	s.route("POST /runs/{id}/stop", business, s.stop)
 	s.route("POST /runs/{id}/inputs", business, s.steer)
 	s.route("GET /sessions/{id}/events", business, s.sessionEvents)
@@ -130,6 +138,7 @@ func (s *Server) submit(c *request) (any, error) {
 	if !toolName.MatchString(req.Run) {
 		return nil, invalid("Invalid run ID")
 	}
+	req.OriginDevice = c.user.OriginDevice
 	j, err := s.enqueueRun(c.Context(), c.id(), req, "", nil)
 	if err != nil {
 		return nil, err
@@ -160,7 +169,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		if conv != agent {
 			return invalid("Use the personal conversation endpoint for Agent messages")
 		}
-		j = job{Agent: agent, Runner: p.Runner, Workspace: p.Workspace, Status: "RUNNING", Request: req}
+		j = job{OriginDevice: req.OriginDevice, Agent: agent, Device: p.Device, Workspace: p.Workspace, Status: "RUNNING", Request: req}
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT bytes FROM harness_project_output_limits WHERE owner=$1 AND project=$2),$3)", owner, p.ID, defaultOutputLimit).Scan(&j.OutputLimit); err != nil {
 			return err
 		}
@@ -178,13 +187,13 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			}
 		}
 		j.Request.Tools = []model.Tool{}
-		if p.Runner != "" {
-			r, err := getRunner(ctx, tx, owner, p.Runner)
+		if p.Device != "" {
+			r, err := getDevice(ctx, tx, owner, p.Device)
 			if err != nil {
 				return err
 			}
 			if r.Hidden || !r.Online {
-				return fail(409, "RUNNER_OFFLINE", "Runner unavailable")
+				return fail(409, "RUNNER_OFFLINE", "Device unavailable")
 			}
 			j.Status = "QUEUED"
 			j.Request.Stream = true
@@ -202,7 +211,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		if pending {
 			return fail(409, "PENDING_TOOLS", "Resolve pending tool results first")
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,runner,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,$4,$5,false,$6,'','[]',$7) ON CONFLICT DO NOTHING`, owner, req.Run, req.Session, p.Runner, j.Status, jsonString(j), now())
+		res, err := tx.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,$4,$5,false,$6,'','[]',$7) ON CONFLICT DO NOTHING`, owner, req.Run, req.Session, p.Device, j.Status, jsonString(j), now())
 		if err != nil {
 			return err
 		}
@@ -224,7 +233,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 	return j, err
 }
 func (s *Server) startJob(owner string, j job) {
-	if j.Runner == "" {
+	if j.Device == "" {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
@@ -245,7 +254,7 @@ func (s *Server) startJob(owner string, j job) {
 			}
 		}()
 	} else {
-		s.signal(key(owner, "runner", j.Runner))
+		s.signal(key(owner, "device", j.Device))
 	}
 }
 
@@ -300,6 +309,9 @@ func (s *Server) state(c *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.device != "" && j.Device != c.device {
+		return nil, sql.ErrNoRows
+	}
 	if pending != "[]" && !j.Cancelled {
 		r := initial(j, "REQUIRES_ACTION")
 		err = json.Unmarshal([]byte(pending), &r.Tools)
@@ -334,7 +346,7 @@ func (s *Server) stopRun(ctx context.Context, owner, run string) error {
 	if j.Status == "QUEUED" {
 		err = s.finish(ctx, owner, j, initial(j, "CANCELLED"))
 	}
-	s.signal(key(owner, "runner", j.Runner))
+	s.signal(key(owner, "device", j.Device))
 	return err
 }
 func (s *Server) steer(c *request) (any, error) {
@@ -397,7 +409,7 @@ func (s *Server) addInput(ctx context.Context, owner, run, id, content string, i
 
 func (s *Server) interruptAbandoned(ctx context.Context) error {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE phase='RUNNING' AND runner='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)")
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE phase='RUNNING' AND device_id='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)")
 		if err != nil {
 			return err
 		}

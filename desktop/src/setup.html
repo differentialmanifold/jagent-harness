@@ -26,14 +26,14 @@
 <body>
   <main>
     <header><span>&gt;_</span> JAgentHarness</header>
-    <h1>Connect this computer</h1>
-    <p>Choose the credential file issued by a Harness you trust. Its agents can read and edit files and run commands on this computer while the app is open.</p>
-    <form>
-      <label for="server">Harness address</label>
-      <input id="server" type="url" required value="http://127.0.0.1:18181" spellcheck="false">
-      <small hidden>HTTP sends your credentials unencrypted. Use HTTPS for remote access.</small>
-      <button disabled>Choose credential file and connect…</button>
+    <h1>Sign in to JAgent</h1>
+    <p>Get a one-time link from System Settings → Login Sessions → Add browser or from your Harness operator.</p>
+    <form id="login">
+      <label for="link">Sign-in link</label>
+      <input id="link" type="password" required placeholder="Paste your one-time link" autocomplete="off" spellcheck="false">
+      <button disabled>Sign in</button>
     </form>
+    <small hidden>HTTP sends credentials unencrypted. Use HTTPS for remote access.</small>
     <output role="status"></output>
   </main>
 </body>

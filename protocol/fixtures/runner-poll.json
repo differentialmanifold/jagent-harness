@@ -1,6 +1,6 @@
 {
   "job": {
-    "runnerId": "runner_linux",
+    "deviceId": "runner_linux",
     "workspace": "/srv/project",
     "request": {
       "sessionId": "ses_remote",

@@ -50,7 +50,7 @@
       </div>
       <el-empty
         v-if="!agents.length && !loading"
-        description="Waiting for mainbot."
+        description="Loading mainbot…"
         :image-size="70"
       />
     </aside>
@@ -75,8 +75,8 @@
           :before-leave="beforeTabLeave"
         >
           <el-tab-pane label="Chat" name="chat">
-            <el-alert v-if="selectedId === mainbotId && !selected.runnerId"
-              title="mainbot is ready to chat. Start the all-in-one launcher or select a Runner in Configuration to enable project work."
+            <el-alert v-if="selectedId === mainbotId && !selected.deviceId"
+              title="mainbot is ready to chat. Start the all-in-one launcher or add a device in System Settings to enable project work."
               type="info" :closable="false" show-icon />
             <AgentConversation
               :key="selectedId + '/' + (activeConversation?.sessionId || '')"
@@ -181,30 +181,30 @@
                       placeholder="Role, responsibilities, preferences, and boundaries"
                       maxlength="16000"
                   /></el-form-item>
-                  <el-form-item label="Bound Runner">
-                    <select v-model="profile.runnerId" :disabled="!!selected.runnerId">
-                      <option v-if="selected.runnerId && !runners.some(r => r.runnerId === selected?.runnerId)"
-                        :value="selected.runnerId">{{ boundRunner?.name || selected.runnerId }}{{ boundRunner?.hidden ? ' · Removed' : '' }}</option>
+                  <el-form-item label="Assigned device">
+                    <select v-model="profile.deviceId" :disabled="!!selected.deviceId">
+                      <option v-if="selected.deviceId && !devices.some(r => r.deviceId === selected?.deviceId)"
+                        :value="selected.deviceId">{{ boundDevice?.name || selected.deviceId }}{{ boundDevice?.hidden ? ' · Removed' : '' }}</option>
 
                       <option
-                        v-for="runner in runners"
-                        :key="runner.runnerId"
-                        :value="runner.runnerId"
+                        v-for="device in devices"
+                        :key="device.deviceId"
+                        :value="device.deviceId"
                       >
-                        {{ runner.name }} ·
-                        {{ runner.online ? "Online" : "Offline" }}
+                        {{ device.name }} ·
+                        {{ device.online ? "Online" : "Offline" }}
                       </option>
                     </select>
                   </el-form-item>
-                  <el-form-item v-if="selectedId === mainbotId" label="JAgentHarness source directory on Runner">
-                    <el-input v-if="selected.runnerId && !boundRunner" readonly :model-value="boundRunnerError || 'Loading Runner…'" />
-                    <el-input v-else-if="boundRunner?.runnerSourceWorkspace" readonly :model-value="boundRunner.harnessSourceWorkspace || 'Waiting for source sync'" />
-                    <el-input v-else v-model="profile.sourceWorkspace" placeholder="Optional source checkout on this Runner" />
+                  <el-form-item v-if="selectedId === mainbotId" label="JAgentHarness source directory on device">
+                    <el-input v-if="selected.deviceId && !boundDevice" readonly :model-value="boundDeviceError || 'Loading device…'" />
+                    <el-input v-else-if="boundDevice?.runnerSourceWorkspace" readonly :model-value="boundDevice.harnessSourceWorkspace || 'Waiting for source sync'" />
+                    <el-input v-else v-model="profile.sourceWorkspace" placeholder="Optional source checkout on this device" />
                     <p class="personal-muted">mainbot opens this directory as a Project to inspect the Harness and Console source.</p>
                   </el-form-item>
                   <p class="personal-muted">
                     Each new project gets its own directory under this Agent's
-                    default workspace on the Runner.
+                    default workspace on the device.
                     <code v-if="defaultWorkspace">{{ defaultWorkspace }}</code>
                   </p>
                   <el-button type="primary" :loading="busy" @click="saveProfile"
@@ -268,7 +268,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent, AgentTool, EditorPanel, Runner, RunnerDetail, Session, Task } from '../types.ts'
+import type { Agent, AgentTool, EditorPanel, Device, DeviceDetail, Session, Task } from '../types.ts'
 import {
   computed,
   onActivated,
@@ -394,7 +394,7 @@ function chatMissing(id: string) {
   conversations.value = conversations.value.filter(c => c.sessionId !== id);
   error.value = "This chat no longer exists. Choose another chat or start a new one.";
 }
-const boundRunner = ref<RunnerDetail | null>(null), boundRunnerError = ref("");
+const boundDevice = ref<DeviceDetail | null>(null), boundDeviceError = ref("");
 const mainbotId = ref("");
 const orderedAgents = computed(() => [...agents.value].sort((a, b) => Number(b.id === mainbotId.value) - Number(a.id === mainbotId.value)));
 const agents = ref<Agent[]>([]),
@@ -409,8 +409,8 @@ const chatGroups = computed(() => [
 watch(() => activeConversation.value?.internalKind, kind => { if (kind) internalOpen.value = true; });
 const readingPositions = new Map<string, { id: string; offset: number }>();
 const defaultWorkspace = computed(() => {
-  const root = boundRunner.value?.workspaceRoot || runners.value.find(
-    (r) => r.runnerId === profile.value?.runnerId,
+  const root = boundDevice.value?.workspaceRoot || devices.value.find(
+    (r) => r.deviceId === profile.value?.deviceId,
   )?.workspaceRoot;
   return root && selectedId.value
     ? `${root.replace(/[\\/]$/, "")}/agents/${selectedId.value}/`
@@ -426,7 +426,7 @@ const loading = ref(true),
 const profile = ref<Agent | null>(null),
   cards = ref<Task[]>([]),
   projectSessions = ref<Session[]>([]),
-  runners = ref<Runner[]>([]);
+  devices = ref<Device[]>([]);
 const projectGroups = computed(() => {
   const groups = new Map<string, { id: string; name?: string; workspace?: string; sessions: Session[] }>();
   for (const session of projectSessions.value) {
@@ -473,7 +473,7 @@ async function refresh() {
     const [profiles, preferences, machines] = await Promise.all([
       request<Agent[]>(base + "/agents"),
       mainbotId.value ? { mainbotAgentId: mainbotId.value } : request<{ mainbotAgentId: string }>(base + "/defaults"),
-      request<Runner[]>("/api/v1/runners").catch(() => runners.value),
+      request<Device[]>("/api/v1/devices").catch(() => devices.value),
     ]);
     if (!active.value) return;
     mainbotId.value = preferences.mainbotAgentId;
@@ -484,7 +484,7 @@ async function refresh() {
       conversations.value = [];
       profile.value = null;
     }
-    runners.value = machines;
+    devices.value = machines;
     const mainbot = profiles.find(p => p.id === mainbotId.value);
     if (!selectedId.value && mainbot) {
       await selectAgent(mainbot);
@@ -580,8 +580,8 @@ async function saveProfile() {
     let saved = await post<Agent>("/agents", profile.value);
     agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     resetProfile();
-    if (saved.id === mainbotId.value && saved.runnerId && sourceChanged) {
-      saved = await post<Agent>("/mainbot/setup", { runnerId: saved.runnerId, sourceWorkspace: desiredSource });
+    if (saved.id === mainbotId.value && saved.deviceId && sourceChanged) {
+      saved = await post<Agent>("/mainbot/setup", { deviceId: saved.deviceId, sourceWorkspace: desiredSource });
       agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
     }
     resetProfile();
@@ -609,18 +609,18 @@ async function openTaskConversation(id: string) {
   await openAgentConversation(id);
 }
 watch(
-  () => tab.value === "settings" && configTab.value === "general" ? selected.value?.runnerId : null,
+  () => tab.value === "settings" && configTab.value === "general" ? selected.value?.deviceId : null,
   async (id, _, onCleanup) => {
     let current = true;
     onCleanup(() => { current = false });
-    boundRunner.value = null;
-    boundRunnerError.value = "";
+    boundDevice.value = null;
+    boundDeviceError.value = "";
     if (!id) return;
     try {
-      const detail = await request<RunnerDetail>("/api/v1/runners/" + encodeURIComponent(id));
-      if (current) boundRunner.value = detail;
+      const detail = await request<DeviceDetail>("/api/v1/devices/" + encodeURIComponent(id));
+      if (current) boundDevice.value = detail;
     } catch (e) {
-      if (current) boundRunnerError.value = errorText(e);
+      if (current) boundDeviceError.value = errorText(e);
     }
   },
   { immediate: true },

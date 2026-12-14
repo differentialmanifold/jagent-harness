@@ -1,11 +1,10 @@
 package harness
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"net/http"
-	"strings"
+
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
@@ -28,17 +27,13 @@ func (s *Server) accessRoutes() {
 		if err != nil {
 			return nil, err
 		}
+		if user.OriginDevice != "" {
+			result["originDeviceId"] = user.OriginDevice
+		}
 		result["user"] = user
 		result["authenticated"] = true
 		result["mainbotOnline"] = online
 		return result, nil
-	})
-	s.route("POST /access/browser", bearerOnly, func(c *request) (any, error) {
-		id := c.Header.Get("X-Runner-Id")
-		if err := s.runnerAuth(c, id); err != nil {
-			return nil, err
-		}
-		return s.ticket(c, store.Hash(c.bearer))
 	})
 	s.route("POST /access/exchange", public, func(c *request) (any, error) {
 		var body struct{ Ticket string }
@@ -47,31 +42,34 @@ func (s *Server) accessRoutes() {
 		}
 		return s.exchange(c, body.Ticket)
 	})
-	s.route("GET /access/devices", browserOnly, func(c *request) (any, error) {
+	s.route("GET /access/sessions", browserOnly, func(c *request) (any, error) {
 		rows, err := s.db.QueryContext(c.Context(), `SELECT secret_hash,expires_at FROM harness_access WHERE user_id=$1 AND kind='browser' AND expires_at>$2 ORDER BY expires_at DESC`, c.id(), now())
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
-		devices := []obj{}
+		sessions := []obj{}
 		for rows.Next() {
 			var id string
 			var expires int64
 			if err := rows.Scan(&id, &expires); err != nil {
 				return nil, err
 			}
-			devices = append(devices, obj{"id": id, "expiresAt": expires, "current": id == store.Hash(c.cookie)})
+			sessions = append(sessions, obj{"id": id, "expiresAt": expires, "current": id == store.Hash(c.cookie)})
 		}
-		return devices, rows.Err()
+		return sessions, rows.Err()
 	})
-	s.route("POST /access/devices/link", browserOnly, func(c *request) (any, error) {
+	s.route("POST /access/sessions/link", business, func(c *request) (any, error) {
+		if c.bearer != "" {
+			return s.ticket(c, store.Hash(c.bearer))
+		}
 		var hash sql.NullString
 		if err := s.db.QueryRowContext(c.Context(), "SELECT credential_hash FROM harness_access WHERE secret_hash=$1 AND user_id=$2", store.Hash(c.cookie), c.id()).Scan(&hash); err != nil {
 			return nil, err
 		}
 		return s.ticket(c, hash)
 	})
-	s.route("DELETE /access/devices/{id}", browserOnly, func(c *request) (any, error) {
+	s.route("DELETE /access/sessions/{id}", browserOnly, func(c *request) (any, error) {
 		id := c.PathValue("id")
 		_, err := s.db.ExecContext(c.Context(), "DELETE FROM harness_access WHERE secret_hash=$1 AND user_id=$2 AND kind='browser'", id, c.id())
 		if err == nil && id == store.Hash(c.cookie) {
@@ -79,43 +77,14 @@ func (s *Server) accessRoutes() {
 		}
 		return obj{"revoked": true}, err
 	})
-	s.route("POST /access/pair/start", public, s.startPair)
-	s.route("POST /access/pair/info", bearerOnly, s.approvePair)
-	s.route("POST /access/pair/approve", bearerOnly, s.approvePair)
-	s.route("POST /access/pair/poll", public, func(c *request) (any, error) {
-		if err := consoleHeader(c); err != nil {
-			return nil, err
-		}
-		var body struct{ Claim string }
-		if err := c.body(&body); err != nil {
-			return nil, err
-		}
-		if !strings.HasPrefix(body.Claim, "jhp_") || len(body.Claim) != 47 {
-			return nil, pairExpired()
-		}
-		var exists bool
-		err := s.db.QueryRowContext(c.Context(), "SELECT EXISTS(SELECT 1 FROM harness_pairs WHERE claim_hash=$1 AND expires_at>$2)", store.Hash(body.Claim), now()).Scan(&exists)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
-			return obj{"accepted": false}, nil
-		}
-		result, err := s.exchange(c, body.Claim)
-		var p *problem
-		if errors.As(err, &p) && p.Status == 401 {
-			return nil, pairExpired()
-		}
-		return result, err
-	})
 }
+
 func consoleHeader(c *request) error {
 	if c.Header.Get("X-JAgent-Console") != "1" {
 		return fail(403, "CSRF", "Open the Console to sign in")
 	}
 	return nil
 }
-func pairExpired() error { return fail(410, "PAIR_EXPIRED", "Pairing code expired or already used") }
 func setSessionCookie(c *request, value string, age int) {
 	http.SetCookie(c.w, &http.Cookie{Name: "jagent_session", Path: "/", Value: value, HttpOnly: true, Secure: requestScheme(c.Request) == "https", SameSite: http.SameSiteStrictMode, MaxAge: age})
 }
@@ -155,73 +124,4 @@ func (s *Server) exchange(c *request, ticket string) (any, error) {
 	}
 	setSessionCookie(c, secret, int(browserTTL.Seconds()))
 	return obj{"accepted": true}, nil
-}
-func (s *Server) startPair(c *request) (any, error) {
-	if err := consoleHeader(c); err != nil {
-		return nil, err
-	}
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	var random [8]byte
-	rand.Read(random[:])
-	for i, n := range random {
-		random[i] = alphabet[int(n)%len(alphabet)]
-	}
-	code := string(random[:])
-	claim := store.Secret("jhp_")
-	expires := time.Now().Add(5 * time.Minute).UnixMilli()
-	browser := "Browser"
-	for _, b := range []string{"Edg", "Firefox", "Chrome", "Safari"} {
-		if strings.Contains(c.UserAgent(), b+"/") {
-			browser = b
-			if b == "Edg" {
-				browser = "Edge"
-			}
-			break
-		}
-	}
-	err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(c.Context(), "DELETE FROM harness_pairs WHERE expires_at<=$1", now()); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(c.Context(), `INSERT INTO harness_pairs(code,claim_hash,browser,expires_at) SELECT $1,$2,$3,$4 WHERE (SELECT COUNT(*) FROM harness_pairs)<128 ON CONFLICT DO NOTHING`, code, store.Hash(claim), browser, expires)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if n == 0 {
-			return fail(429, "PAIR_BUSY", "Try pairing again in a few minutes")
-		}
-		return err
-	})
-	return obj{"code": code[:4] + "-" + code[4:], "claim": claim, "expiresAt": expires}, err
-}
-func (s *Server) approvePair(c *request) (any, error) {
-	if err := s.runnerAuth(c, c.Header.Get("X-Runner-Id")); err != nil {
-		return nil, err
-	}
-	var body struct{ Code string }
-	if err := c.body(&body); err != nil {
-		return nil, err
-	}
-	code := strings.ToUpper(strings.ReplaceAll(body.Code, "-", ""))
-	var browser string
-	err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-		var claim string
-		var expires int64
-		query := "SELECT browser,claim_hash,expires_at FROM harness_pairs WHERE code=$1 AND expires_at>$2"
-		approve := strings.HasSuffix(c.URL.Path, "/approve")
-		if approve {
-			query = "DELETE FROM harness_pairs WHERE code=$1 AND expires_at>$2 RETURNING browser,claim_hash,expires_at"
-		}
-		err := tx.QueryRowContext(c.Context(), query, code, now()).Scan(&browser, &claim, &expires)
-		if errors.Is(err, sql.ErrNoRows) {
-			return pairExpired()
-		}
-		if err != nil || !approve {
-			return err
-		}
-		_, err = tx.ExecContext(c.Context(), "INSERT INTO harness_access(secret_hash,kind,user_id,credential_hash,expires_at) VALUES ($1,'ticket',$2,$3,$4)", claim, c.id(), store.Hash(c.bearer), expires)
-		return err
-	})
-	return obj{"browser": browser}, err
 }

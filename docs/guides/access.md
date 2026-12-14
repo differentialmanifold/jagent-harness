@@ -2,13 +2,13 @@
 
 [Documentation](../README.md) · [Quick start](../../QUICK_START.md)
 
-Each user has their own mainbot, Agents, Projects, conversations, memory, Skills and settings. A Harness-issued **User Token** identifies the user. No registration form or interactive login is required. A Runner cannot create a user or join another user's space without a valid credential.
+A **Runner** defines the tools an implementation provides. A **device** is one persistent instance of that Runner in a user's account. The CLI on Linux and JAgent Desktop use the same Desktop Runner. A browser login alone creates a session. You can sign in, chat and manage settings before adding your first device.
 
 ## Local startup
 
-`node scripts/start.mts local` starts the server and frontend, then the launcher opens your personal Console automatically. The standard server creates a local identity and writes its credential to `data/go-user.env` on first startup. The local launcher and the npm CLI read that file automatically. Keep the database and credential file across restarts.
+`node scripts/start.mts local` launches the Harness, Console and a local device. The launcher uses the account token in `data/go-user.env` to enroll it and open a one-time sign-in link. Keep this file private on the Harness host. The device reconnects with its own credential.
 
-For separate processes, start the server, frontend, then Runner. Use the repository root as the working directory for a source launch, or set `JAGENT_USER_CREDENTIALS` to the credential file's absolute path.
+For separate processes, start the Harness and Console, [issue a sign-in link](#first-access-without-a-desktop-runner), then pair the device where the files and tools live.
 
 ## Issue a user credential
 
@@ -21,7 +21,7 @@ Run these commands **on the Harness host**, from the same working directory and 
 
 With the prebuilt application, use the extracted executable. For SQLite, point `JAGENT_DATASOURCE_URL` at the same database file as the running Harness. For PostgreSQL, export the same database URL, username and password in this shell. Direct executable commands read the process environment. [Database settings](../../QUICK_START.md#choose-a-database)
 
-The output file contains `JAGENT_USER_TOKEN`. Its permissions are restricted to the owner on POSIX systems. Deliver it privately to the user; do not commit it, paste it into chat, or distribute it with a public package. The server stores a hash, so it cannot display an existing token again.
+The output file contains `JAGENT_USER_TOKEN`. It grants full account API access including issuing login links and enrolling devices. Store it privately on the Harness host. Give the user a one-time sign-in link. The server stores only the token hash.
 
 ## Remote Harness and frontend, local Runner
 
@@ -29,54 +29,29 @@ Host the Console and `/api/` under one public origin. Preserve cookies and the o
 
 At the public ingress, overwrite `X-Forwarded-Proto` with the browser-facing scheme (`http` or `https`). Only the ingress should be able to reach the Harness or any intermediate Console relay in this deployment. The Harness uses a single valid header value, falling back to the connection's TLS state when the header is missing or ambiguous.
 
-On the user's computer, [install the npm CLI](../../QUICK_START.md#use-a-remote-harness), then run:
+On the new computer, [install the matching CLI](../../QUICK_START.md#use-a-remote-harness) and run the following in an interactive terminal.
 
 ```sh
-jagent runner \
-  --server http://harness.example.com \
-  --credentials /path/to/alice.env
+jagent runner --server https://harness.example.com
 ```
 
-The Runner connects outbound. Open the remote Console separately using `jagent open`. If the frontend has a different address from the Harness API origin, add `--console http://console.example.com`; that frontend must proxy `/api/` to the same Harness. Environment equivalents are `JAGENT_SERVER_URL`, `JAGENT_USER_CREDENTIALS` (or `JAGENT_USER_TOKEN`) and `JAGENT_CONSOLE_URL`.
+1. Sign in to the Console. Open **System Settings → My Devices → Add device** and enter the code shown in the terminal. It expires in five minutes.
+2. Check the device name, platform, Runner type and tools. Approve only a connection you initiated.
+3. Check the account name, user ID and server in the terminal. Type `yes` to allow that account to read files, edit them and run commands with your OS permissions.
 
-SSH and direct Runners can serve the same Harness simultaneously. SSH carries Runner API traffic. Browsers reach the Console independently and authenticate with a browser session, including when using a separately forwarded localhost Console.
+The approving session determines the owner and must stay signed in until enrollment finishes. The code alone grants no access. Subsequent starts reuse the saved profile. Use `--profile <id>` if several profiles match. To pair again after revocation, use `jagent runner --enroll` with the same profile and state directory.
 
-The first authorized Runner becomes the user's mainbot environment. Later Runners leave that binding unchanged. Using the same user's token on another machine adds another Runner to the same personal space; different users have different tokens and spaces. Runner state is separated by server and stable user ID. Resetting a token preserves the identity and execution records.
+**My Devices** lists execution environments. Removing an unused device from the list hides it. Revoking one invalidates its credential and cancels outstanding jobs. Its Projects keep their original device assignment. A clean shutdown marks the device offline immediately. An interrupted connection may take up to 65 seconds to appear offline.
 
 ## Access from another browser or device
 
-To switch browsers on the same computer, use **System Settings → Devices → Add device → Copy link** in the signed-in browser, then paste the new link into the other browser within 60 seconds. A loopback Console address works for this. The address bar of an already signed-in page is not a sign-in link. Keep using the hostname in the new link: `localhost` and `127.0.0.1` have separate cookies.
+Choose **System Settings → Login Sessions → Add browser**. Open the single-use link in a browser, scan its QR code, or paste it into Desktop. Use it within 60 seconds. Sessions last up to 30 days. Revoke logins separately from devices.
 
-If you have access to the Runner machine, you can sign in even after every browser session expires:
-
-1. Visit the Console in the desired browser and click **Pair with a Runner**. It displays a command with a five-minute code.
-2. On the machine running your authenticated Runner, execute that command, for example `jagent pair K7MD-P4TX`. Check the browser, code, Harness and user in the terminal, then type `yes`.
-3. Return to the original browser. It signs in automatically and opens the workspace when mainbot is online.
-
-To open another browser on the same machine, `jagent open --link` prints a single-use link valid for 60 seconds. `jagent open` opens the default browser. Both commands reuse the existing Runner identity.
-
-Each successful Coding Runner registration records the Harness address, Console address, state directory, user ID and credential file path in a local profile. If multiple profiles match, the command lists their IDs; repeat it with `--profile <id>`. When the Runner used only `JAGENT_USER_TOKEN`, supply the same environment variable in the command's shell. A profile does not store that token. The browser making the pairing request holds the private claim in memory; refreshing the page requires a new code.
-
-For another computer or phone, open **System Settings → Devices → Add device** on an authorized browser. Scan the QR code with your phone or open the copied link on the other computer. The link expires after 60 seconds and can be used once. Each browser gets its own HttpOnly session cookie; it never receives the long-lived User Token. The new device needs no Runner. Use a Console network address reachable from that device, rather than `localhost`.
-
-Each browser sign-in expires automatically 30 days after authorization. In **System Settings → Devices**, **This browser** marks your current session. Other rows show **Browser** and a short session identifier. The timestamp is the automatic expiry in your local time zone. **Revoke access** ends another session immediately, and **Sign out** ends the current one. Pair again or use a fresh link after sign-out, revocation or expiry. Use a separate browser profile for a different Harness user.
-
-The server requires **that user's mainbot Runner to be online** before opening business pages or accepting browser business API requests. All browsers share this availability check, regardless of which Runner originally opened them. When mainbot's Runner disconnects, the Console displays **Waiting for mainbot** and keeps the sign-in. The page restores automatically when that Runner reconnects. Another Runner being online does not unlock it. Pausing an Agent does not lock the page, so you can still resume it.
-
-A normal Runner shutdown reports its disconnection. A crash or network loss is detected by the heartbeat lease (up to 65 seconds); the Console checks access every three seconds. Credentials, browser authorization and stored data remain intact. Runner/API credentials can still reconnect and manage execution while the browser is waiting.
+Desktop asks whether to enable local tools. Choosing chat only creates a login session. Enabling tools enrolls this computer under the signed-in account and associates the session with the device. The Harness can then identify where a request came from. A Project can run on a different device.
 
 ### Pair with a Linux service Runner
 
-Run `jagent pair` in an interactive terminal as the Runner service’s OS user, with its `JAGENT_STATE_DIR` if customized. Profiles belong to that user. If the service was given its token through the environment, supply it in the pairing context too. A new root or SSH shell can have a different home, environment and PATH.
-
-If there is no discoverable profile, an authorized operator with access to the existing Runner files can specify its connection explicitly. Use the code from your browser and the values from your service configuration:
-
-```sh
-jagent pair ABCD-2345 --server http://127.0.0.1:18181 \
-  --credentials /srv/jagent/runner-user.env --home /srv/jagent/runner-state
-```
-
-Use the **same API origin** the Runner registered against and the **same state root** it used with `--home`. The SDK locates the existing identity under that root by Harness origin and user. A public HTTPS address and a loopback HTTP address produce different identities even when they reach the same Harness. For `open --link`, `--console` controls the browser-facing address separately. Pairing reuses the existing identity while the Runner continues serving.
+Run the initial command interactively as the service user. Use the same `--home`, Harness address, SSH settings and profile for the unattended service. Keep its device state private. Never copy the account token to the service host.
 
 ### First access without a desktop Runner
 
@@ -87,7 +62,7 @@ An operator can generate a link on the Harness host, using the same database con
   --id usr_example --console https://harness.example.com --output console-link.txt
 ```
 
-Use the user ID from `users list` (`local` for the automatically created local user). With the prebuilt package, use `./jagent-server`. The private output file contains a single-use link valid for 60 seconds. Open it promptly on the intended browser. This does not reset the User Token or require a Runner on the browser's device. The user's mainbot Runner must still be connected to use the workspace.
+Use the user ID from `users list` (`local` for the automatically created local user). With the prebuilt package, use `./jagent-server`. The private output file contains a single-use link valid for 60 seconds. Open it promptly on the intended browser. This does not reset the User Token or require a Runner on the browser's device.
 
 ## Runner idle disconnection
 
@@ -104,9 +79,7 @@ Pending results are saved before exit. Restart with the same state directory and
 ./server/bin/jagent-server users revoke --id usr_example
 ```
 
-Use the actual ID from `users list`; the automatically created local user's ID is `local`. Resetting preserves data, invalidates the previous token and browser sessions, and re-enables a revoked user. Update every Runner using that token. Revocation prevents further authenticated access; it does not delete the user's data. If `data/go-user.env` is lost, reset `local` explicitly. Startup never silently replaces an existing credential.
-
-One token grants access to its user's space, including browser access and registering Runners. Anyone holding a copy has those permissions. It is not a restricted execution-only token. Do not copy it to an untrusted machine. Separate per-device token management and account login are future extensions; neither requires changing the stable user IDs or moving user data.
+Use the ID from `users list`. Resetting replaces the account token, invalidates login sessions and re-enables the user. Enrolled devices have independent credentials. Revoke lost devices in **My Devices**. Revoking the user blocks access for the whole account, including devices, while preserving data.
 
 ## HTTP and HTTPS
 

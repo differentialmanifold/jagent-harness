@@ -42,7 +42,7 @@ On a headless Linux host, use the per-user CLI from a service account. SQLite wo
 
 - **Ask about your installation.** The Coding Runner automatically downloads the running Harness’s source. mainbot can inspect the server and Console code through a local Project, including on an offline network. It can also manage supported settings, such as adding a model or installing a Skill. [Configuration](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness)
 - **Choose tools per task.** Set each Agent’s catalog under **Configuration → Skills & MCP**. The Agent selects relevant Skills and MCP tools when sending work to a Project. Everyday coding starts without browser Skills. [Setup and example](docs/guides/skills-and-mcp.md)
-- **Keep the files on another machine.** Host the Harness and Console together and run a lightweight Runner on your laptop or server. A second browser can pair with the same personal workspace. [Remote deployment and browser pairing](docs/guides/access.md)
+- **Work on another computer.** Run `jagent runner --server <url>`, enter its code under **System Settings → My Devices** and confirm the account in the terminal. The CLI and app use the same Desktop Runner. [Device pairing](docs/guides/access.md)
 - **Choose another interface.** Connect Feishu for messages and progress updates, or let another assistant use the Agent API. [Feishu](docs/guides/feishu.md) · [External Agent access](docs/guides/external-agents.md)
 
 <details>
@@ -59,12 +59,12 @@ sequenceDiagram
     S-->>UI: Keep SSE open for progress
     S-->>R: Return the conversation task in the poll response
 
-    R->>S: POST /api/v1/runners/chat with the claimed job
+    R->>S: POST /api/v1/device/chat with the claimed job
     Note over S: Call the model and execute server tools
     S-->>R: Return client tool calls and end this request
 
     Note over R: Execute tools locally
-    R->>S: POST /api/v1/runners/chat with role=tool results
+    R->>S: POST /api/v1/device/chat with role=tool results
     Note over S: Append history and continue the agent loop
     S-->>R: Return more tool calls or the final answer
 

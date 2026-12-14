@@ -92,8 +92,8 @@
     </div>
 
     <ProjectDialog
-      v-model:runner-id="projectRunnerDraft"
-      :runners="runners"
+      v-model:device-id="projectDeviceDraft"
+      :devices="devices"
       v-model:project-name="projectNameDraft"
       :open="projectDialogOpen"
       :submitting="projectSubmitting"
@@ -117,7 +117,7 @@
 
 <script setup lang="ts">
 import type { Project, Agent, EditorPanel } from './types.ts'
-import { defineAsyncComponent, h, onMounted, ref } from 'vue'
+import { defineAsyncComponent, h, inject, onMounted, ref } from 'vue'
 import { ElRadioButton, ElRadioGroup } from 'element-plus'
 import PersonalAgentsPanel from './components/PersonalAgentsPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
@@ -172,8 +172,8 @@ const {
   modelId,
   addingImages,
   imageError,
-  runners,
-  projectRunnerDraft,
+  devices,
+  projectDeviceDraft,
   projectNameDraft,
   projectError,
   renameTitleDraft,
@@ -216,7 +216,7 @@ const {
   sendMessage,
   retryMessage,
   stopMessage
-} = useAgentHarness()
+} = useAgentHarness({ originDeviceId: inject('originDeviceId', ref('')) })
 
 async function beforeProjectChange() {
   return projectView.value !== 'configuration' || await projectConfigurationRef.value?.beforeLeave?.() !== false

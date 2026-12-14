@@ -17,31 +17,39 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 			return nil, err
 		}
 		out := []obj{}
+		var current string
 		for _, p := range profiles {
-			out = append(out, obj{"id": p.ID, "name": p.Name, "description": p.Description, "enabled": p.Enabled, "runnerId": p.Runner})
+			if p.ID == j.Agent {
+				current = p.Device
+			}
+			out = append(out, obj{"id": p.ID, "name": p.Name, "description": p.Description, "enabled": p.Enabled, "deviceId": p.Device})
 		}
-		return out, nil
+		devices, err := s.devices(ctx, owner, false)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"currentDeviceId": current, "agents": out, "devices": devices}, nil
 	}
 	if action == "create" {
 		if j.Agent != mainbot {
 			return nil, invalid("Only mainbot can create Agents")
 		}
-		runnerID := str(a, "runnerId")
-		if runnerID == "" {
+		deviceID := str(a, "deviceId")
+		if deviceID == "" {
 			p, err := getProfile(ctx, s.db, owner, j.Agent)
 			if err != nil {
 				return nil, err
 			}
-			runnerID = p.Runner
+			deviceID = p.Device
 		}
-		r, err := getRunner(ctx, s.db, owner, runnerID)
+		r, err := getDevice(ctx, s.db, owner, deviceID)
 		if err != nil {
 			return nil, err
 		}
 		if r.Hidden {
-			return nil, invalid("Restore the Runner before binding an Agent")
+			return nil, invalid("Restore the device before binding an Agent")
 		}
-		p := agentProfile{ID: store.Secret("agent_"), Name: str(a, "name"), Runner: r.ID, Instructions: str(a, "instructions"), Description: str(a, "description"), Enabled: true, Disabled: []string{}}
+		p := agentProfile{ID: store.Secret("agent_"), Name: str(a, "name"), Device: r.ID, Instructions: str(a, "instructions"), Description: str(a, "description"), Enabled: true, Disabled: []string{}}
 		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			if err := saveAgent(ctx, tx, owner, &p); err != nil {
 				return err

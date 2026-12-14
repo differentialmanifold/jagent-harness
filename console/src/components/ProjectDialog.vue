@@ -2,16 +2,16 @@
   <el-dialog :model-value="open" title="Add new project" width="520px" align-center @close="$emit('close')">
     <el-form class="dialog-form project-dialog-form" label-position="top" @submit.prevent="submit">
       <el-form-item label="Execution target">
-        <el-select :model-value="runnerId" :empty-values="[null, undefined]" :disabled="submitting" style="width: 100%" @update:model-value="$emit('update:runnerId', $event)">
+        <el-select :model-value="deviceId" :empty-values="[null, undefined]" :disabled="submitting" style="width: 100%" @update:model-value="$emit('update:deviceId', $event)">
           <el-option label="Server tools only" value="" />
-          <el-option v-for="runner in runners" :key="runner.runnerId" :value="runner.runnerId"
-            :label="runner.name + (runner.online ? ' · Online' : ' · Offline')" :disabled="!runner.online" />
+          <el-option v-for="device in devices" :key="device.deviceId" :value="device.deviceId"
+            :label="device.name + (device.online ? ' · Online' : ' · Offline')" :disabled="!device.online" />
         </el-select>
-        <p v-if="!runners.length" class="runner-workspace">Start a runner to use tools on another machine.</p>
+        <p v-if="!devices.length" class="device-workspace">Add a device in System Settings to run local tools.</p>
       </el-form-item>
-      <el-form-item v-if="selectedRunner?.workspaces" label="Workspace (optional)">
-        <p v-if="selectedRunner.workspaceRoot" class="runner-workspace">Leave empty to create a new project directory in your default workspace.</p>
-        <RunnerWorkspacePicker :model-value="workspace" :runner-id="runnerId" :disabled="submitting" @update:model-value="updateWorkspacePath" />
+      <el-form-item v-if="selectedDevice?.workspaces" label="Workspace (optional)">
+        <p v-if="selectedDevice.workspaceRoot" class="device-workspace">Leave empty to create a new project directory in your default workspace.</p>
+        <RunnerWorkspacePicker :model-value="workspace" :device-id="deviceId" :disabled="submitting" @update:model-value="updateWorkspacePath" />
       </el-form-item>
       <el-form-item label="Project name" :error="error">
         <el-input ref="nameInputEl" :model-value="projectName" placeholder="Project name" :disabled="submitting" @update:model-value="updateProjectName" />
@@ -27,26 +27,26 @@
 </template>
 
 <script setup lang="ts">
-import type { FocusTarget, Runner } from '../types.ts'
+import type { FocusTarget, Device } from '../types.ts'
 import type { PropType } from 'vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ElSelect, ElOption } from 'element-plus'
 import RunnerWorkspacePicker from './RunnerWorkspacePicker.vue'
 const props = defineProps({
-  runnerId: { type: String, default: '' },
-  runners: { type: Array as PropType<Runner[]>, default: () => [] },
+  deviceId: { type: String, default: '' },
+  devices: { type: Array as PropType<Device[]>, default: () => [] },
   open: { type: Boolean, required: true },
   projectName: { type: String, required: true },
   submitting: { type: Boolean, required: true },
   error: { type: String, default: '' }
 })
-const emit = defineEmits(['update:runnerId', 'update:projectName', 'submit', 'close'])
-const selectedRunner = computed(() => props.runners.find(runner => runner.runnerId === props.runnerId))
+const emit = defineEmits(['update:deviceId', 'update:projectName', 'submit', 'close'])
+const selectedDevice = computed(() => props.devices.find(device => device.deviceId === props.deviceId))
 const workspace = ref('')
 const autoProjectName = ref('')
-const canSubmit = computed(() => props.projectName.trim() && (!selectedRunner.value?.workspaces || selectedRunner.value.workspaceRoot || workspace.value.trim()))
+const canSubmit = computed(() => props.projectName.trim() && (!selectedDevice.value?.workspaces || selectedDevice.value.workspaceRoot || workspace.value.trim()))
 function reset() { updateWorkspacePath('') }
-watch(() => props.runnerId, reset)
+watch(() => props.deviceId, reset)
 function updateProjectName(value: string) {
   if (value !== autoProjectName.value) autoProjectName.value = ''
   emit('update:projectName', value)
@@ -69,5 +69,5 @@ watch(() => props.open, async open => {
 </script>
 
 <style scoped>
-.runner-workspace { margin: 8px 0 0; line-height: 1.5; font-size: 12px; color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
+.device-workspace { margin: 8px 0 0; line-height: 1.5; font-size: 12px; color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
 </style>

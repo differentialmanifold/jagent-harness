@@ -30,7 +30,7 @@ JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话
 
 在 **Chat** 里看文件路径和待办项，在 mainbot 的 **Projects** 里看实际读写过程。然后在原对话里说：“把发布说明也勾上，再检查一次文件。”mainbot 可以回到同一工作目录继续。想看它如何跟进更长的任务，可以接着做[个人 Agent 示例](docs/guides/agents.zh-CN.md)。
 
-Linux 无桌面部署可以使用服务账户安装命令，在其他设备打开网页配对。默认使用 SQLite，同一服务端安装包也可以连接 PostgreSQL。[Linux 安装](QUICK_START.md#linux-servers-and-existing-services) · [数据库配置](QUICK_START.md#choose-a-database)
+Linux 无桌面部署可以使用服务账户安装命令，在已登录的控制台中添加设备。默认使用 SQLite，同一服务端安装包也可以连接 PostgreSQL。[Linux 安装](QUICK_START.md#linux-servers-and-existing-services) · [数据库配置](QUICK_START.md#choose-a-database)
 
 ## 共享记忆与定时任务
 
@@ -42,7 +42,7 @@ Linux 无桌面部署可以使用服务账户安装命令，在其他设备打�
 
 - **询问或配置 JAgentHarness。** Coding Runner 会从运行中的 Harness 同步对应版本的源码。即使在隔离网络，mainbot 也能通过 Runner 本机的 Project 查阅服务端和前端代码、解释运行原理，也可以让它添加模型、安装 Skill 等。[配置指南](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness)
 - **按任务分配工具。** 在每个 Agent 的 **Configuration → Skills & MCP** 中控制可用资源。Agent 派发工作时只选择相关的 Skill 和 MCP 工具，常规编码无需加载浏览器。[配置与示例](docs/guides/skills-and-mcp.zh-CN.md)
-- **让文件留在实际工作机器上。** Harness 和网页可部署在远程服务器，笔记本或另一台服务器只运行轻量 Runner。其他浏览器配对后也能进入同一个用户空间。[远程部署与浏览器配对](docs/guides/access.md)
+- **在另一台电脑上执行工具。** 运行 `jagent runner --server <url>`，在 **System Settings → My Devices** 输入配对码，再在终端确认账号。桌面应用和命令行共用同一种 Runner。[设备配对](docs/guides/access.md)
 - **换一种交互入口。** 连接飞书即可收发消息和进展，也可以让其他 AI 助手通过接口使用 Agent。[飞书接入](docs/guides/feishu.md) · [外部 Agent 接入](docs/guides/external-agents.md)
 
 <details>
@@ -59,12 +59,12 @@ sequenceDiagram
     S-->>UI: 保持 SSE 连接，推送进度
     S-->>R: 在长轮询响应中返回对话任务
 
-    R->>S: POST /api/v1/runners/chat，推进已领取的任务
+    R->>S: POST /api/v1/device/chat，推进已领取的任务
     Note over S: 调用模型，执行服务端工具
     S-->>R: 返回客户端工具调用，本次请求结束
 
     Note over R: 执行本地工具
-    R->>S: POST /api/v1/runners/chat，提交 role=tool 结果
+    R->>S: POST /api/v1/device/chat，提交 role=tool 结果
     Note over S: 追加历史，继续 Agent 循环
     S-->>R: 返回下一批工具调用或最终回答
 

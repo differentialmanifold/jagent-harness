@@ -33,7 +33,7 @@ func TestProfileTimeoutStaysIdleAcrossARun(t *testing.T) {
 	if _, err = s.saveCatalog(ctx, "owner", cat); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,runner,workspace,tools) VALUES('owner','p','','demo','','','[]')`); err != nil {
+	if _, err = db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES('owner','p','','demo','','','[]')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES('owner','s','p','t',0,0)`); err != nil {

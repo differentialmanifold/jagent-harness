@@ -9,7 +9,7 @@ The Agent lives in this Harness; the Runner executes tools on the target machine
 
 ## Reuse the right environment
 
-Use `agents discover` to find existing Agents and registered Runners, including capabilities, workspace roots and online status. Reuse a suitable Agent before creating one. A new Agent is a separate persistent role. Agents in the account share one wiki. Omitting `runnerId` shares your own Runner. A new repository needs a Project; another task in that repository usually needs a session.
+Use `agents discover` to find existing Agents and registered Runners, including capabilities, workspace roots and online status. Reuse a suitable Agent before creating one. A new Agent is a separate persistent role. Agents in the account share one wiki. Omitting `deviceId` shares your own Runner. A new repository needs a Project; another task in that repository usually needs a session.
 
 Deploy another Runner for another machine, tool set, OS account/container, independently managed process, or an explicit request. Creating an Agent does not install software or create a Runner process.
 
@@ -21,7 +21,7 @@ Record a short note in the controlling Project: target host, Runner ID, Harness 
 
 ## Find the current connection and installation
 
-Ask the Project to identify its actual running Runner process and state directory. The CLI's `--server` overrides `JAGENT_SERVER_URL`; the default is `http://127.0.0.1:18181`. The Runner's `config.json` also records `server` and `runnerId`. Match the ID to `currentRunnerId` from discovery. Read only these fields with a JSON parser; the same file contains a private Runner secret. Do not print whole configuration files, process environments, credentials or expanded authorization headers.
+Ask the Project to identify its actual running Runner process and state directory. The CLI's `--server` overrides `JAGENT_SERVER_URL`; the default is `http://127.0.0.1:18181`. The Runner's `config.json` also records `server` and `deviceId`. Match the ID to `currentDeviceId` from discovery. Read only these fields with a JSON parser; the same file contains a private Runner secret. Do not print whole configuration files, process environments, credentials or expanded authorization headers.
 
 This address works from the current Runner, not necessarily from the target. The SSH destination is a machine address, not the Harness URL. Do not assume you can read the Harness host's configuration or that its bind address is remotely reachable.
 
@@ -36,7 +36,7 @@ If the version is unavailable from that registry, use the operator-supplied `jag
 Test connectivity from the target, including an authenticated API request when applicable.
 
 1. If the target can reach a configured Harness address directly, use it.
-2. If the target can SSH to the Harness host or a gateway, start the target's Coding Runner (0.2.0+) with `jagent runner --ssh <destination> --server <origin-as-seen-from-SSH-host> --credentials <user.env> --no-browser`. The Runner manages forwarding and reconnects itself. Use a trusted host key and unattended SSH credentials.
+2. If the target can SSH to the Harness host or a gateway, start the target's Coding Runner (0.2.0+) with `jagent runner --ssh <destination> --server <origin-as-seen-from-SSH-host>`. The Runner manages forwarding and reconnects itself. Use a trusted host key and unattended SSH credentials.
 3. If only the current Runner can reach the Harness and SSH into the target, establish SSH remote port forwarding from the current Runner's machine. Bind the forwarded port only to the target's loopback interface, choose an unused port and check forwarding actually succeeded.
 4. If none of these routes exists, report the missing network or SSH access. Do not change server exposure or authentication to bypass it.
 
@@ -49,10 +49,10 @@ For the reverse-forwarding case, the SSH initiator maintains the tunnel. Supervi
 For the Coding Runner, the basic command is:
 
 ```sh
-jagent runner --server <address-reachable-from-target> --name <name> --credentials <private-user.env> --no-browser
+jagent runner --server <address-reachable-from-target> --name <name>
 ```
 
-`serve` is optional; `recover` is not a second startup step. Use the same user's Harness-issued token to keep the new Runner in that user's space. Supply it through a private credential file or environment. This token grants access to the user's personal space, so deploy it only to an authorized, trusted machine; do not claim that it is execution-only. Never create another Harness user merely to add an execution environment. Use `--description` to describe this machine's capabilities. Keep credentials out of command text, output and persistent Agent memory.
+The user pairs the device interactively on first launch. Have them enter the terminal code under System Settings → My Devices → Add device, review the tools and approve. The operator confirms the account locally. Never copy an account token or device credential to another machine. Start subsequent services with the same profile and home.
 
 `--home` selects persistent identity and execution state, not a workspace. Concurrent Runner processes against the same Harness need distinct state directories. Do not copy `config.json` or clone identities. A state lock usually means an existing process should be reused. Workspace conflicts require waiting or a separate checkout; ownership or permission errors require the authorized owner or correct access. Creating another identity does not resolve these conflicts.
 

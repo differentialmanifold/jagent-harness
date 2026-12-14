@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JAgent conversation API",
-    "version": "3.1.1",
+    "version": "3.2.0",
     "description": "Conversation and Runner SDK contract. Personal Agent delegation is documented separately in skills/jagent/references/api.md."
   },
   "servers": [
@@ -29,7 +29,13 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "jagent_session",
-        "description": "Independent browser authorization (up to 30 days). Business access additionally requires the user's mainbot Runner online."
+        "description": "Revocable login session valid for up to 30 days."
+      },
+      "device": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Device <secret> identifies one enrolled device and its owner. Only device transport, source and assigned recovery requests accept this credential."
       }
     }
   },
@@ -112,7 +118,7 @@
                       "null"
                     ]
                   },
-                  "runnerId": {
+                  "deviceId": {
                     "type": "string",
                     "description": "Optional terminal for a new project. Existing projects inherit their saved execution settings."
                   },
@@ -176,7 +182,18 @@
           "404": {
             "description": "Session has no run"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "browserSession": []
+          },
+          {
+            "device": []
+          }
+        ]
       }
     },
     "/runs/{runId}/stop": {
@@ -276,10 +293,10 @@
         }
       }
     },
-    "/runners": {
+    "/devices": {
       "get": {
-        "operationId": "listRunners",
-        "summary": "Discover terminals in the current user space",
+        "operationId": "listDevices",
+        "summary": "List devices belonging to this user",
         "responses": {
           "200": {
             "description": "Runner summaries",
@@ -303,13 +320,15 @@
               "type": "boolean",
               "default": false
             },
-            "description": "Include manually removed terminals for management."
+            "description": "Include hidden and revoked devices."
           }
         ]
-      },
+      }
+    },
+    "/device/register": {
       "post": {
         "operationId": "registerRunner",
-        "summary": "Register or update this runner",
+        "summary": "Refresh the descriptor and online lease of this enrolled device",
         "responses": {
           "200": {
             "description": "Success",
@@ -325,7 +344,7 @@
             "description": "Invalid request"
           },
           "401": {
-            "description": "Missing server token"
+            "description": "Missing or invalid credential"
           },
           "403": {
             "description": "Invalid runner credentials"
@@ -334,16 +353,6 @@
             "description": "Conflicting operation or offline runner"
           }
         },
-        "parameters": [
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -353,10 +362,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/{id}/poll": {
+    "/device/poll": {
       "get": {
         "operationId": "pollRunner",
         "summary": "Wait up to 25 seconds for an assigned conversation, cancellation or directory lookup",
@@ -375,7 +389,7 @@
             "description": "Invalid request"
           },
           "401": {
-            "description": "Missing server token"
+            "description": "Missing or invalid credential"
           },
           "403": {
             "description": "Invalid runner credentials"
@@ -386,33 +400,30 @@
         },
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "activeRun",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "availableSlots",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "security": [
+          {
+            "device": []
           }
         ]
       }
     },
-    "/runners/chat": {
+    "/device/chat": {
       "post": {
         "operationId": "advanceRunnerConversation",
         "summary": "Internal Runner protocol: advance a claimed conversation with user input or tool results",
@@ -462,32 +473,19 @@
             }
           }
         },
-        "description": "Called only by a registered Runner with a claimed job. Requires X-Runner-Id and X-Runner-Secret in addition to the server token. The server verifies the session/job assignment and uses the frozen tool catalog. This endpoint never queues another job; REQUIRES_ACTION returns tools to that Runner. Not a public UI or external Agent entry point.",
-        "parameters": [
-          {
-            "name": "X-Runner-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "description": "Only the authenticated device holding this job can submit tool results. Each request uses the frozen tool catalog.",
         "tags": [
           "Internal Runner protocol"
         ],
-        "x-internal": true
+        "x-internal": true,
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/{id}/complete": {
+    "/device/complete": {
       "post": {
         "operationId": "completeRunnerJob",
         "summary": "Report a terminal conversation outcome",
@@ -499,7 +497,7 @@
             "description": "Invalid request"
           },
           "401": {
-            "description": "Missing server token"
+            "description": "Missing or invalid credential"
           },
           "403": {
             "description": "Invalid runner credentials"
@@ -508,24 +506,6 @@
             "description": "Conflicting operation or offline runner"
           }
         },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -535,10 +515,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/{id}/events": {
+    "/device/events": {
       "post": {
         "operationId": "reportRunnerEvent",
         "summary": "Report a local tool execution start or end",
@@ -550,7 +535,7 @@
             "description": "Invalid request"
           },
           "401": {
-            "description": "Missing server token"
+            "description": "Missing or invalid credential"
           },
           "403": {
             "description": "Invalid runner credentials"
@@ -559,24 +544,6 @@
             "description": "Conflicting operation or offline runner"
           }
         },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -586,10 +553,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/runs/{run}": {
+    "/device/runs/{run}": {
       "get": {
         "operationId": "inspectRunnerJob",
         "summary": "Inspect durable dispatch status",
@@ -608,7 +580,7 @@
             "description": "Invalid request"
           },
           "401": {
-            "description": "Missing server token"
+            "description": "Missing or invalid credential"
           },
           "403": {
             "description": "Invalid runner credentials"
@@ -626,10 +598,15 @@
               "type": "string"
             }
           }
+        ],
+        "security": [
+          {
+            "device": []
+          }
         ]
       }
     },
-    "/runners/runs/{run}/events": {
+    "/runs/{run}/events": {
       "get": {
         "operationId": "watchRunnerJob",
         "summary": "Subscribe to future events; use session details for saved history",
@@ -657,19 +634,11 @@
         ]
       }
     },
-    "/runners/{id}/runs/{run}/outputs/{digest}": {
+    "/device/runs/{run}/outputs/{digest}": {
       "post": {
         "operationId": "uploadRunnerOutput",
         "summary": "Store an immutable tool result for the claimed session, verified by SHA-256",
         "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "run",
             "in": "path",
@@ -681,14 +650,6 @@
           {
             "name": "digest",
             "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
             "required": true,
             "schema": {
               "type": "string"
@@ -710,33 +671,22 @@
           "200": {
             "description": "Stored output reference, byte size and retrieval hint"
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/{id}/runs/{run}/recover": {
+    "/device/runs/{run}/recover": {
       "post": {
         "operationId": "recoverRunnerDispatch",
         "summary": "Explicitly recover an interrupted dispatch with pending tool results; does not execute the harness",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "run",
             "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
             "required": true,
             "schema": {
               "type": "string"
@@ -757,10 +707,15 @@
           "409": {
             "description": "No pending results or another active dispatch"
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/projects/{projectId}": {
+    "/projects/{projectId}": {
       "get": {
         "operationId": "getRunnerProject",
         "parameters": [
@@ -787,7 +742,7 @@
         }
       }
     },
-    "/runners/projects/{projectId}/tools": {
+    "/projects/{projectId}/tools": {
       "put": {
         "operationId": "selectProjectTools",
         "summary": "Save the enabled client tools for subsequent project runs",
@@ -836,7 +791,7 @@
         }
       }
     },
-    "/runners/{id}/workspaces": {
+    "/devices/{id}/workspaces": {
       "get": {
         "operationId": "browseRunnerWorkspace",
         "summary": "Browse a terminal directory through outbound runner polling",
@@ -881,27 +836,9 @@
         }
       }
     },
-    "/runners/{id}/workspaces/result": {
+    "/device/workspaces/result": {
       "post": {
         "operationId": "reportRunnerWorkspace",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -916,7 +853,12 @@
           "200": {
             "description": "Lookup result accepted"
           }
-        }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
       }
     },
     "/models": {
@@ -1022,6 +964,9 @@
                     },
                     "user": {
                       "type": "object"
+                    },
+                    "originDeviceId": {
+                      "type": "string"
                     }
                   }
                 }
@@ -1033,302 +978,6 @@
           }
         },
         "security": []
-      }
-    },
-    "/access/browser": {
-      "post": {
-        "summary": "Issue a 60-second, single-use user browser ticket from an authenticated Runner",
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Invalid or expired credential"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Runner-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
-    "/access/pair/start": {
-      "post": {
-        "summary": "Request a five-minute browser pairing code and a private claim secret",
-        "security": [],
-        "parameters": [
-          {
-            "name": "X-JAgent-Console",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "claim",
-                    "expiresAt"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "string"
-                    },
-                    "claim": {
-                      "type": "string"
-                    },
-                    "expiresAt": {
-                      "type": "integer"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Cross-origin request or missing Console header"
-          },
-          "429": {
-            "description": "Too many outstanding pairing requests"
-          }
-        }
-      }
-    },
-    "/access/pair/info": {
-      "post": {
-        "summary": "Inspect the browser requesting approval from this Runner",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Runner-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "browser"
-                  ],
-                  "properties": {
-                    "browser": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Expired, unknown or already used"
-          },
-          "401": {
-            "description": "Invalid Runner credentials"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "code"
-                ],
-                "properties": {
-                  "code": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/access/pair/approve": {
-      "post": {
-        "summary": "Approve a browser code for the authenticated Runner user",
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Runner-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "browser"
-                  ],
-                  "properties": {
-                    "browser": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Expired, unknown or already used"
-          },
-          "401": {
-            "description": "Invalid Runner credentials"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "code"
-                ],
-                "properties": {
-                  "code": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/access/pair/poll": {
-      "post": {
-        "summary": "Poll with the private claim and receive the browser session cookie once approved",
-        "security": [],
-        "parameters": [
-          {
-            "name": "X-JAgent-Console",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "accepted"
-                  ],
-                  "properties": {
-                    "accepted": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Expired, unknown or already used"
-          },
-          "403": {
-            "description": "Cross-origin request or missing Console header"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "claim"
-                ],
-                "properties": {
-                  "claim": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/access/exchange": {
@@ -1376,7 +1025,7 @@
         ]
       }
     },
-    "/runners/{id}/disconnect": {
+    "/device/disconnect": {
       "post": {
         "summary": "End this Runner online lease",
         "responses": {
@@ -1389,30 +1038,12 @@
         },
         "security": [
           {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Runner-Secret",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "device": []
           }
         ]
       }
     },
-    "/access/devices": {
+    "/access/sessions": {
       "get": {
         "summary": "List this user's authorized browsers",
         "security": [
@@ -1456,10 +1087,13 @@
         }
       }
     },
-    "/access/devices/link": {
+    "/access/sessions/link": {
       "post": {
         "summary": "Create a 60-second, single-use link for another browser",
         "security": [
+          {
+            "bearer": []
+          },
           {
             "browserSession": []
           }
@@ -1485,7 +1119,7 @@
             }
           },
           "401": {
-            "description": "Invalid or expired browser authorization"
+            "description": "Invalid credential"
           },
           "403": {
             "description": "Cross-origin mutation denied"
@@ -1493,7 +1127,7 @@
         }
       }
     },
-    "/access/devices/{id}": {
+    "/access/sessions/{id}": {
       "delete": {
         "summary": "Revoke one browser session belonging to this user",
         "security": [
@@ -1555,7 +1189,18 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "browserSession": []
+          },
+          {
+            "device": []
+          }
+        ]
       }
     },
     "/source/archive": {
@@ -1574,10 +1219,21 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "browserSession": []
+          },
+          {
+            "device": []
+          }
+        ]
       }
     },
-    "/runners/{id}": {
+    "/devices/{id}": {
       "get": {
         "operationId": "getRunner",
         "summary": "Read one registered terminal and its advertised tool definitions, including removed terminals",
@@ -1606,9 +1262,53 @@
             "description": "Unknown Runner"
           }
         }
+      },
+      "delete": {
+        "summary": "Revoke device access and cancel outstanding jobs",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid or expired credential"
+          }
+        }
       }
     },
-    "/runners/{id}/visibility": {
+    "/devices/{id}/visibility": {
       "put": {
         "operationId": "setRunnerVisibility",
         "summary": "Remove an unused offline Runner from discovery or restore it",
@@ -1664,6 +1364,498 @@
           },
           "409": {
             "description": "The Runner is online, bound to mainbot, or has unfinished jobs"
+          }
+        }
+      }
+    },
+    "/devices/enroll": {
+      "post": {
+        "summary": "Enroll and associate this login session with the device. Account API enrollment creates no login session.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Device-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Previous-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "schema.json#/definitions/RunnerInfo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deviceId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid or expired credential"
+          }
+        }
+      }
+    },
+    "/devices/pair/start": {
+      "post": {
+        "summary": "Create a five-minute pairing request",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "platform": {
+                    "type": "string"
+                  },
+                  "runnerType": {
+                    "type": "string"
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 128
+                  }
+                },
+                "required": [
+                  "name",
+                  "platform",
+                  "runnerType",
+                  "tools"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "claim": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "claim",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "429": {
+            "description": "Too many pending requests"
+          }
+        }
+      }
+    },
+    "/devices/pair/info": {
+      "post": {
+        "summary": "Review a pairing request",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "device": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "platform": {
+                          "type": "string"
+                        },
+                        "runnerType": {
+                          "type": "string"
+                        },
+                        "tools": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "maxItems": 128
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "platform",
+                        "runnerType",
+                        "tools"
+                      ]
+                    },
+                    "user": {
+                      "type": "object"
+                    },
+                    "expiresAt": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "device",
+                    "user",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid or expired credential"
+          },
+          "410": {
+            "description": "Pairing expired, rejected, consumed or mismatched"
+          }
+        }
+      }
+    },
+    "/devices/pair/approve": {
+      "post": {
+        "summary": "Approve the reviewed device",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid or expired credential"
+          },
+          "410": {
+            "description": "Pairing expired, rejected, consumed or mismatched"
+          }
+        }
+      }
+    },
+    "/devices/pair/reject": {
+      "post": {
+        "summary": "Reject the reviewed device",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid or expired credential"
+          },
+          "410": {
+            "description": "Pairing expired, rejected, consumed or mismatched"
+          }
+        }
+      }
+    },
+    "/devices/pair/poll": {
+      "post": {
+        "summary": "Check approval using the private claim",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "claim": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "claim"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "approved": {
+                      "type": "boolean"
+                    },
+                    "userId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "approved"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "410": {
+            "description": "Pairing expired, rejected, consumed or mismatched"
+          }
+        }
+      }
+    },
+    "/devices/pair/finish": {
+      "post": {
+        "summary": "Redeem a claim for the locally confirmed account",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Device-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Previous-Secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "claim": {
+                    "type": "string"
+                  },
+                  "userId": {
+                    "type": "string"
+                  },
+                  "device": {
+                    "$ref": "schema.json#/definitions/RunnerInfo"
+                  }
+                },
+                "required": [
+                  "claim",
+                  "userId",
+                  "device"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deviceId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "410": {
+            "description": "Pairing expired, rejected, consumed or mismatched"
           }
         }
       }

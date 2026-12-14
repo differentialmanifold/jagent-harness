@@ -12,7 +12,7 @@
       <header class="configuration-sidebar-header">
         <div>
           <h2>{{ mode === 'global' ? 'System Settings' : 'Configuration' }}</h2>
-          <p>{{ mode === 'global' ? 'Models, Runners and shared defaults' : 'Project settings and runtime' }}</p>
+          <p>{{ mode === 'global' ? 'Models, devices and shared defaults' : 'Project settings and runtime' }}</p>
         </div>
         <el-button class="configuration-nav-close" text :icon="Close" circle title="Close" @click="mobileNavOpen = false" />
       </header>
@@ -46,8 +46,8 @@
         <section v-if="mode === 'global'" class="configuration-nav-group">
           <h3>System</h3>
           <button :class="['configuration-nav-item', { active: activeItem === 'system-models' }]" @click="navigate('system-models')">Models</button>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-runners' }]" @click="navigate('system-runners')">Runners</button>
-          <button v-if="personalAccess" :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">Devices</button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">My Devices</button>
+          <button v-if="personalAccess" :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">Login Sessions</button>
         </section>
         <section v-if="mode === 'project'" class="configuration-nav-group">
           <h3>Project</h3>
@@ -116,12 +116,12 @@
 
       <div class="configuration-resource">
         <ModelsPanel v-if="activeItem === 'system-models'" ref="activePanelRef" @changed="$emit('changed')" />
-        <RunnersPanel v-else-if="activeItem === 'system-runners'" />
         <DevicesPanel v-else-if="activeItem === 'system-devices'" />
+        <LoginSessionsPanel v-else-if="activeItem === 'system-sessions'" />
         <section v-else-if="activeItem === 'general'" class="project-general">
           <template v-if="selectedProject">
             <h3>{{ selectedProject.name }}</h3>
-            <p><strong>Runner:</strong> {{ selectedProject.sessions?.[0]?.runnerId || 'Server tools only' }}</p>
+            <p><strong>Device:</strong> {{ selectedProject.sessions?.[0]?.deviceId || 'Server tools only' }}</p>
             <p><strong>Workspace:</strong> <code>{{ selectedProject.workspacePath || 'No local workspace' }}</code></p>
             <p>{{ selectedProject.sessions.length }} chats share this project's environment and configuration.</p>
             <el-button @click="$emit('rename-project', selectedProject)">Rename project</el-button>
@@ -183,8 +183,8 @@ import RuntimeContextPanel from './RuntimeContextPanel.vue'
 import KnowledgePanel from './KnowledgePanel.vue'
 import McpPanel from './McpPanel.vue'
 import ModelsPanel from './ModelsPanel.vue'
-import RunnersPanel from './RunnersPanel.vue'
 import DevicesPanel from './DevicesPanel.vue'
+import LoginSessionsPanel from './LoginSessionsPanel.vue'
 
 const personalAccess = inject('personalAccess', ref(false))
 
@@ -236,8 +236,8 @@ const scopeTitle = computed(() => {
 })
 const resourceTitle = computed(() => ({
   'system-models': 'Models',
-  'system-runners': 'Runners',
-  'system-devices': 'Devices',
+  'system-devices': 'My Devices',
+  'system-sessions': 'Login Sessions',
   general: 'General',
   'final-prompt': 'Runtime Context',
   'agent-rules': 'Instructions',
@@ -247,8 +247,8 @@ const resourceTitle = computed(() => ({
 })[activeResource.value] || 'Configuration')
 const resourceSubtitle = computed(() => {
   if (activeItem.value === 'system-models') return 'Default model, available capabilities and connection settings.'
-  if (activeItem.value === 'system-runners') return 'Execution environments, tools and availability.'
-  if (activeItem.value === 'system-devices') return 'Access your personal workspace across computers and phones.'
+  if (activeItem.value === 'system-devices') return 'Execution environments, tools and availability.'
+  if (activeItem.value === 'system-sessions') return 'Access your personal workspace across computers and phones.'
   const projectName = selectedProject.value?.name || 'the selected project'
   if (activeItem.value === 'general') return 'Project identity and execution environment.'
   if (activeResource.value === 'final-prompt') return `Model, available tools, Skills and prompt for a chat in ${projectName}.`
@@ -258,7 +258,7 @@ const resourceSubtitle = computed(() => {
   }
   return ({
     'agent-rules': `AGENTS.md rules appended for ${projectName}.`,
-    'built-in-tools': `Runner tool selection for ${projectName}; shared server tools are read-only here.`,
+    'built-in-tools': `Device tool selection for ${projectName}; shared server tools are read-only here.`,
     skills: `Skills scoped to ${projectName}; same-name skills override global versions.`,
     mcp: `MCP configuration for ${projectName}; same-name servers override global versions.`
   })[activeResource.value]
