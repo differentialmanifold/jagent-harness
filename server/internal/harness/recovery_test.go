@@ -262,7 +262,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	r.output = str(ref, "outputId")
 	const run = "run_recovery_turns"
 	r.j = job{Agent: mainbot, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
-	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,runner,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
+	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, run, jsonString(client.Config), int64(10*time.Second)); err != nil {

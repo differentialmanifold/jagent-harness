@@ -182,10 +182,10 @@ func decodeStatus(t *testing.T, body []byte) accessStatus {
 func TestAccessStatusCredentials(t *testing.T) {
 	f := newAuthFixture(t)
 	// A recent Runner heartbeat makes mainbot online.
-	if _, err := f.db.Exec("INSERT INTO harness_runners(owner,id,secret_hash,descriptor,last_seen,hidden) VALUES('local','runner-1','secret','{}',$1,false)", now()); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_devices(owner,id,secret_hash,descriptor,last_seen,hidden) VALUES('local','runner-1','secret','{}',$1,false)", now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO harness_mainbot(owner,runner_id) VALUES('local','runner-1')"); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_mainbot(owner,device_id) VALUES('local','runner-1')"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -241,7 +241,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	}
 
 	// CSRF protection for public mutations is unchanged.
-	if status, body = f.call(t, "POST", "access/pair/start", map[string]string{"Origin": "https://evil.example", "X-JAgent-Console": "1"}, "{}"); status != http.StatusForbidden || errorCode(t, body) != "CSRF" {
+	if status, body = f.call(t, "POST", "devices/pair/start", map[string]string{"Origin": "https://evil.example", "X-JAgent-Console": "1"}, "{}"); status != http.StatusForbidden || errorCode(t, body) != "CSRF" {
 		t.Fatalf("cross-site POST: %d %s", status, body)
 	}
 }

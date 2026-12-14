@@ -39,9 +39,21 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 	}
 	if action == "open" {
 		pid, workspace := str(a, "projectId"), str(a, "workspacePath")
+		target := str(a, "deviceId")
+		if target != "" && p.ID != mainbot && target != p.Device {
+			return nil, invalid("Select this Agent's assigned device")
+		}
+		device := target
+		if device == "" {
+			device = p.Device
+		}
 		fresh, _ := a["newSession"].(bool)
 		for _, ss := range projects {
-			if pid != "" && ss.Project == pid || pid == "" && workspace != "" && ss.Workspace == workspace {
+			if pid != "" && ss.Project == pid || pid == "" && workspace != "" && ss.Workspace == workspace && ss.Device == device {
+				if target != "" && target != ss.Device {
+					return nil, invalid("Device and projectId disagree")
+				}
+				device = ss.Device
 				if workspace != "" && ss.Workspace != workspace {
 					return nil, invalid("Workspace and projectId disagree")
 				}
@@ -55,10 +67,10 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 		if pid != "" && !slices.ContainsFunc(projects, func(ss session) bool { return ss.Project == pid }) {
 			return nil, sql.ErrNoRows
 		}
-		if p.Runner == "" {
-			return nil, invalid("Agent has no bound Runner")
+		if device == "" {
+			return nil, invalid("Choose an available device for this project")
 		}
-		return s.newProjectSession(ctx, owner, p.ID, sessionOptions{ProjectID: pid, ProjectName: str(a, "projectName"), Title: str(a, "title"), RunnerID: p.Runner, WorkspacePath: workspace})
+		return s.newProjectSession(ctx, owner, p.ID, sessionOptions{ProjectID: pid, ProjectName: str(a, "projectName"), Title: str(a, "title"), DeviceID: device, WorkspacePath: workspace})
 	}
 	id := str(a, "sessionId")
 	i := slices.IndexFunc(projects, func(ss session) bool { return ss.ID == id })
@@ -116,11 +128,11 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 				return err
 			}
 			// Serialize reservations across projects sharing this Runner and workspace.
-			if _, err := tx.ExecContext(ctx, "UPDATE harness_runners SET hidden=hidden WHERE owner=$1 AND id=$2", owner, ss.Runner); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE harness_devices SET hidden=hidden WHERE owner=$1 AND id=$2", owner, ss.Device); err != nil {
 				return err
 			}
 			var busy bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_delegations d JOIN harness_runs r ON r.id=d.run AND r.owner=d.owner JOIN harness_sessions s ON s.id=r.session AND s.owner=r.owner JOIN harness_projects p ON p.id=s.project AND p.owner=s.owner WHERE d.owner=$1 AND p.runner=$2 AND p.workspace=$3 AND (NOT d.read_only OR NOT $4))`, owner, ss.Runner, ss.Workspace, readOnly).Scan(&busy)
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_delegations d JOIN harness_runs r ON r.id=d.run AND r.owner=d.owner JOIN harness_sessions s ON s.id=r.session AND s.owner=r.owner JOIN harness_projects p ON p.id=s.project AND p.owner=s.owner WHERE d.owner=$1 AND p.device_id=$2 AND p.workspace=$3 AND (NOT d.read_only OR NOT $4))`, owner, ss.Device, ss.Workspace, readOnly).Scan(&busy)
 			if err != nil {
 				return err
 			}

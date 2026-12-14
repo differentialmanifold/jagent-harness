@@ -1,5 +1,6 @@
 {
-  "runnerId": "runner_linux",
+  "deviceId": "runner_linux",
+  "runnerType": "desktop",
   "name": "Linux build machine",
   "runtime": "node",
   "instructions": "",

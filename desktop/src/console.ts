@@ -1,5 +1,5 @@
 import { session } from 'electron'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -10,9 +10,39 @@ const mime = new Map([
 
 // Only the bundled Console is executable. API traffic, including streaming
 // responses and HttpOnly cookies, stays at the configured Harness origin.
-export async function consoleSession(server: string, user: string, ticket: string) {
+function partition(server: string, user: string) {
   const id = createHash('sha256').update(server + '\n' + user).digest('hex')
-  const browser = session.fromPartition('persist:console-' + id)
+  return session.fromPartition('persist:console-' + id)
+}
+
+export async function signIn(server: string, ticket: string) {
+  // Resolve the owner in a temporary cookie jar before selecting a persistent
+  // server+account partition. Nothing from this session is sent to a renderer.
+  const temporary = session.fromPartition('login-' + randomUUID())
+  const response = await temporary.fetch(server + '/api/v1/access/exchange', {
+    method: 'POST', credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' },
+    body: JSON.stringify({ ticket }),
+  })
+  if (!response.ok) throw new Error('Sign-in failed. Request a fresh link from Login Sessions.')
+  await response.text()
+  const result = await temporary.fetch(server + '/api/v1/access/status', {
+    credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(10000),
+  })
+  const { user } = await result.json() as { user?: { userId: string; name: string } }
+  const [cookie] = await temporary.cookies.get({ url: server, name: 'jagent_session' })
+  if (!user || !cookie?.httpOnly) throw new Error('The Harness did not authenticate this session.')
+  const browser = partition(server, user.userId)
+  await browser.cookies.set({
+    url: server, name: cookie.name, value: cookie.value, httpOnly: true, path: '/',
+    secure: cookie.secure, sameSite: 'strict', expirationDate: cookie.expirationDate,
+  })
+  await browser.cookies.flushStore()
+  return user
+}
+
+export async function consoleSession(server: string, user: string) {
+  const browser = partition(server, user)
   browser.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
   browser.setPermissionCheckHandler(() => false)
   const scheme = new URL(server).protocol.slice(0, -1)
@@ -37,18 +67,11 @@ export async function consoleSession(server: string, user: string, ticket: strin
       })
     })
   }
-  const request = (path: string, init?: RequestInit) => browser.fetch(server + '/api/v1/access/' + path, {
+  const response = await browser.fetch(server + '/api/v1/access/status', {
     bypassCustomProtocolHandlers: true, credentials: 'include', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.timeout(10000), ...init,
+    signal: AbortSignal.timeout(10000),
   })
-  const status = await (await request('status')).json() as { user?: { userId: string } }
-  if (status.user?.userId !== user) {
-    const response = await request('exchange', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' },
-      body: JSON.stringify({ ticket }),
-    })
-    if (!response.ok) throw new Error('Could not sign in to the Console. Check the Harness URL and try again.')
-    await response.text()
-  }
-  return browser
+  const status = await response.json() as { user?: { userId: string }; originDeviceId?: string }
+  if (status.user?.userId !== user) throw new Error('Session expired. Paste a fresh sign-in link to continue.')
+  return { browser, originDeviceId: status.originDeviceId }
 }

@@ -180,11 +180,11 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return nil, s.deleteSession(ctx, owner, id, agent)
 	case "projects.deleteSession":
 		return nil, s.deleteSession(ctx, owner, id, "")
-	case "runners.browse":
-		return s.browsePath(ctx, owner, str(args, "runnerId"), str(args, "path"))
-	case "runners.setVisibility":
+	case "devices.browse":
+		return s.browsePath(ctx, owner, str(args, "deviceId"), str(args, "path"))
+	case "devices.setVisibility":
 		hidden, _ := args["hidden"].(bool)
-		return s.visibility(ctx, owner, str(args, "runnerId"), hidden)
+		return s.visibility(ctx, owner, str(args, "deviceId"), hidden)
 	case "agents.list":
 		agents, err := s.agents(ctx, owner)
 		return obj{"agents": agents, "mainbotAgentId": mainbot}, err
@@ -304,7 +304,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		if err != nil {
 			return nil, err
 		}
-		r, err := getRunner(ctx, s.db, owner, p.Runner)
+		r, err := getDevice(ctx, s.db, owner, p.Device)
 		if err != nil {
 			return nil, err
 		}
@@ -315,13 +315,13 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			}
 			_, err = s.db.ExecContext(ctx, "UPDATE harness_projects SET tools=$1 WHERE owner=$2 AND id=$3", jsonString(p.Enabled), owner, p.ID)
 		}
-		return obj{"projectId": p.ID, "runnerId": p.Runner, "enabledTools": p.Enabled, "availableTools": r.Tools}, err
-	case "runners.inspect":
-		return getRunner(ctx, s.db, owner, str(args, "runnerId"))
-	case "runners.list":
+		return obj{"projectId": p.ID, "deviceId": p.Device, "enabledTools": p.Enabled, "availableTools": r.Tools}, err
+	case "devices.inspect":
+		return getDevice(ctx, s.db, owner, str(args, "deviceId"))
+	case "devices.list":
 		hidden, _ := args["includeHidden"].(bool)
-		out, err := s.runners(ctx, owner, hidden)
-		slices.SortFunc(out, func(a, b runnerSummary) int { return strings.Compare(a.ID, b.ID) })
+		out, err := s.devices(ctx, owner, hidden)
+		slices.SortFunc(out, func(a, b deviceSummary) int { return strings.Compare(a.ID, b.ID) })
 		return out, err
 	}
 	return nil, fmt.Errorf("unsupported management operation %s", name)

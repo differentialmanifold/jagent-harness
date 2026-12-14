@@ -1,103 +1,171 @@
 <template>
-  <section class="devices-panel">
-    <div class="devices-actions">
-      <p>Open this workspace in another browser on this computer, or on another device.</p>
-      <el-button type="primary" :loading="creating" @click="createLink">Add device</el-button>
+  <section class="devices-settings">
+    <div class="directory-actions">
+      <el-input v-model="query" aria-label="Filter devices" clearable placeholder="Search by name, ID, platform or capability" />
+      <el-checkbox v-model="includeHidden" :disabled="!!pending" @change="load">Show removed and revoked</el-checkbox>
+      <el-button v-if="personalAccess" type="primary" @click="pairing = true">Add device</el-button>
+      <el-button :loading="loading" :disabled="!!pending" @click="load">Refresh</el-button>
     </div>
-    <el-alert v-if="error" type="error" :closable="false" :title="error" />
-    <el-empty v-if="!loading && !devices.length" description="No authorized browsers" />
-    <ul class="device-list" v-loading="loading">
-      <li v-for="device in devices" :key="device.id">
-        <div><strong>{{ device.current ? 'This browser' : `Browser ${device.id.slice(0, 8)}` }}</strong>
-          <span>Automatically expires on <time :datetime="new Date(device.expiresAt).toISOString()">{{ expiryFormat.format(device.expiresAt) }}</time></span>
-        </div>
-        <el-button :loading="revoking === device.id" @click="revoke(device)">{{ device.current ? 'Sign out' : 'Revoke access' }}</el-button>
-      </li>
-    </ul>
-    <p class="devices-note">Each browser is authorized for 30 days from sign-in. Sign out or revoke access to end a session early.</p>
-
-    <el-dialog v-model="sharing" title="Add a device" width="420px" :close-on-click-modal="false" @closed="clearLink">
-      <div class="device-share">
-        <template v-if="secondsLeft > 0 && link">
-          <img :src="qr" alt="Scan to authorize another browser" width="224" height="224" />
-          <p>For another browser, copy the link and paste it into its address bar. For a phone, scan the code.</p>
-          <el-input :model-value="link" readonly aria-label="Single-use access link" />
-          <el-button @click="copyLink">{{ copied ? 'Copied' : 'Copy link' }}</el-button>
-          <small role="status">Single use · expires in {{ secondsLeft }}s. Only share with a device you trust.</small>
-          <el-alert v-if="loopback" type="info" :closable="false" title="This link works in another browser on this computer. For a phone or another computer, create the link from a Console network address that device can reach." />
-        </template>
-        <template v-else>
-          <p>This link has expired.</p>
-          <el-button type="primary" :loading="creating" @click="createLink">Create new link</el-button>
-        </template>
+    <p class="summary" role="status">{{ visible.length }} of {{ devices.length }} devices · {{ online }} online</p>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <el-empty v-if="!loading && !visible.length && !error" :description="query.trim() ? 'No matching devices.' : 'No devices yet. Pair a computer to run local tools.'" />
+    <article v-for="device in visible" :key="device.deviceId">
+      <header>
+        <el-tag v-if="device.deviceId === originDeviceId" type="primary" effect="plain">This device</el-tag>
+        <h3>{{ device.name || device.deviceId }}</h3>
+        <el-tag v-if="device.deviceId === mainbotDeviceId" effect="plain">mainbot default</el-tag>
+        <el-tag :type="device.online && !device.hidden ? 'success' : 'info'">{{ device.revoked ? 'Revoked' : device.hidden ? 'Removed' : device.online ? 'Online' : 'Offline' }}</el-tag>
+      </header>
+      <p class="metadata">
+        {{ [device.platform, device.runnerType, device.runtime, device.version].filter(Boolean).join(' · ') }}
+        <span v-if="device.lastSeen">Last seen {{ new Date(device.lastSeen).toLocaleString() }}</span>
+      </p>
+      <p v-if="device.description">{{ device.description }}</p>
+      <div v-if="device.capabilities?.length" class="capabilities">
+        <el-tag v-for="capability in device.capabilities" :key="capability" effect="plain">{{ capability }}</el-tag>
       </div>
+      <footer>
+        <el-button size="small" @click="inspect(device)">Details</el-button>
+        <el-button v-if="!device.revoked && (device.hidden || (!device.online && device.deviceId !== mainbotDeviceId))"
+          size="small" :disabled="loading || !!pending" :loading="pending === device.deviceId" @click="setHidden(device, !device.hidden)">
+          {{ device.hidden ? 'Restore' : 'Remove from list' }}
+        </el-button>
+        <el-button v-if="personalAccess && !device.revoked" size="small" type="danger" text :disabled="!!pending" @click="revoke(device)">Revoke device</el-button>
+      </footer>
+    </article>
+    <PairDeviceDialog v-if="pairing" @close="pairing = false" @approved="watchEnrollment" />
+    <p v-if="waiting" class="summary" role="status">Approved. Confirm the account on the new computer to finish pairing.</p>
+    <el-dialog v-model="detailOpen" :title="detailName" width="min(520px, 92vw)">
+      <p v-if="detailError" role="alert">{{ detailError }}</p>
+      <p v-else-if="!detail">Loading device details…</p>
+      <dl v-else class="device-detail">
+        <dt>Device ID</dt><dd>{{ detail.deviceId }}</dd>
+        <dt>Implementation</dt><dd>{{ detail.runnerType || 'Unknown' }}</dd>
+        <dt>Version</dt><dd>{{ detail.version || 'Unknown' }}</dd>
+        <template v-if="detail.buildRevision"><dt>Build</dt><dd>{{ detail.buildRevision }}</dd></template>
+        <template v-if="detail.protocolVersion"><dt>Protocol</dt><dd>{{ detail.protocolVersion }}</dd></template>
+        <dt>Workspace</dt><dd>{{ detail.workspaces ? (detail.workspaceRoot || 'Selected per project') : 'Not required' }}</dd>
+        <dt>Tools</dt><dd>{{ detail.tools.map(t => t.name).join(', ') }}</dd>
+        <template v-for="(value, name) in detail.toolDiagnostics" :key="name">
+          <dt>{{ name }}</dt><dd>{{ value }}</dd>
+        </template>
+      </dl>
     </el-dialog>
   </section>
 </template>
-
 <script setup lang="ts">
-import type { Metadata } from '../types.ts'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
-import QRCode from 'qrcode'
+import type { Device, DeviceDetail } from '../types.ts'
+import { computed, inject, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import PairDeviceDialog from './PairDeviceDialog.vue'
+import { ElCheckbox, ElMessageBox } from 'element-plus'
 import { errorText, request } from '../api/http.ts'
-import { writeClipboard } from '../utils/clipboard.ts'
 
-const expiryFormat = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'
+const originDeviceId = inject('originDeviceId', ref(''))
+const personalAccess = inject('personalAccess', ref(false))
+const pairing = ref(false), waiting = ref(false)
+const devices = ref<Device[]>([]), mainbotDeviceId = ref(''), includeHidden = ref(false)
+const loading = ref(false), error = ref(''), pending = ref('')
+const detailOpen = ref(false), detailName = ref(''), detail = ref<DeviceDetail | null>(null), detailError = ref('')
+const query = ref('')
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  if (!term) return devices.value
+  return devices.value.filter(device => [
+    device.name, device.deviceId, device.platform, device.runnerType, device.runtime, device.description, ...(device.capabilities || []),
+  ].some(value => value?.toLowerCase().includes(term)))
 })
-const devices = ref<Metadata[]>([]), loading = ref(false), creating = ref(false), revoking = ref(''), error = ref('')
-const sharing = ref(false), link = ref(''), qr = ref(''), expiresAt = ref(0), now = ref(Date.now()), copied = ref(false)
-const secondsLeft = computed(() => Math.max(0, Math.ceil((expiresAt.value - now.value) / 1000)))
-const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-let timer: ReturnType<typeof setInterval> | undefined
+const online = computed(() => visible.value.filter(r => r.online && !r.hidden).length)
+let loadVersion = 0, detailVersion = 0
 async function load() {
+  const version = ++loadVersion
   loading.value = true
-  try { devices.value = await request('/api/v1/access/devices') } catch (e) { error.value = errorText(e) }
-  finally { loading.value = false }
-}
-async function createLink() {
-  creating.value = true; error.value = ''; copied.value = false
+  error.value = ''
   try {
-    const ticket = await request<{ ticket: string; expiresAt: number }>('/api/v1/access/devices/link', { method: 'POST', body: '{}' })
-    const url = new URL('/', location.origin); url.hash = new URLSearchParams({ 'jagent-ticket': ticket.ticket }).toString()
-    link.value = url.toString(); expiresAt.value = ticket.expiresAt; now.value = Date.now()
-    qr.value = await QRCode.toDataURL(link.value, { width: 224, margin: 1 })
-    sharing.value = true
-  } catch (e) { error.value = errorText(e) } finally { creating.value = false }
+    const [rows, defaults] = await Promise.all([
+      request<Device[]>('/api/v1/devices' + (includeHidden.value ? '?includeHidden=true' : '')),
+      request<{ mainbotDeviceId?: string }>('/api/v1/personal/defaults').catch(() => null),
+    ])
+    if (version !== loadVersion) return
+    devices.value = rows
+    mainbotDeviceId.value = defaults?.mainbotDeviceId || ''
+  } catch (e) {
+    if (version === loadVersion) error.value = errorText(e)
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
 }
-async function copyLink() {
-  try { await writeClipboard(link.value); copied.value = true } catch { error.value = 'Could not copy the link. Select and copy it manually.' }
-}
-function clearLink() { link.value = ''; qr.value = ''; expiresAt.value = 0; load() }
-async function revoke(device: Metadata) {
-  try { await ElMessageBox.confirm(device.current ? 'Sign out of this browser?' : 'Revoke access for this browser? Pair again or use a fresh link to sign in.', 'Browser access', { confirmButtonText: device.current ? 'Sign out' : 'Revoke access', type: 'warning' }) } catch { return }
-  revoking.value = device.id; error.value = ''
+async function inspect(device: Device) {
+  const version = ++detailVersion
+  detailOpen.value = true
+  detailName.value = device.name
+  detail.value = null
+  detailError.value = ''
   try {
-    await request(`/api/v1/access/devices/${device.id}`, { method: 'DELETE' })
-    if (device.current) location.reload()
-    else await load()
-  } catch (e) { error.value = errorText(e) } finally { revoking.value = '' }
+    const result = await request<DeviceDetail>('/api/v1/devices/' + encodeURIComponent(device.deviceId))
+    if (version === detailVersion) detail.value = result
+  } catch (e) {
+    if (version === detailVersion) detailError.value = errorText(e)
+  }
 }
-watch(sharing, open => {
-  clearInterval(timer)
-  if (open) timer = setInterval(() => { now.value = Date.now() }, 1000)
-})
+async function setHidden(device: Device, hidden: boolean) {
+  pending.value = device.deviceId
+  error.value = ''
+  try {
+    await request('/api/v1/devices/' + encodeURIComponent(device.deviceId) + '/visibility', {
+      method: 'PUT', body: JSON.stringify({ hidden }),
+    })
+    await load()
+  } catch (e) { error.value = errorText(e) }
+  finally { pending.value = '' }
+}
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+function watchEnrollment() {
+  waiting.value = true
+  const previous = new Set(devices.value.filter(r => r.online).map(r => r.deviceId))
+  const until = Date.now() + 300000
+  clearInterval(refreshTimer)
+  refreshTimer = setInterval(async () => {
+    if (loading.value || pending.value) return
+    await load()
+    if (Date.now() >= until || devices.value.some(r => r.online && !previous.has(r.deviceId))) {
+      waiting.value = false
+      clearInterval(refreshTimer)
+    }
+  }, 3000)
+}
+async function revoke(device: Device) {
+  try {
+    await ElMessageBox.confirm(
+      'Stop assigning work to ' + (device.name || device.deviceId) + ' and invalidate its device credential? Active jobs will be cancelled. Sign-in sessions are managed separately.',
+      'Revoke device', { confirmButtonText: 'Revoke device', type: 'warning' })
+  } catch { return }
+  pending.value = device.deviceId
+  try {
+    await request('/api/v1/devices/' + encodeURIComponent(device.deviceId), { method: 'DELETE' })
+    await load()
+  } catch (e) { error.value = errorText(e) }
+  finally { pending.value = '' }
+}
+onUnmounted(() => clearInterval(refreshTimer))
 onMounted(load)
-onUnmounted(() => clearInterval(timer))
+onActivated(() => { if (!loading.value && !pending.value) load() })
 </script>
-
 <style scoped>
-.devices-panel { padding: 24px 28px; max-width: 900px; }
-.devices-actions { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
-.devices-actions p, .devices-note { color: var(--text-secondary, #64748b); line-height: 1.6; }
-.device-list { padding: 0; margin: 0; list-style: none; }
-.device-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid #e5e7eb; }
-.device-list strong, .device-list span { display: block; }
-.device-list span { color: #64748b; margin-top: 6px; font-size: 13px; }
-.devices-note { font-size: 13px; }
-.device-share { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
-.device-share p { margin: 0; line-height: 1.6; }
-.device-share small { color: #64748b; }
-@media (max-width: 640px) { .devices-panel { padding: 16px; } .devices-actions { align-items: flex-start; flex-direction: column; gap: 8px; } }
+.devices-settings { height: 100%; overflow: auto; padding: 24px; box-sizing: border-box; }
+.directory-actions, article header, article footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.directory-actions { justify-content: space-between; }
+.directory-actions .el-input { flex: 1 1 280px; }
+.directory-actions .el-checkbox { margin: 0; }
+.summary, .metadata { color: var(--el-text-color-regular); font-size: 13px; }
+.metadata, .capabilities { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.capabilities { gap: 6px; }
+@media (max-width: 600px) { .devices-settings { padding: 14px; } }
+article { border: 1px solid var(--el-border-color); border-radius: 12px; padding: 20px; margin-top: 16px; overflow-wrap: anywhere; }
+h3 { margin: 0; flex: 1 1 140px; font-size: 16px; }
+.el-tag { white-space: normal; max-width: 100%; height: auto; min-height: 24px; }
+article footer .el-button { margin: 0; }
+footer { margin-top: 14px; }
+.device-detail { display: grid; grid-template-columns: minmax(0, 30%) minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px 16px; }
+dt { color: var(--el-text-color-secondary); }
+dd { margin: 0; overflow-wrap: anywhere; }
 </style>

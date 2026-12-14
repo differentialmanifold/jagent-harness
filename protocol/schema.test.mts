@@ -30,7 +30,7 @@ test('public submissions reject tool results, tool metadata and multiple user me
 test('public and Runner endpoints use distinct request contracts',()=>{
  const api=JSON.parse(readFileSync(new URL('./openapi.json',import.meta.url),'utf8'))
  assert.equal(api.paths['/chat'].post.requestBody.content['application/json'].schema.$ref,'schema.json#/definitions/ChatSubmission')
- assert.equal(api.paths['/runners/chat'].post.requestBody.content['application/json'].schema.$ref,'schema.json#/definitions/ChatRequest')
+ assert.equal(api.paths['/device/chat'].post.requestBody.content['application/json'].schema.$ref,'schema.json#/definitions/ChatRequest')
  const validate=validator('protocol#/definitions/ChatRequest')
  assert.equal(validate({sessionId:'s',messages:[{role:'user',content:'hi'}]}),false)
  assert.ok(validate({sessionId:'s',runId:'r',messages:[{role:'tool',toolCallId:'c',status:'SUCCEEDED',content:'ok'}]}))
@@ -65,4 +65,20 @@ test('runner build metadata is optional and supports mixed versions',()=>{
  assert.ok(validate(runner),JSON.stringify(validate.errors))
  runner.version='x'.repeat(129)
  assert.equal(validate(runner),false)
+})
+
+test('only enrolled devices can execute jobs', () => {
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ for (const [path, methods] of Object.entries(api.paths)) {
+  if (path.startsWith('/device/')) {
+   for (const operation of Object.values(methods as Record<string, { security: object[] }>))
+    assert.deepEqual(operation.security, [{ device: [] }], path)
+  }
+ }
+ assert.deepEqual(api.paths['/devices/pair/approve'].post.security, [{ browserSession: [] }])
+ const validate = validator('protocol#/definitions/RunnerInfo')
+ const device = JSON.parse(readFileSync(new URL('./fixtures/runner-registration.json', import.meta.url), 'utf8'))
+ assert.equal(validate({ ...device, tools: [] }), false)
+ delete device.runnerType
+ assert.equal(validate(device), false)
 })

@@ -1,6 +1,6 @@
 <template>
   <p class="personal-muted">
-    These tools run on the server for this Agent. Its Projects use the default Runner.
+    These tools run on the server for this Agent. Its Projects use the assigned device.
     Configure resources for delegated tasks in Skills &amp; MCP.
   </p>
   <el-button type="primary" :loading="busy" @click="emit('save')"

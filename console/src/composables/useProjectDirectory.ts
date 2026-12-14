@@ -2,11 +2,12 @@ import { computed, ref, type Ref } from 'vue'
 import { errorText, request } from '../api/http.ts'
 import { loadJson, saveJson } from '../utils/storage.ts'
 import { projectName, projectPathLabel } from '../utils/workspace.ts'
-import type { Project, Session, Runner, Message, ImageAttachment } from '../types.ts'
+import type { Project, Session, Device, Message, ImageAttachment } from '../types.ts'
 
 const DEFAULT_PROJECT_NAME = 'Default Project'
 
 interface DirectoryOptions {
+  originDeviceId: Ref<string>
   currentSession: Ref<Session | null>
   sessions: Ref<Session[]>
   anyRunning: Ref<boolean>
@@ -19,11 +20,11 @@ interface DirectoryOptions {
 }
 
 export function useProjectDirectory({
-  currentSession, sessions, anyRunning, sessionCollectionUrl, loadSessions,
+  originDeviceId, currentSession, sessions, anyRunning, sessionCollectionUrl, loadSessions,
   selectSession, clearSelection, isRunning, forgetSession,
 }: DirectoryOptions) {
-  const runners = ref<Runner[]>([])
-  const projectRunnerDraft = ref('')
+  const devices = ref<Device[]>([])
+  const projectDeviceDraft = ref('')
   const projectNameDraft = ref('')
   const projectError = ref('')
   const renameTitleDraft = ref('')
@@ -53,9 +54,9 @@ export function useProjectDirectory({
           projectId: session.projectId || '',
           projectName: sessionProjectNameValue,
           workspacePath: session.workspacePath || '',
-          runnerId: session.runnerId || '',
+          deviceId: session.deviceId || '',
           name: projectAliases.value[key] || sessionProjectNameValue,
-          pathLabel: [session.runnerId, session.workspacePath ? projectPathLabel(session.workspacePath) : 'No workspace'].filter(Boolean).join(' · '),
+          pathLabel: [session.deviceId, session.workspacePath ? projectPathLabel(session.workspacePath) : 'No workspace'].filter(Boolean).join(' · '),
           sessions: []
         })
       }
@@ -63,8 +64,8 @@ export function useProjectDirectory({
     }
     return Array.from(groups.values())
   })
-  async function loadRunners() {
-    try { runners.value = await request<Runner[]>('/api/v1/runners') } catch { runners.value = [] }
+  async function loadDevices() {
+    try { devices.value = await request<Device[]>('/api/v1/devices') } catch { devices.value = [] }
   }
   async function createSession(project: Partial<Project> | null = null) {
     const targetProjectName = normalizeProjectName(
@@ -80,7 +81,7 @@ export function useProjectDirectory({
       method: 'POST',
       body: JSON.stringify({
         title,
-        runnerId: project ? (project.runnerId || '') : (currentSession.value?.runnerId || ''),
+        deviceId: project ? (project.deviceId || '') : (currentSession.value?.deviceId || ''),
         workspacePath: project ? project.workspacePath : currentSession.value?.workspacePath,
         projectName: targetProjectName,
         projectId: project ? (project.projectId || '') : (currentSession.value?.projectId || '')
@@ -106,8 +107,10 @@ export function useProjectDirectory({
   }
 
   async function openProjectDialog() {
-    await loadRunners()
-    projectRunnerDraft.value = runners.value.find(runner => runner.online)?.runnerId || ''
+    await loadDevices()
+    const online = devices.value.filter(device => device.online)
+    projectDeviceDraft.value = online.find(device => device.deviceId === originDeviceId.value)?.deviceId
+      || online[0]?.deviceId || ''
     projectError.value = ''
     projectNameDraft.value = ''
     projectDialogOpen.value = true
@@ -128,7 +131,7 @@ export function useProjectDirectory({
       await createSession({
         ...settings,
         projectName,
-        runnerId: projectRunnerDraft.value
+        deviceId: projectDeviceDraft.value
       })
       projectDialogOpen.value = false
       projectNameDraft.value = ''
@@ -218,7 +221,7 @@ export function useProjectDirectory({
       })
       await loadSessions()
       if (currentSession.value && currentSession.value.sessionId === updated.sessionId) {
-        currentSession.value = { ...currentSession.value, ...updated, runnerId: updated.runnerId || currentSession.value.runnerId }
+        currentSession.value = { ...currentSession.value, ...updated, deviceId: updated.deviceId || currentSession.value.deviceId }
       }
       renameDialogOpen.value = false
     } catch (error) {
@@ -299,7 +302,7 @@ export function useProjectDirectory({
         body: JSON.stringify({ sessionId, title })
       })
       if (currentSession.value && currentSession.value.sessionId === updated.sessionId) {
-        currentSession.value = { ...currentSession.value, ...updated, runnerId: updated.runnerId || currentSession.value.runnerId }
+        currentSession.value = { ...currentSession.value, ...updated, deviceId: updated.deviceId || currentSession.value.deviceId }
       }
       await loadSessions()
     } catch (error) {
@@ -320,8 +323,8 @@ export function useProjectDirectory({
   }
 
   return {
-    runners,
-    projectRunnerDraft,
+    devices,
+    projectDeviceDraft,
     projectNameDraft,
     projectError,
     renameTitleDraft,
@@ -334,7 +337,7 @@ export function useProjectDirectory({
     renameDialogTitle,
     renameDialogLabel,
     projectGroups,
-    loadRunners,
+    loadDevices,
     openProjectDialog,
     closeProjectDialog,
     submitProjectDialog,

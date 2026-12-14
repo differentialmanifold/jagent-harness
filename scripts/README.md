@@ -28,6 +28,6 @@ npm install --global ./jagent-0.2.1.tgz
 jagent version
 ```
 
-Use the filename printed by `npm pack`. On the execution machine, connect with `jagent runner --server <url> --credentials <file>`. To uninstall, run `npm uninstall --global jagent`.
+Use the filename printed by `npm pack`. On the execution machine, connect with `jagent runner --server <url>`. To uninstall, run `npm uninstall --global jagent`.
 
 Build the [Go executable](../server/README.md#build-and-start) and [Console](../console/README.md#build-and-host) independently.

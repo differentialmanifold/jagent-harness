@@ -167,7 +167,7 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 	if r.Source != "USER" {
 		msg = "[" + r.Source + "] " + msg
 	}
-	j, err := s.enqueueRun(ctx, owner, submission{Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
+	j, err := s.enqueueRun(ctx, owner, submission{OriginDevice: r.OriginDevice, Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
 		return claimDecision(ctx, tx, owner, r)
 	})
 	if err != nil {

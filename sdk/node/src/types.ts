@@ -53,7 +53,7 @@ export interface ChatResponse {
 export interface Job {
   resumeContext?: boolean
   outputLimitBytes?: number
-  runnerId: string
+  deviceId: string
   workspace?: string
   request: ChatRequest
   cancelled?: boolean

@@ -39,13 +39,13 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[strin
 		p := "skills/jagent-help/references/environment.json"
 		e := obj{"harnessVersion": s.Source.Version, "harnessRevision": s.Source.Revision, "repository": "https://github.com/differentialmanifold/jagent-harness"}
 		var id string
-		err = s.db.QueryRowContext(ctx, "SELECT runner_id FROM harness_mainbot WHERE owner=$1", owner).Scan(&id)
+		err = s.db.QueryRowContext(ctx, "SELECT device_id FROM harness_mainbot WHERE owner=$1", owner).Scan(&id)
 		if err == nil {
-			r, err := getRunner(ctx, s.db, owner, id)
+			r, err := getDevice(ctx, s.db, owner, id)
 			if err != nil {
 				return nil, err
 			}
-			e["runnerId"] = id
+			e["deviceId"] = id
 			e["runnerSourceWorkspace"] = r.RunnerSource
 			e["runnerVersion"] = r.Version
 			if s.Source.Digest == r.SHA {

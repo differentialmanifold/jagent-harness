@@ -38,16 +38,14 @@ export function origin(address: string) {
 export class Harness {
   constructor(
     readonly server: string,
-    private token: string,
-    private identity?: { runnerId: string; secret: string },
+    private identity?: { secret: string },
     private tunnel?: SshTunnel,
   ) {}
-  private async exchange(path: string, body: unknown, accept: string, signal: AbortSignal) {
-    const headers: Record<string, string> = { Authorization: 'Bearer ' + this.token, Accept: accept }
-    if (this.identity) {
-      headers['X-Runner-Id'] = this.identity.runnerId
-      headers['X-Runner-Secret'] = this.identity.secret
-    }
+  private authHeaders(): Record<string, string> {
+    return this.identity ? { Authorization: 'Device ' + this.identity.secret } : {}
+  }
+  private async exchange(path: string, body: unknown, accept: string, signal: AbortSignal, extra?: Record<string, string>) {
+    const headers: Record<string, string> = { ...this.authHeaders(), Accept: accept, ...extra }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const route = '/api/v1/' + path
     const payload = body === undefined ? undefined : JSON.stringify(body)
@@ -67,9 +65,7 @@ export class Harness {
     if (!this.identity) throw new Error('Runner identity required')
     const route = '/api/v1/' + path
     const headers = {
-      Authorization: 'Bearer ' + this.token,
-      'X-Runner-Id': this.identity.runnerId,
-      'X-Runner-Secret': this.identity.secret,
+      ...this.authHeaders(),
       'Content-Type': 'application/octet-stream',
     }
     // Only content-addressed outputs are safe to retransmit. Both attempts
@@ -114,13 +110,14 @@ export class Harness {
     }
     return Buffer.concat(chunks, length)
   }
-  async request<T>(path: string, body?: unknown, signal?: AbortSignal, timeout = 35000): Promise<T> {
+  async request<T>(path: string, body?: unknown, signal?: AbortSignal, timeout = 35000, headers?: Record<string, string>): Promise<T> {
     const deadline = AbortSignal.timeout(timeout)
     const res = await this.exchange(
       path,
       body,
       'application/json',
       signal ? AbortSignal.any([signal, deadline]) : deadline,
+      headers,
     )
     return (await res.json()) as T
   }
@@ -130,7 +127,7 @@ export class Harness {
     onEvent?: (event: object) => void,
   ): Promise<ChatResponse> {
     const res = await this.exchange(
-      'runners/chat',
+      'device/chat',
       body,
       body.stream ? 'text/event-stream' : 'application/json',
       signal,

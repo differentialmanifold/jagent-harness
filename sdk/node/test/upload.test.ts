@@ -29,8 +29,7 @@ test('a lost output acknowledgement only retries the immutable file once', async
     await new Promise((resolve) => server.close(resolve))
     await rm(home, { recursive: true, force: true })
   })
-  const http = new Harness('http://127.0.0.1:' + (server.address() as AddressInfo).port, 'token', {
-    runnerId: 'fixture',
+  const http = new Harness('http://127.0.0.1:' + (server.address() as AddressInfo).port, {
     secret: 'test',
   })
   const upload = (signal = new AbortController().signal) => http.upload('outputs/file', file, signal)

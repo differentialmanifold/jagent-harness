@@ -71,16 +71,13 @@ func (s *Server) uploadOutput(c *request) (any, error) {
 	if !validOutputID(id) {
 		return nil, invalid("Invalid output digest")
 	}
-	runner := c.PathValue("id")
-	if err := s.runnerAuth(c, runner); err != nil {
-		return nil, err
-	}
+	device := c.device
 	j, err := getJob(c.Context(), s.db, c.id(), c.PathValue("run"))
 	if err != nil {
 		return nil, err
 	}
-	if j.Runner != runner || (j.Status != "CLAIMED" && j.Status != "INTERRUPTED") {
-		return nil, fail(403, "WRONG_RUNNER", "This Runner does not own an active claim")
+	if j.Device != device || (j.Status != "CLAIMED" && j.Status != "INTERRUPTED") {
+		return nil, fail(403, "WRONG_RUNNER", "This device does not own an active claim")
 	}
 	return writeOutput(c.id(), j.Request.Session, c.Body, id)
 }

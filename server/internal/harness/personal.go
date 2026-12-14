@@ -19,7 +19,7 @@ type agentProfile struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description"`
 	Instructions string   `json:"instructions"`
-	Runner       string   `json:"runnerId,omitempty"`
+	Device       string   `json:"deviceId,omitempty"`
 	Workspace    string   `json:"workspacePath,omitempty"`
 	Source       string   `json:"sourceWorkspace,omitempty"`
 	Version      string   `json:"sourceVersion,omitempty"`
@@ -44,6 +44,7 @@ type conversation struct {
 	Failed           bool     `json:"latestTurnFailed"`
 }
 type receipt struct {
+	OriginDevice     string          `json:"originDeviceId,omitempty"`
 	DreamCutoff      int64           `json:"dreamCutoff,omitempty"`
 	ReviewOutcome    string          `json:"reviewOutcome,omitempty"`
 	Review           *reviewEvidence `json:"reviewEvidence,omitempty"`
@@ -91,7 +92,7 @@ func (s *Server) ensureMain(ctx context.Context, owner string) error {
 	})
 }
 
-const profilesSQL = `SELECT a.profile,m.runner_id FROM harness_agents a
+const profilesSQL = `SELECT a.profile,m.device_id FROM harness_agents a
 	LEFT JOIN harness_mainbot m ON m.owner=a.owner AND a.id='agent_mainbot'
 	WHERE a.owner=$1`
 
@@ -109,7 +110,7 @@ func scanProfile(row rowScanner) (agentProfile, error) {
 	}
 	err = json.Unmarshal([]byte(raw), &p)
 	if bound.Valid {
-		p.Runner = bound.String
+		p.Device = bound.String
 	}
 	return p, err
 }
@@ -190,7 +191,7 @@ func newConversation(ctx context.Context, tx *sql.Tx, owner, agent, title string
 	conv := conversation{DelegationChain: []string{}, ID: store.Secret("ses_"), Agent: agent, Title: title, Created: now()}
 	// Each personal chat owns a separate model session. Project discovery excludes these records.
 	projectID := "personal_" + agent
-	if _, err := tx.ExecContext(ctx, `INSERT INTO harness_projects(owner,id,agent,name,runner,workspace,tools) VALUES($1,$2,$3,'Personal conversations','','','[]') ON CONFLICT DO NOTHING`, owner, projectID, agent); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES($1,$2,$3,'Personal conversations','','','[]') ON CONFLICT DO NOTHING`, owner, projectID, agent); err != nil {
 		return conv, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$5)`, owner, conv.ID, projectID, title, conv.Created); err != nil {
@@ -313,7 +314,7 @@ func (s *Server) personalRoutes() {
 	const base = "/personal/agents/{agent}"
 	const thread = base + "/conversations/{session}"
 	s.personalRoute("GET /personal/defaults", func(c *request, p agentProfile) (any, error) {
-		return obj{"mainbotAgentId": mainbot, "mainbotRunnerId": nullableString(p.Runner)}, nil
+		return obj{"mainbotAgentId": mainbot, "mainbotDeviceId": nullableString(p.Device)}, nil
 	})
 	s.personalRoute("GET /personal/agents", func(c *request, p agentProfile) (any, error) {
 		return s.agents(c.Context(), c.id())
@@ -330,16 +331,16 @@ func (s *Server) personalRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		if old.Runner != "" && p.Runner != old.Runner {
-			return nil, invalid("An Agent stays bound to its Runner")
+		if old.Device != "" && p.Device != old.Device {
+			return nil, invalid("An Agent keeps its assigned device")
 		}
-		if p.Runner != "" && old.Runner == "" {
-			r, err := getRunner(c.Context(), s.db, c.id(), p.Runner)
+		if p.Device != "" && old.Device == "" {
+			r, err := getDevice(c.Context(), s.db, c.id(), p.Device)
 			if err != nil {
 				return nil, err
 			}
 			if r.Hidden {
-				return nil, invalid("Restore the Runner before binding an Agent")
+				return nil, invalid("Restore the device before binding an Agent")
 			}
 		}
 		p.Source, p.Version, p.RevisionID = old.Source, old.Version, old.RevisionID
@@ -348,26 +349,26 @@ func (s *Server) personalRoutes() {
 		return p, err
 	})
 	s.personalRoute("POST /personal/mainbot/setup", func(c *request, p agentProfile) (any, error) {
-		var b struct{ RunnerID, SourceWorkspace, SourceVersion, SourceRevision string }
+		var b struct{ DeviceID, SourceWorkspace, SourceVersion, SourceRevision string }
 		if err := c.body(&b); err != nil {
 			return nil, err
 		}
-		if p.Runner != "" && p.Runner != b.RunnerID {
-			return nil, fail(409, "MAINBOT_ALREADY_BOUND", "mainbot belongs to another Runner")
+		if p.Device != "" && p.Device != b.DeviceID {
+			return nil, fail(409, "MAINBOT_ALREADY_BOUND", "mainbot already has an assigned device")
 		}
-		r, err := getRunner(c.Context(), s.db, c.id(), b.RunnerID)
+		r, err := getDevice(c.Context(), s.db, c.id(), b.DeviceID)
 		if err != nil {
 			return nil, err
 		}
 		if !r.Workspaces {
-			return nil, invalid("Select a Coding Runner")
+			return nil, invalid("Select a desktop device")
 		}
-		p.Runner = b.RunnerID
+		p.Device = b.DeviceID
 		p.Source = b.SourceWorkspace
 		p.Version = b.SourceVersion
 		p.RevisionID = b.SourceRevision
 		err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(c.Context(), "INSERT INTO harness_mainbot(owner,runner_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), p.Runner); err != nil {
+			if _, err := tx.ExecContext(c.Context(), "INSERT INTO harness_mainbot(owner,device_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), p.Device); err != nil {
 				return err
 			}
 			return saveAgent(c.Context(), tx, c.id(), &p)
@@ -467,7 +468,7 @@ func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 	if err := validateImages(b.Images); err != nil {
 		return nil, err
 	}
-	r := receipt{ID: b.MessageID, Session: c.PathValue("session"), Agent: p.ID, Text: b.Text, Model: b.ModelID, Images: b.Images, Source: "USER"}
+	r := receipt{OriginDevice: c.user.OriginDevice, ID: b.MessageID, Session: c.PathValue("session"), Agent: p.ID, Text: b.Text, Model: b.ModelID, Images: b.Images, Source: "USER"}
 	existing, err := getReceipt(c.Context(), s.db, c.id(), r.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if !p.Enabled {

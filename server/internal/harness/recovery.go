@@ -274,7 +274,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 // Only checkpoints waiting to retry a model call are restarted. Other in-flight
 // runs keep the normal interrupted-run semantics.
 func (s *Server) restartContextWaits(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT c.owner,c.run FROM harness_context_recoveries c JOIN harness_runs r ON r.owner=c.owner AND r.id=c.run WHERE r.runner='' AND r.phase='RUNNING'")
+	rows, err := s.db.QueryContext(ctx, "SELECT c.owner,c.run FROM harness_context_recoveries c JOIN harness_runs r ON r.owner=c.owner AND r.id=c.run WHERE r.device_id='' AND r.phase='RUNNING'")
 	if err != nil {
 		return err
 	}

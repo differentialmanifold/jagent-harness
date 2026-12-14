@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import { createServer, createConnection } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -13,7 +13,7 @@ const win = process.platform === 'win32'
 const usage =
   'Usage: node scripts/start.mts [local|desktop|desktop-only|harness|frontend] [--skip-build]\n' +
   'desktop starts the local Harness and app. desktop-only connects the app to an existing Harness.\n' +
-  'Remote Runner: jagent runner --server <url> --credentials <file>'
+  'Remote Runner: jagent runner --server <url>'
 const args = process.argv.slice(2)
 if (args.includes('--help')) {
   console.log(usage)
@@ -43,15 +43,27 @@ async function launch() {
   const serverUrl = env.JAGENT_SERVER_URL || localServerUrl
   const localOrigin = [localServerUrl, 'http://localhost:' + serverPort].includes(serverUrl.replace(/\/$/, ''))
   const consoleUrl = env.JAGENT_CONSOLE_URL || 'http://127.0.0.1:' + frontendPort
-  const credentials = resolve(
-    state,
-    env.JAGENT_USER_CREDENTIALS || env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env',
-  )
+  const credentials = resolve(state, env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env')
+  // Only the combined development launcher has the local account credential.
+  async function account(path: string, body?: object, headers?: Record<string, string>) {
+    const token = parseEnv(readFileSync(credentials, 'utf8')).JAGENT_USER_TOKEN
+    const response = await fetch(localServerUrl + '/api/v1/' + path, {
+      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...headers },
+      body: body && JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error('Local Harness ' + path + ' failed with HTTP ' + response.status)
+    return response.json()
+  }
+  async function loginLink(address: string) {
+    const { ticket } = await account('access/sessions/link', {})
+    return new URL(address).origin + '/#jagent-ticket=' + ticket
+  }
   const runnerHome = resolve(state, env.JAGENT_RUNNER_HOME || 'data/coding-runner')
   const toolsEnv: NodeJS.ProcessEnv = { ...env, JAGENT_SERVER_URL: serverUrl, JAGENT_CONSOLE_PORT: String(frontendPort) }
   for (const key of Object.keys(toolsEnv))
     if (
-      /^JAGENT_(OPENAI_|MODEL|DATASOURCE|TEMPERATURE|COMPACTION|CONTEXT|CONFIG_ROOT|USER_TOKEN|USER_CREDENTIALS|LOCAL_TOKEN_FILE)/.test(
+      /^JAGENT_(OPENAI_|MODEL|DATASOURCE|TEMPERATURE|COMPACTION|CONTEXT|CONFIG_ROOT|LOGIN_LINK|USER_TOKEN|USER_CREDENTIALS|LOCAL_TOKEN_FILE)/.test(
         key,
       )
     )
@@ -218,7 +230,7 @@ async function launch() {
         ...env,
         AGENT_SERVER_PORT: String(serverPort),
         JAGENT_DATASOURCE_URL: env.JAGENT_DATASOURCE_URL || 'sqlite:data/jagent-go.db',
-        JAGENT_LOCAL_TOKEN_FILE: resolve(state, env.JAGENT_LOCAL_TOKEN_FILE || 'data/go-user.env'),
+        JAGENT_LOCAL_TOKEN_FILE: credentials,
       })
       if (combined) await ready(localServerUrl)
       console.log('Harness: ' + localServerUrl)
@@ -230,9 +242,7 @@ async function launch() {
         JAGENT_RUNNER_HOME: runnerHome,
         JAGENT_RUNNER_NAME: env.JAGENT_RUNNER_NAME || 'coding-local',
       }
-      if (env.JAGENT_USER_TOKEN) appEnv.JAGENT_USER_TOKEN = env.JAGENT_USER_TOKEN
-      else if (combined || env.JAGENT_USER_CREDENTIALS || (localOrigin && existsSync(credentials)))
-        appEnv.JAGENT_USER_CREDENTIALS = credentials
+      if (combined) appEnv.JAGENT_LOGIN_LINK = await loginLink(serverUrl)
       const electron: string = createRequire(import.meta.url)(resolve(appDir, 'node_modules/electron'))
       desktopLauncher = service('Desktop', electron, [
         appDir,
@@ -264,16 +274,27 @@ async function launch() {
         JAGENT_CONSOLE_URL: consoleUrl,
         JAGENT_RUNNER_NAME: env.JAGENT_RUNNER_NAME || 'coding-local',
       }
-      const flags = ['runner', '--home', runnerHome]
-      if (env.JAGENT_USER_TOKEN) runnerEnv.JAGENT_USER_TOKEN = env.JAGENT_USER_TOKEN
-      else flags.push('--credentials', credentials)
-      const runner = service('Runner', process.execPath, [cli, ...flags], runnerEnv, state, true)
-      runner.once('message', (msg) => {
-        if (!msg || typeof msg !== 'object' || !('type' in msg) || msg.type !== 'registered'
-            || !('runnerId' in msg) || !msg.runnerId || !('profileId' in msg) || typeof msg.profileId !== 'string') return
-        if (env.JAGENT_OPEN_BROWSER?.toLowerCase() !== 'false')
-          command(process.execPath, [cli, 'open', '--profile', msg.profileId, '--console', consoleUrl], state, runnerEnv)
-            .catch(e => { if (!stopping) console.error('Open the Console with jagent open:', e.message) })
+      const { userId } = await account('access/identity')
+      const { AgentRunner, codingEnvironment } = await import(pathToFileURL(resolve(root, 'sdk/node/dist/index.js')).href)
+      const device = await AgentRunner.create({
+        ...codingEnvironment(), userId, server: serverUrl, home: runnerHome, name: runnerEnv.JAGENT_RUNNER_NAME,
+      })
+      try {
+        if (!device.identity.secret) await device.enroll((body: object, headers: Record<string, string>) =>
+          account('devices/enroll', body, headers))
+      } finally { await device.close() }
+      const flags = [cli, 'runner', '--home', runnerHome, '--user', userId]
+      const runner = service('Runner', process.execPath, flags, runnerEnv, state, true)
+      runner.once('message', async (msg) => {
+        if (!msg || typeof msg !== 'object' || !('type' in msg) || msg.type !== 'registered') return
+        if (env.JAGENT_OPEN_BROWSER?.toLowerCase() === 'false') return
+        try {
+          const url = await loginLink(consoleUrl)
+          const program = win ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+          await command(program, win ? ['url.dll,FileProtocolHandler', url] : [url], state, toolsEnv)
+        } catch {
+          if (!stopping) console.error('Could not open the Console. Use jagent-server users link for a sign-in link.')
+        }
       })
     }
   } catch (e) {

@@ -103,7 +103,7 @@ For a one-time environment, ask it to stop the dedicated Runner after the whole 
 
 | Need or observation | JAgent's action |
 | --- | --- |
-| Another role with private Skills on the same machine | `agents create` without `runnerId` shares its current Runner |
+| Another role with private Skills on the same machine | `agents create` without `deviceId` shares its current Runner |
 | Another repository or task | Open a Project or conversation; no extra Runner is needed |
 | Another machine, tool set or independently managed process | Use a Project to prepare that environment, verify its registered Runner, then pass its ID to `agents create` |
 | Runner state directory is locked | Reuse the running process; an intentionally separate Runner needs a distinct persistent `--home` |
@@ -118,7 +118,7 @@ Replies from other Agents and background project events appear as expandable pro
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
 - Open **Configuration → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
 - Open **Configuration → Skills & MCP** to browse built-in, shared and private Skills, with Preview and Code views for read-only files. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills; they are not shared Agent defaults. Browsing a Skill does not load it into a conversation.
-- **Configuration → Tools** selects this Agent's own server-side operations. The **Bound Runner** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
+- **Configuration → Tools** selects this Agent's own server-side operations. The **Bound device** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
 - **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
 **Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.

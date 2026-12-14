@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises'
 import { syncSource } from './source.js'
 import { SshTunnel } from './ssh.js'
 import { deferred } from './deferred.js'
@@ -28,7 +29,7 @@ export interface RunnerOptions {
   server: string
   ssh?: string
   sshConfig?: string
-  token: string
+  runnerType?: string
   home?: string
   userId?: string
   name?: string
@@ -55,42 +56,9 @@ const descriptor = ({ name, description, parameters }: ToolDescriptor) => ({
   description,
   parameters,
 })
-export async function connection(
-  server: string,
-  token: string,
-  home: string,
-  expectedUser?: string,
-  tunnel?: SshTunnel,
-) {
-  server = origin(server)
-  const { userId } = await new Harness(server, token, undefined, tunnel).request<{ userId: string }>(
-    'access/identity',
-  )
-  if (!userId || (expectedUser && userId !== expectedUser))
-    throw new Error('Credential does not match the Runner profile')
-  if (!/^[A-Za-z0-9_-]+$/.test(userId)) throw new Error('Invalid user identity')
-  const root = resolve(home)
-  let base = join(root, 'servers', digest(tunnel?.key ?? server))
-  // Existing identities retain their project and mainbot bindings across upgrades.
-  if (
-    !tunnel &&
-    !(await load<Identity>(join(base, 'config.json'))) &&
-    (await load<Identity>(join(root, 'config.json')))?.server === server
-  )
-    base = root
-  const preview = join(base, digest(userId))
-  const dir = (await load<Identity>(join(preview, 'config.json')))
-    ? preview
-    : userId === 'local'
-      ? base
-      : join(base, 'users', userId)
-  return { server, userId, dir }
-}
-
 export class AgentRunner {
   readonly journal: Journal
   readonly http: Harness
-  readonly endpoint: string
   private readonly stopped = new AbortController()
   private active = new Map<string, { abort: AbortController; done: Promise<void> }>()
   private catalog: Map<string, ToolDefinition>
@@ -108,8 +76,7 @@ export class AgentRunner {
     private tunnel?: SshTunnel,
   ) {
     this.journal = new Journal(dir)
-    this.http = new Harness(identity.server, options.token, identity, tunnel)
-    this.endpoint = 'runners/' + identity.runnerId
+    this.http = new Harness(identity.server, identity, tunnel)
     this.catalog = new Map(options.tools.map((tool) => [tool.name, tool]))
   }
   static async create(options: RunnerOptions) {
@@ -133,13 +100,11 @@ export class AgentRunner {
   }
 
   private static async connect(options: RunnerOptions, tunnel?: SshTunnel) {
-    const { server, userId, dir } = await connection(
-      options.server,
-      options.token,
-      options.home ?? join(homedir(), '.jagent-runner'),
-      options.userId,
-      tunnel,
-    )
+    const server = origin(options.server)
+    const { userId } = options
+    if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new Error('Invalid user identity')
+    const home = resolve(options.home ?? join(homedir(), '.jagent-runner'))
+    const dir = join(home, 'servers', digest(tunnel?.key ?? server), userId)
     const release = await lease(join(dir, 'leases'))
     try {
       const file = join(dir, 'config.json')
@@ -147,12 +112,12 @@ export class AgentRunner {
       if (!identity) {
         identity = {
           server,
-          runnerId: 'runner_' + randomUUID().replaceAll('-', ''),
-          secret: randomBytes(32).toString('hex'),
+          deviceId: 'device_' + randomUUID().replaceAll('-', ''),
+          secret: '',
         }
         await save(file, identity)
       }
-      if (identity.server !== server || !/^runner_[\w-]+$/.test(identity.runnerId) || !identity.secret)
+      if (identity.server !== server || !/^device_[\w-]+$/.test(identity.deviceId) || typeof identity.secret !== 'string')
         throw new Error('Invalid saved Runner identity')
       return new AgentRunner(options, identity, userId, dir, release, tunnel)
     } catch (e) {
@@ -160,6 +125,44 @@ export class AgentRunner {
       throw e
     }
   }
+  private descriptor() {
+    const o = this.options
+    return {
+      deviceId: this.identity.deviceId,
+      runnerType: o.runnerType ?? 'custom',
+      name: o.name ?? hostname(),
+      runtime: 'node',
+      platform: process.platform + ' ' + process.arch,
+      version: o.version,
+      buildRevision: o.buildRevision,
+      runnerSourceWorkspace: o.runnerSourceWorkspace,
+      protocolVersion: '1',
+      description: o.description ?? '',
+      capabilities: o.capabilities ?? [],
+      workspaces: !!o.workspaces,
+      workspaceRoot: o.workspaces?.root,
+      instructions: o.instructions ?? '',
+      tools: o.tools.map(descriptor),
+      toolDiagnostics: o.diagnostics ?? {},
+    }
+  }
+
+  // The owner comes from a signed-in client or a locally confirmed pairing.
+  // Stage the replacement before submission so a lost response is recoverable.
+  async enroll(submit: (device: object, headers: Record<string, string>) => Promise<void>) {
+    if (this.closed || this.running) throw new Error('Enroll before starting this device')
+    const file = join(this.journal.dir, 'config.json')
+    const pending = join(this.journal.dir, 'enrolling.json')
+    const next = (await load<Identity>(pending)) ?? { ...this.identity, secret: randomBytes(32).toString('hex') }
+    if (next.deviceId !== this.identity.deviceId || next.server !== this.identity.server)
+      throw new Error('Enrollment belongs to another device')
+    await save(pending, next)
+    await submit(this.descriptor(), { 'X-Device-Secret': next.secret, 'X-Previous-Secret': this.identity.secret })
+    await save(file, next)
+    this.identity.secret = next.secret
+    await rm(pending, { force: true })
+  }
+
   private async register() {
     const o = this.options
     let source
@@ -169,32 +172,14 @@ export class AgentRunner {
         this.retrySourceAt = Infinity
       } catch (error) {
         if (this.stopped.signal.aborted) throw error
-        // Older Harness versions can still run jobs. Check again on reconnect.
         this.retrySourceAt =
           error instanceof HttpError && error.status === 404 ? Infinity : Date.now() + 60000
         o.onStatus?.('Harness source unavailable: ' + errorText(error))
       }
     }
     await this.http.request(
-      'runners',
-      {
-        runnerId: this.identity.runnerId,
-        name: o.name ?? hostname(),
-        runtime: 'node',
-        platform: process.platform + ' ' + process.arch,
-        version: o.version,
-        buildRevision: o.buildRevision,
-        runnerSourceWorkspace: o.runnerSourceWorkspace,
-        ...source,
-        protocolVersion: '1',
-        description: o.description ?? '',
-        capabilities: o.capabilities ?? [],
-        workspaces: !!o.workspaces,
-        workspaceRoot: o.workspaces?.root,
-        instructions: o.instructions ?? '',
-        tools: o.tools.map(descriptor),
-        toolDiagnostics: o.diagnostics ?? {},
-      },
+      'device/register',
+      { ...this.descriptor(), ...source },
       this.stopped.signal,
     )
     const first = !this.registered
@@ -205,7 +190,7 @@ export class AgentRunner {
     if (
       !job.request?.sessionId ||
       !/^[\w-]{1,64}$/.test(job.request.runId ?? '') ||
-      job.runnerId !== this.identity.runnerId
+      job.deviceId !== this.identity.deviceId
     )
       throw new Error('Invalid job or Runner assignment')
     const allowed = new Map<string, ToolDefinition>()
@@ -231,7 +216,7 @@ export class AgentRunner {
       if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid output reference in Runner journal')
       const dir = outputDirectory({ sessionId, outputDirectory: join(this.journal.dir, 'outputs') })
       await this.http.upload(
-        this.endpoint + '/runs/' + runId + '/outputs/' + id,
+        'device/runs/' + runId + '/outputs/' + id,
         join(dir, id),
         this.stopped.signal,
       )
@@ -297,7 +282,7 @@ export class AgentRunner {
           }
           this.notify(event)
           await this.http
-            .request(this.endpoint + '/events', event, this.stopped.signal, 5000)
+            .request('device/events', event, this.stopped.signal, 5000)
             .catch(() => this.options.onStatus?.('Tool progress event could not be delivered'))
           const result = await this.journal.execute(sessionId, call, async () => {
             if (signal.aborted) return { status: 'FAILED', content: 'Cancelled before execution' }
@@ -350,7 +335,7 @@ export class AgentRunner {
   }
   private async complete(response: ChatResponse) {
     await save(this.journal.jobFile(response.runId), response)
-    await this.http.request(this.endpoint + '/complete', response)
+    await this.http.request('device/complete', response)
   }
   private async execute(job: Job, signal: AbortSignal) {
     const { runId, sessionId } = job.request
@@ -385,10 +370,11 @@ export class AgentRunner {
     } catch (e) {
       listing = { error: errorText(e) }
     }
-    await this.http.request(this.endpoint + '/workspaces/result', { ...listing, requestId }, signal)
+    await this.http.request('device/workspaces/result', { ...listing, requestId }, signal)
   }
   async serve() {
     if (this.closed || this.running) throw new Error('Runner is closed or already active')
+    if (!this.identity.secret) throw new Error('Pair this device before starting it. Use jagent runner --enroll.')
     this.running = true
     let reconnect = true,
       failures = 0,
@@ -406,14 +392,14 @@ export class AgentRunner {
             activeRun: [...this.active.keys()].join(','),
             availableSlots: '1',
           })
-          const poll = await this.http.request<Poll>(this.endpoint + '/poll?' + query, undefined, signal)
+          const poll = await this.http.request<Poll>('device/poll?' + query, undefined, signal)
           failures = 0
           idleSince = undefined
           for (const id of poll.cancelledRuns ?? []) this.active.get(id)?.abort.abort()
           const job = poll.job
           if (
             job &&
-            job.runnerId === this.identity.runnerId &&
+            job.deviceId === this.identity.deviceId &&
             /^[\w-]{1,64}$/.test(job.request?.runId ?? '') &&
             !this.active.has(job.request.runId)
           ) {
@@ -454,6 +440,7 @@ export class AgentRunner {
   }
   async recover(session: string) {
     if (this.running || this.closed) throw new Error('Stop the serving Runner before recovery')
+    if (!this.identity.secret) throw new Error('Pair this device before starting it. Use jagent runner --enroll.')
     this.running = true
     try {
       await this.register()
@@ -466,7 +453,7 @@ export class AgentRunner {
         !pending.toolCalls?.length
       )
         throw new Error('No pending tool results')
-      const job = await this.http.request<Job>('runners/runs/' + encodeURIComponent(pending.runId))
+      const job = await this.http.request<Job>('device/runs/' + encodeURIComponent(pending.runId))
       this.validate(job)
       if (job.request.sessionId !== session || job.request.runId !== pending.runId)
         throw new Error('Mismatched recovery job')
@@ -480,7 +467,7 @@ export class AgentRunner {
               unknown('No saved result; inspect the actual effects'),
           ),
         )
-      await this.http.request(this.endpoint + '/runs/' + pending.runId + '/recover', {})
+      await this.http.request('device/runs/' + pending.runId + '/recover', {})
       await save(this.journal.jobFile(pending.runId), { started: true })
       const response = await this.converse(job, { ...job.request, messages }, this.stopped.signal)
       await this.complete(response)
@@ -501,7 +488,7 @@ export class AgentRunner {
       await Promise.all(Array.from(this.active.values(), (w) => w.done))
       if (this.registered)
         await this.http
-          .request(this.endpoint + '/disconnect', {}, undefined, 3000)
+          .request('device/disconnect', {}, undefined, 3000)
           .catch((e) => this.options.onStatus?.('Could not report disconnect: ' + errorText(e)))
     } finally {
       try {

@@ -20,7 +20,7 @@ func resourceFixture(t *testing.T) (*authFixture, session) {
 	if err := f.s.ensureMain(t.Context(), "local"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,runner,workspace,tools) VALUES ('local','project_a',$1,'Project','','','["bash"]')`, mainbot); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES ('local','project_a',$1,'Project','','','["bash"]')`, mainbot); err != nil {
 		t.Fatal(err)
 	}
 	ss, err := f.s.newProjectSession(t.Context(), "local", mainbot, sessionOptions{ProjectID: "project_a"})

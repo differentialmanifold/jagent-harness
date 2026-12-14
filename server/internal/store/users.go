@@ -24,10 +24,11 @@ func Hash(s string) string {
 }
 
 type User struct {
-	ID      string `json:"userId"`
-	Name    string `json:"name"`
-	Active  bool   `json:"active"`
-	Created int64  `json:"createdAt"`
+	OriginDevice string `json:"-"`
+	ID           string `json:"userId"`
+	Name         string `json:"name"`
+	Active       bool   `json:"active"`
+	Created      int64  `json:"createdAt"`
 }
 
 func ByToken(ctx context.Context, db *sql.DB, token string) (User, error) {
@@ -38,8 +39,9 @@ func ByToken(ctx context.Context, db *sql.DB, token string) (User, error) {
 
 func ByCookie(ctx context.Context, db *sql.DB, cookie string) (User, error) {
 	var u User
-	err := db.QueryRowContext(ctx, `SELECT u.id,u.name,u.active,u.created_at FROM harness_users u JOIN harness_access a ON a.user_id=u.id
-        WHERE a.secret_hash=$1 AND a.kind='browser' AND a.expires_at>$2 AND u.active AND (a.credential_hash IS NULL OR a.credential_hash=u.token_hash)`, Hash(cookie), time.Now().UnixMilli()).Scan(&u.ID, &u.Name, &u.Active, &u.Created)
+	err := db.QueryRowContext(ctx, `SELECT u.id,u.name,u.active,u.created_at,COALESCE(d.id,'') FROM harness_users u JOIN harness_access a ON a.user_id=u.id
+        LEFT JOIN harness_devices d ON d.owner=u.id AND d.id=a.device_id AND d.revoked_at=0
+        WHERE a.secret_hash=$1 AND a.kind='browser' AND a.expires_at>$2 AND u.active AND (a.credential_hash IS NULL OR a.credential_hash=u.token_hash)`, Hash(cookie), time.Now().UnixMilli()).Scan(&u.ID, &u.Name, &u.Active, &u.Created, &u.OriginDevice)
 	return u, err
 }
 

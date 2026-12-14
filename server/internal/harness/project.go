@@ -16,7 +16,7 @@ type project struct {
 	ID        string   `json:"projectId"`
 	Agent     string   `json:"ownerAgentId,omitempty"`
 	Name      string   `json:"projectName,omitempty"`
-	Runner    string   `json:"runnerId,omitempty"`
+	Device    string   `json:"deviceId,omitempty"`
 	Workspace string   `json:"workspace,omitempty"`
 	Enabled   []string `json:"enabledTools"`
 }
@@ -24,7 +24,7 @@ type project struct {
 func getProject(ctx context.Context, db reader, owner, id string) (project, error) {
 	var p project
 	var tools string
-	err := db.QueryRowContext(ctx, "SELECT id,agent,name,runner,workspace,tools FROM harness_projects WHERE owner=$1 AND id=$2", owner, id).Scan(&p.ID, &p.Agent, &p.Name, &p.Runner, &p.Workspace, &tools)
+	err := db.QueryRowContext(ctx, "SELECT id,agent,name,device_id,workspace,tools FROM harness_projects WHERE owner=$1 AND id=$2", owner, id).Scan(&p.ID, &p.Agent, &p.Name, &p.Device, &p.Workspace, &tools)
 	if err == nil {
 		err = json.Unmarshal([]byte(tools), &p.Enabled)
 	}
@@ -37,7 +37,7 @@ type session struct {
 	Name      string `json:"projectName"`
 	Title     string `json:"title"`
 	Agent     string `json:"ownerAgentId,omitempty"`
-	Runner    string `json:"runnerId,omitempty"`
+	Device    string `json:"deviceId,omitempty"`
 	Workspace string `json:"workspacePath,omitempty"`
 	Status    string `json:"status"`
 	Created   string `json:"createdAt"`
@@ -45,15 +45,15 @@ type session struct {
 }
 
 func (v session) MarshalJSON() ([]byte, error) {
-	return json.Marshal(obj{"sessionId": v.ID, "projectId": v.Project, "projectName": nullableString(v.Name), "title": v.Title, "ownerAgentId": nullableString(v.Agent), "runnerId": nullableString(v.Runner), "workspacePath": nullableString(v.Workspace), "status": v.Status, "metadataJson": nil, "standalone": strings.HasPrefix(v.Project, "personal_"), "createdAt": v.Created, "updatedAt": v.Updated})
+	return json.Marshal(obj{"sessionId": v.ID, "projectId": v.Project, "projectName": nullableString(v.Name), "title": v.Title, "ownerAgentId": nullableString(v.Agent), "deviceId": nullableString(v.Device), "workspacePath": nullableString(v.Workspace), "status": v.Status, "metadataJson": nil, "standalone": strings.HasPrefix(v.Project, "personal_"), "createdAt": v.Created, "updatedAt": v.Updated})
 }
 
-const sessionsSQL = `SELECT s.id,s.title,s.created_at,s.updated_at,p.id,p.name,p.agent,p.runner,p.workspace FROM harness_sessions s JOIN harness_projects p ON p.id=s.project AND p.owner=s.owner`
+const sessionsSQL = `SELECT s.id,s.title,s.created_at,s.updated_at,p.id,p.name,p.agent,p.device_id,p.workspace FROM harness_sessions s JOIN harness_projects p ON p.id=s.project AND p.owner=s.owner`
 
 func scanSession(row rowScanner) (session, error) {
 	var ss session
 	var created, updated int64
-	err := row.Scan(&ss.ID, &ss.Title, &created, &updated, &ss.Project, &ss.Name, &ss.Agent, &ss.Runner, &ss.Workspace)
+	err := row.Scan(&ss.ID, &ss.Title, &created, &updated, &ss.Project, &ss.Name, &ss.Agent, &ss.Device, &ss.Workspace)
 	ss.Status = "active"
 	ss.Created = stamp(created)
 	ss.Updated = stamp(updated)
@@ -74,7 +74,7 @@ func selection(catalog []model.Tool, choose []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, n := range choose {
 		if !names[n] {
-			return nil, fail(400, "INVALID_TOOLS", "Select tools registered by the Runner")
+			return nil, fail(400, "INVALID_TOOLS", "Select tools registered by the device")
 		}
 		if !seen[n] {
 			out = append(out, n)
@@ -135,8 +135,8 @@ func (s *Server) projectRoutes() {
 		err := s.deleteSession(c.Context(), c.id(), b.SessionID, "")
 		return nil, err
 	})
-	s.route("GET /runners/projects/{id}", business, func(c *request) (any, error) { return getProject(c.Context(), s.db, c.id(), c.PathValue("id")) })
-	s.route("PUT /runners/projects/{id}/tools", business, func(c *request) (any, error) {
+	s.route("GET /projects/{id}", business, func(c *request) (any, error) { return getProject(c.Context(), s.db, c.id(), c.PathValue("id")) })
+	s.route("PUT /projects/{id}/tools", business, func(c *request) (any, error) {
 		p, err := getProject(c.Context(), s.db, c.id(), c.PathValue("id"))
 		if err != nil {
 			return nil, err
@@ -145,7 +145,7 @@ func (s *Server) projectRoutes() {
 		if err := c.body(&b); err != nil {
 			return nil, err
 		}
-		r, err := getRunner(c.Context(), s.db, c.id(), p.Runner)
+		r, err := getDevice(c.Context(), s.db, c.id(), p.Device)
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +168,7 @@ func (s *Server) createSession(c *request) (any, error) {
 }
 
 type sessionOptions struct {
-	Title, ProjectID, ProjectName, RunnerID, WorkspacePath string
+	Title, ProjectID, ProjectName, DeviceID, WorkspacePath string
 	EnabledTools                                           []string
 }
 
@@ -189,14 +189,14 @@ func (s *Server) newProjectSession(ctx context.Context, owner, agent string, b s
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		p, err := getProject(ctx, tx, owner, b.ProjectID)
 		if errors.Is(err, sql.ErrNoRows) {
-			p = project{ID: b.ProjectID, Name: b.ProjectName, Runner: b.RunnerID, Agent: agent, Workspace: strings.TrimSpace(b.WorkspacePath), Enabled: []string{}}
-			if p.Runner != "" {
-				r, err := getRunner(ctx, tx, owner, p.Runner)
+			p = project{ID: b.ProjectID, Name: b.ProjectName, Device: b.DeviceID, Agent: agent, Workspace: strings.TrimSpace(b.WorkspacePath), Enabled: []string{}}
+			if p.Device != "" {
+				r, err := getDevice(ctx, tx, owner, p.Device)
 				if err != nil {
 					return err
 				}
 				if r.Hidden || !r.Online {
-					return fail(409, "RUNNER_OFFLINE", "Runner is unavailable")
+					return fail(409, "RUNNER_OFFLINE", "Device is unavailable")
 				}
 				if !r.Workspaces {
 					p.Workspace = ""
@@ -209,20 +209,20 @@ func (s *Server) newProjectSession(ctx context.Context, owner, agent string, b s
 					}
 				}
 				if r.Workspaces && (p.Workspace == "" || len(p.Workspace) > 2048) {
-					return invalid("Select a workspace on the Runner")
+					return invalid("Select a workspace on the device")
 				}
 				p.Enabled, err = selection(r.Tools, b.EnabledTools)
 				if err != nil {
 					return err
 				}
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO harness_projects(owner,id,agent,name,runner,workspace,tools) VALUES($1,$2,$3,$4,$5,$6,$7)", owner, p.ID, p.Agent, p.Name, p.Runner, p.Workspace, jsonString(p.Enabled))
+			_, err = tx.ExecContext(ctx, "INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES($1,$2,$3,$4,$5,$6,$7)", owner, p.ID, p.Agent, p.Name, p.Device, p.Workspace, jsonString(p.Enabled))
 		}
 		if err != nil {
 			return err
 		}
-		if agent != p.Agent || b.RunnerID != "" && b.RunnerID != p.Runner {
-			return fail(409, "PROJECT_RUNNER", "Project ownership or Runner differs")
+		if agent != p.Agent || b.DeviceID != "" && b.DeviceID != p.Device {
+			return fail(409, "PROJECT_RUNNER", "Project ownership or device differs")
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO harness_sessions(owner,id,project,title,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$5)", owner, id, p.ID, b.Title, now())
 		return err

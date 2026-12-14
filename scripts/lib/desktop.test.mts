@@ -30,7 +30,7 @@ test('desktop-only runs against an independent Harness without exposing server s
   const output = execFileSync(process.execPath, [launcher, 'desktop-only', '--skip-build'], { env, encoding: 'utf8' })
   assert.deepEqual(JSON.parse(output), [
     [app, '--user-data-dir=' + join(state, 'data/desktop')], env.JAGENT_SERVER_URL,
-    join(state, 'account.env'), join(state, 'coding'), null, null,
+    null, join(state, 'coding'), null, null,
   ])
   mkdirSync(join(state, 'data'), { recursive: true })
   const localFile = join(state, 'data/go-user.env')
@@ -39,7 +39,7 @@ test('desktop-only runs against an independent Harness without exposing server s
   const run = (url: string) => JSON.parse(execFileSync(process.execPath, [launcher, 'desktop-only', '--skip-build'], {
     env: { ...withoutFile, JAGENT_SERVER_URL: url }, encoding: 'utf8',
   }))
-  assert.equal(run('')[2], localFile)
+  assert.equal(run('')[2], null)
   assert.equal(run(env.JAGENT_SERVER_URL)[2], null)
   const combined = spawnSync(process.execPath, [launcher, 'desktop', '--skip-build'], { env, encoding: 'utf8' })
   assert.equal(combined.status, 1)

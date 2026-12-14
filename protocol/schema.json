@@ -320,7 +320,7 @@
     "RunnerInfo": {
       "type": "object",
       "properties": {
-        "runnerId": {
+        "deviceId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
         },
@@ -435,10 +435,18 @@
         "hidden": {
           "type": "boolean",
           "description": "Server-managed directory visibility. Successful registration restores the Runner."
+        },
+        "runnerType": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "revoked": {
+          "type": "boolean"
         }
       },
       "required": [
-        "runnerId",
+        "deviceId",
+        "runnerType",
         "name",
         "tools"
       ]
@@ -454,7 +462,7 @@
           "type": "boolean",
           "description": "Resume the saved model exchange with an empty messages array."
         },
-        "runnerId": {
+        "deviceId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
         },
@@ -489,10 +497,13 @@
               "type": "null"
             }
           ]
+        },
+        "originDeviceId": {
+          "type": "string"
         }
       },
       "required": [
-        "runnerId",
+        "deviceId",
         "request",
         "status"
       ]
@@ -601,7 +612,7 @@
         "projectId": {
           "type": "string"
         },
-        "runnerId": {
+        "deviceId": {
           "type": "string"
         },
         "workspace": {
@@ -620,7 +631,7 @@
       },
       "required": [
         "projectId",
-        "runnerId",
+        "deviceId",
         "enabledTools"
       ]
     },
@@ -775,7 +786,7 @@
       "type": "object",
       "description": "Discovery metadata for one terminal, without its local tool catalog or instructions.",
       "properties": {
-        "runnerId": {
+        "deviceId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
         },
@@ -831,10 +842,18 @@
         "hidden": {
           "type": "boolean",
           "description": "Server-managed directory visibility. Successful registration restores the Runner."
+        },
+        "runnerType": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "revoked": {
+          "type": "boolean"
         }
       },
       "required": [
-        "runnerId",
+        "deviceId",
+        "runnerType",
         "name",
         "online",
         "hidden"

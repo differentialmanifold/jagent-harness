@@ -54,13 +54,14 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 			t.Fatalf("expected %q in prompt for %s (err=%v)", want, j.Agent, err)
 		}
 	}
-	checkBinding(main, "Runner binding: unbound")
-	headers := map[string]string{"Authorization": "Bearer " + f.token, "X-Runner-Secret": strings.Repeat("x", 32)}
+	checkBinding(main, "Device binding: unbound")
+	headers := map[string]string{"Authorization": "Bearer " + f.token, "X-Device-Secret": strings.Repeat("x", 32)}
 	for _, id := range []string{"home", "lab"} {
-		body := obj{"runnerId": id, "name": id + " machine", "tools": []obj{{"name": "clock", "parameters": obj{"type": "object"}}}}
-		if status, out := f.call(t, "POST", "runners", headers, jsonString(body)); status != http.StatusOK {
-			t.Fatalf("register %s: %d %s", id, status, out)
-		}
+		body := obj{"deviceId": id, "runnerType": "desktop", "name": id + " machine", "tools": []obj{{"name": "clock", "parameters": obj{"type": "object"}}}}
+		d := deviceTest{f, t}
+		headers["X-Device-Secret"] = strings.Repeat(id, 16)
+		d.request("POST", "devices/enroll", headers, body, 200)
+		d.request("POST", "device/register", map[string]string{"Authorization": "Device " + headers["X-Device-Secret"]}, body, 200)
 	}
 	checkRequest := func(wantBinding, wantMessage string) {
 		t.Helper()
@@ -70,7 +71,7 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 				t.Fatalf("unexpected model request for %q", wantMessage)
 			}
 			prompt := messageText(msgs[0])
-			if !strings.Contains(prompt, wantBinding) || strings.Contains(prompt, "Your Runner is not configured yet") || strings.Contains(prompt, "Runner binding: unbound") {
+			if !strings.Contains(prompt, wantBinding) || strings.Contains(prompt, "Your Runner is not configured yet") || strings.Contains(prompt, "Device binding: unbound") {
 				t.Fatalf("incorrect Runner binding in %q request, expected %q", wantMessage, wantBinding)
 			}
 		case <-time.After(5 * time.Second):
@@ -80,9 +81,9 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 	if status, out := f.bearer(t, "POST", chats+"/"+initial[0].ID, `{"text":"web question"}`); status != http.StatusOK {
 		t.Fatalf("send: %d %s", status, out)
 	}
-	checkRequest(`Bound Runner: home (name "home machine", status online)`, "web question")
+	checkRequest(`Assigned device: home (name "home machine", status online)`, "web question")
 
-	created, err := f.s.agentAction(ctx, owner, main, obj{"action": "create", "name": "Lab agent", "runnerId": "lab"})
+	created, err := f.s.agentAction(ctx, owner, main, obj{"action": "create", "name": "Lab agent", "deviceId": "lab"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +93,11 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 	if err := feishu.receive(k, c, &types.NormalizedMessage{ChatType: "p2p", UserID: "ou_owner", MessageID: "om_lab", RawContentType: "text", Content: "lab question"}); err != nil {
 		t.Fatal(err)
 	}
-	checkRequest(`Bound Runner: lab (name "lab machine", status online)`, "[FEISHU] lab question")
-	if status, out := f.call(t, "POST", "runners/home/disconnect", headers, ""); status != http.StatusOK {
+	checkRequest(`Assigned device: lab (name "lab machine", status online)`, "[FEISHU] lab question")
+	if status, out := f.call(t, "POST", "device/disconnect", map[string]string{"Authorization": "Device " + strings.Repeat("home", 16)}, ""); status != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", status, out)
 	}
-	checkBinding(main, `Bound Runner: home (name "home machine", status offline)`)
+	checkBinding(main, `Assigned device: home (name "home machine", status offline)`)
 }
 
 // A queued decision belongs to the Agent after the sending HTTP request has ended.

@@ -76,7 +76,7 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 - 点击会话旁的 **…** 重命名或删除。Agent 正在执行时不能删除会话；删除会清理排队消息、解除后续检查，但保留项目、记忆和 Skills。下一条飞书消息会创建新会话。
 - 打开 **Configuration → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
 - 打开 **Configuration → Skills & MCP** 查看内置、共享和私有 Skill，只读文件支持预览和查看原文。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`，它们不属于共享的 Agent defaults。浏览 Skill 不会将它加载到会话中。
-- **Configuration → Tools** 选择 Agent 自己可用的服务端操作。创建时选定的 **Bound Runner** 决定项目在哪里执行，不代表 Agent 聊天直接拥有 Runner 的全部工具；项目工具仍在项目的 **Configuration → Tools** 中选择。
+- **Configuration → Tools** 选择 Agent 自己可用的服务端操作。创建时选定的 **Bound device** 决定项目在哪里执行，不代表 Agent 聊天直接拥有 Runner 的全部工具；项目工具仍在项目的 **Configuration → Tools** 中选择。
 - **Configuration → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
 
 **Pause Agent** 阻止新决策并停止该 Agent 各会话中正在执行的决策。已经提交的项目任务和外部进程需要到 Project 中检查或停止。同一会话的消息按入队顺序执行，同一个 Agent 的不同会话可以并行。等待上下文修复只会暂停原会话；Agent 派发到同一目录的写入任务顺序执行，但不会锁住手动在该派发流程之外启动的命令。
@@ -150,7 +150,7 @@ JAgent 先发现已有的 Runner 和 Agent，再通过自己当前 Runner 上的
 
 | 需求或现象 | JAgent 的处理方式 |
 | --- | --- |
-| 同一机器上需要另一个角色和私有 Skill | `agents create` 不传 `runnerId`，复用自己当前的 Runner |
+| 同一机器上需要另一个角色和私有 Skill | `agents create` 不传 `deviceId`，复用自己当前的 Runner |
 | 新仓库或新任务 | 创建 Project 或会话，通常不需要额外 Runner |
 | 不同机器、工具集或独立管理的进程 | 通过 Project 准备环境，确认 Runner 注册后再按其 ID 创建 Agent |
 | Runner 状态目录被占用 | 复用已有进程；明确需要第二个 Runner 时使用独立、持久的 `--home` |
@@ -178,4 +178,4 @@ Agent 和 Project 默认将单次不超过 128 KiB（131,072 字节）的文本�
 
 常规压缩后仍预计超出模型窗口、压缩无法生成有效摘要，或服务商明确返回上下文超限时，Harness 会暂停当前运行，在同一用户的 mainbot 下创建可查看的恢复会话。mainbot 检查历史，优先缩短重复的工具输出。它可以原地精简选中的消息正文，保留用户要求、关键结论和原文引用。完成后，原会话从暂停的模型调用继续，已执行的工具无需重跑。可以在 mainbot 的会话列表里查看修复过程。
 
-**System Settings → Runners** 展示终端的用途、平台、能力、工具和在线状态。离线任务等待 Runner 重连；浏览目录需要 Runner 在线。
+**System Settings → My Devices** 展示终端的用途、平台、能力、工具和在线状态。离线任务等待 Runner 重连；浏览目录需要 Runner 在线。

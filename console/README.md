@@ -14,7 +14,7 @@ export JAGENT_SERVER_URL='https://agent.example.com'
 npm --prefix console run dev
 ```
 
-With your authorized Runner online, use `jagent open --console http://127.0.0.1:5175` to open the page. For a local Harness use `http://127.0.0.1:18181`. The Vite proxy forwards `/api` to `JAGENT_SERVER_URL` and forwards the browser's own session cookie. Model credentials belong only to the Harness. Direct npm commands do not read the repository's `.env.local`; `node scripts/start.mts frontend` does.
+Use a [one-time sign-in link](../docs/guides/access.md#first-access-without-a-desktop-runner) for `http://127.0.0.1:5175`. Vite forwards `/api` and the login cookie to `JAGENT_SERVER_URL`. Model credentials belong on the Harness. Direct npm commands skip the repository’s `.env.local`. The launcher reads it.
 
 For using the UI, see [Projects](../docs/guides/projects.md), [Personal Agents](../docs/guides/agents.md), and [Configuration](../docs/guides/configuration.md).
 
@@ -39,8 +39,8 @@ export JAGENT_SERVER_URL='https://agent.example.com'
 npm --prefix console run preview
 ```
 
-Vite dev and preview bind to loopback by default. Use `-- --host 0.0.0.0` only when intentionally exposing them on another interface. HTTP is accepted with a non-blocking notice; HTTPS is recommended. Browsers exchange one-time links from a Runner, an authorized browser, or an operator for independent sessions. **System Settings → Devices** adds and revokes browsers. Business pages wait for the user's mainbot Runner; sign-in survives its disconnection. See [personal access](../docs/guides/access.md).
+Vite dev and preview bind to loopback by default. Use `-- --host 0.0.0.0` only when intentionally exposing them on another interface. Use HTTPS for remote access. **System Settings → Login Sessions** manages sign-ins. **My Devices** pairs and revokes execution devices. See [personal access](../docs/guides/access.md).
 
 ## Other frontends
 
-A desktop application or another interface can use the same [server APIs](../protocol/README.md). Create a session for the project and send messages to `POST /api/v1/chat`. The server selects execution from the project configuration; the frontend displays the streamed events. `/api/v1/runners/chat` is reserved for authenticated Runners advancing claimed work. Neither frontend hosting nor its programming language changes where tools execute.
+A desktop application or another interface can use the same [server APIs](../protocol/README.md). Create a session for the project and send messages to `POST /api/v1/chat`. The server selects execution from the project configuration; the frontend displays the streamed events. `/api/v1/device/chat` is reserved for authenticated Runners advancing claimed work. Neither frontend hosting nor its programming language changes where tools execute.

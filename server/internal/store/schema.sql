@@ -4,22 +4,24 @@ CREATE TABLE IF NOT EXISTS harness_users (
 );
 CREATE TABLE IF NOT EXISTS harness_access (
     secret_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL,
-    credential_hash TEXT, expires_at BIGINT NOT NULL
+    credential_hash TEXT, expires_at BIGINT NOT NULL, device_id TEXT
 );
 CREATE INDEX IF NOT EXISTS harness_access_user ON harness_access(user_id,kind);
-CREATE TABLE IF NOT EXISTS harness_pairs (
-    code TEXT PRIMARY KEY, claim_hash TEXT UNIQUE NOT NULL, browser TEXT NOT NULL, expires_at BIGINT NOT NULL
+CREATE TABLE IF NOT EXISTS harness_device_pairs (
+    code TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, claim_hash TEXT UNIQUE NOT NULL,
+    metadata TEXT NOT NULL, expires_at BIGINT NOT NULL, approved_by TEXT
 );
-CREATE TABLE IF NOT EXISTS harness_runners (
-    owner TEXT NOT NULL, id TEXT NOT NULL, secret_hash TEXT NOT NULL, descriptor TEXT NOT NULL,
-    last_seen BIGINT NOT NULL, hidden BOOLEAN NOT NULL, PRIMARY KEY(owner,id)
+CREATE TABLE IF NOT EXISTS harness_devices (
+    owner TEXT NOT NULL, id TEXT NOT NULL, secret_hash TEXT UNIQUE NOT NULL, descriptor TEXT NOT NULL,
+    last_seen BIGINT NOT NULL, hidden BOOLEAN NOT NULL,
+    revoked_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(owner,id)
 );
 CREATE TABLE IF NOT EXISTS harness_mainbot (
-    owner TEXT PRIMARY KEY, runner_id TEXT NOT NULL
+    owner TEXT PRIMARY KEY, device_id TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS harness_projects (
     owner TEXT NOT NULL, id TEXT NOT NULL, agent TEXT NOT NULL, name TEXT NOT NULL,
-    runner TEXT NOT NULL, workspace TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY(owner,id)
+    device_id TEXT NOT NULL, workspace TEXT NOT NULL, tools TEXT NOT NULL, PRIMARY KEY(owner,id)
 );
 CREATE TABLE IF NOT EXISTS harness_sessions (
     owner TEXT NOT NULL, id TEXT NOT NULL, project TEXT NOT NULL, title TEXT NOT NULL,
@@ -27,13 +29,13 @@ CREATE TABLE IF NOT EXISTS harness_sessions (
 );
 CREATE INDEX IF NOT EXISTS harness_session_project ON harness_sessions(owner,project);
 CREATE TABLE IF NOT EXISTS harness_runs (
-    owner TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, runner TEXT NOT NULL,
+    owner TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, device_id TEXT NOT NULL,
     phase TEXT NOT NULL, cancelled BOOLEAN NOT NULL, job TEXT NOT NULL, response TEXT NOT NULL,
     pending TEXT NOT NULL, started_at BIGINT NOT NULL, PRIMARY KEY(owner,id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS harness_active_session ON harness_runs(owner,session)
     WHERE phase IN ('QUEUED','CLAIMED','RUNNING');
-CREATE INDEX IF NOT EXISTS harness_runner_jobs ON harness_runs(owner,runner,phase,started_at);
+CREATE INDEX IF NOT EXISTS harness_device_jobs ON harness_runs(owner,device_id,phase,started_at);
 CREATE TABLE IF NOT EXISTS harness_messages (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, id TEXT NOT NULL,
     run TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(owner,session,seq)

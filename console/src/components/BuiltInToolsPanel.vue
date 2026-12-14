@@ -36,7 +36,7 @@
       <span>Loading built-in tools...</span>
     </div>
 
-    <p v-if="!serverEditable">Server tools are provided by the server. Select this project's Runner tools below.</p>
+    <p v-if="!serverEditable">Server tools are provided by the server. Select this project's device tools below.</p>
     <h3 v-if="!loading" class="tool-location-heading">Server tools</h3>
     <el-checkbox-group v-if="!loading" :disabled="!serverEditable" v-model="selection" class="built-in-tool-list">
       <div v-for="tool in tools" :key="tool.name" class="built-in-tool-row">
@@ -51,11 +51,11 @@
       <div v-if="!tools.length" class="built-in-tools-empty">No server tools are registered.</div>
     </el-checkbox-group>
 
-    <p v-if="sessionId && !loading && !clientTools.length && !clientError">No Runner tools are registered for this project.</p>
-    <p v-if="clientRunnerHidden">This Runner was removed. Restore it in System Settings or reconnect it to run this project.</p>
+    <p v-if="sessionId && !loading && !clientTools.length && !clientError">No device tools are registered for this project.</p>
+    <p v-if="clientDeviceHidden">This device is unavailable. Check its access in My Devices.</p>
     <p v-if="clientError" class="mcp-error" role="alert">{{ clientError }}</p>
     <section v-if="!loading && clientTools.length" class="client-tools-section">
-      <h3 class="tool-location-heading">{{ clientRunnerName }} tools <el-tag size="small" type="success">{{ clientTools.length }}</el-tag></h3>
+      <h3 class="tool-location-heading">{{ clientDeviceName }} tools <el-tag size="small" type="success">{{ clientTools.length }}</el-tag></h3>
       <p class="client-tools-description">{{ clientSelection.length }} of {{ clientTools.length }} tools enabled for this project. Full access · changes apply to the next run.</p>
       <div class="built-in-tools-actions">
         <el-button text :disabled="clientSaving" @click="clientSelection = clientTools.map(tool => tool.name)">Select all</el-button>
@@ -119,7 +119,7 @@
 
 <script setup lang="ts">
 interface ProjectTools { projectId: string; enabledTools: string[] }
-import type { Metadata, Session, RunnerDetail } from '../types.ts'
+import type { Metadata, Session, DeviceDetail } from '../types.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { Loading, RefreshLeft, VideoPlay } from '@element-plus/icons-vue'
 import { ElCheckbox, ElCheckboxGroup, ElMessage } from 'element-plus'
@@ -133,7 +133,7 @@ const props = defineProps({
 const emit = defineEmits(['changed'])
 const tools = ref<Metadata[]>([])
 const clientTools = ref<Metadata[]>([])
-const clientRunnerName = ref(''), clientRunnerHidden = ref(false)
+const clientDeviceName = ref(''), clientDeviceHidden = ref(false)
 const clientSelection = ref<string[]>([])
 const originalClientSelection = ref<string[]>([])
 const clientProjectId = ref('')
@@ -144,8 +144,8 @@ let catalogVersion = 0
 watch(() => props.sessionId, async (sessionId) => {
   const version = ++catalogVersion
   clientTools.value = []
-  clientRunnerName.value = ''
-  clientRunnerHidden.value = false
+  clientDeviceName.value = ''
+  clientDeviceHidden.value = false
   clientProjectId.value = ''
   clientSelection.value = []
   originalClientSelection.value = []
@@ -153,15 +153,15 @@ watch(() => props.sessionId, async (sessionId) => {
   if (!sessionId) return
   try {
     const detail = await request<{ session: Session }>('/api/v1/sessions/detail', { method: 'POST', body: JSON.stringify({ sessionId }) })
-    if (!detail.session?.runnerId || !detail.session.projectId || version !== catalogVersion) return
-    const [runner, project] = await Promise.all([
-      request<RunnerDetail>(`/api/v1/runners/${encodeURIComponent(detail.session.runnerId)}`),
-      request<ProjectTools>(`/api/v1/runners/projects/${encodeURIComponent(detail.session.projectId)}`)
+    if (!detail.session?.deviceId || !detail.session.projectId || version !== catalogVersion) return
+    const [device, project] = await Promise.all([
+      request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(detail.session.deviceId)}`),
+      request<ProjectTools>(`/api/v1/projects/${encodeURIComponent(detail.session.projectId)}`)
     ])
     if (version !== catalogVersion) return
-    clientRunnerName.value = runner.name
-    clientRunnerHidden.value = !!runner.hidden
-    clientTools.value = (runner?.tools || []).map(tool => ({ ...tool, parametersSchema: tool.parameters, diagnostic: runner?.toolDiagnostics?.[tool.name] }))
+    clientDeviceName.value = device.name
+    clientDeviceHidden.value = !!device.hidden
+    clientTools.value = (device?.tools || []).map(tool => ({ ...tool, parametersSchema: tool.parameters, diagnostic: device?.toolDiagnostics?.[tool.name] }))
     clientProjectId.value = project.projectId
     clientSelection.value = project.enabledTools.filter(name => clientTools.value.some(tool => tool.name === name))
     originalClientSelection.value = [...clientSelection.value]
@@ -174,7 +174,7 @@ async function saveClientTools() {
   clientSaving.value = true
   clientError.value = ''
   try {
-    const project = await request<ProjectTools>(`/api/v1/runners/projects/${encodeURIComponent(clientProjectId.value)}/tools`, {
+    const project = await request<ProjectTools>(`/api/v1/projects/${encodeURIComponent(clientProjectId.value)}/tools`, {
       method: 'PUT', body: JSON.stringify({ enabledTools: clientSelection.value })
     })
     if (version !== catalogVersion) return

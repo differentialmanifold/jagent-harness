@@ -12,8 +12,10 @@ Coding Runner 启动和重连时会校验当前 Harness 的源码，并缓存在
 
 ```sh
 npm install --global jagent
-jagent runner --server https://harness.example.com --credentials /path/to/user.env
+jagent runner --server https://harness.example.com
 ```
+
+首次启动时，在已登录的控制台中打开 **System Settings → My Devices → Add device**，输入终端配对码并核对工具。确认后，在终端核对账号并输入 `yes`。设备使用本地生成的凭据重连。
 
 首次发布前或在内网中，使用 `npm install --global /path/to/jagent-0.2.1.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
 
@@ -22,12 +24,12 @@ jagent runner --server https://harness.example.com --credentials /path/to/user.e
 如果 Harness 在 SSH 主机的默认回环地址上监听，在执行工具的机器上运行：
 
 ```sh
-jagent runner --ssh deploy@harness.example.com --credentials /path/to/user.env
+jagent runner --ssh deploy@harness.example.com
 ```
 
-如果通过跳板机访问另一台内网机器，加上跳板机能访问的 Harness 地址，例如 `--server https://harness.internal`。Runner 调用系统的 OpenSSH 客户端，SSH 服务端需要允许到该地址的 TCP 转发。首次交互连接会校验主机指纹；无人值守时需预先信任主机密钥并配置好密钥或 SSH agent。Harness 仍使用自己的用户凭据认证。要打开网页，另行运行 `jagent open --console https://console.example.com`，指定浏览器可访问的前端地址。
+如果通过跳板机访问另一台内网机器，加上跳板机能访问的 Harness 地址，例如 `--server https://harness.internal`。Runner 调用系统的 OpenSSH 客户端，SSH 服务端需要允许到该地址的 TCP 转发。首次交互连接会校验主机指纹；无人值守时需预先信任主机密钥并配置好密钥或 SSH agent。使用 `--console` 指定浏览器可访问的控制台地址。
 
-`--ssh` 支持 SSH 配置中的主机别名，可在别名下设置 `Port`、`IdentityFile` 和 `ProxyJump`。用 `--ssh-config <文件>` 指定其他配置文件。SDK 对应的选项为 `AgentRunner.create` 的 `ssh` 和 `sshConfig`。保持 SSH 别名、配置文件路径、Harness 地址和 home 一致即可复用 Runner 身份。用凭据文件首次注册后，`jagent runner`、`open`、`pair` 和 `recover` 均可复用保存的连接配置。
+`--ssh` 支持 SSH 配置中的主机别名，可在别名下设置 `Port`、`IdentityFile` 和 `ProxyJump`。用 `--ssh-config <文件>` 指定其他配置文件。SDK 对应的选项为 `AgentRunner.create` 的 `ssh` 和 `sshConfig`。保持 SSH 别名、配置文件路径、Harness 地址和 home 一致即可复用 Runner 身份。配对后可直接运行 `jagent runner` 重连。
 
 ## 命令行
 
@@ -35,8 +37,7 @@ jagent runner --ssh deploy@harness.example.com --credentials /path/to/user.env
 | --- | --- |
 | `jagent version` | 显示本机安装的 Runner 版本，离线也可使用。 |
 | `jagent runner` | 使用保存的连接启动 Runner |
-| `jagent open --link` | 生成一次性控制台登录链接 |
-| `jagent pair <code>` | 在 Runner 所在机器的终端确认浏览器配对 |
+| `jagent runner --enroll` | 重新配对设备 |
 | `jagent recover --session <id>` | 停止运行中的 Runner 后，为中断的会话回传已有工具结果 |
 
 Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-runner`，按服务地址和用户隔离。SQLite 或 PostgreSQL 由 Harness 管理。Runner 所在机器只需能访问本地工作目录并通过 HTTP(S) 连接 Harness。在不受信任的网络上使用 HTTPS。
@@ -45,12 +46,12 @@ Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-r
 
 ## 检查 Runner 与恢复结果
 
-打开 **System Settings → Runners**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed** 后可以恢复。
+打开 **System Settings → My Devices**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed** 后可以恢复。
 
 其他 Project 执行期间，Runner 会继续轮询取消请求和新任务。工具结果在回传前保存到本地日志。上传大文件时连接中断，Runner 可以在原上传超时范围内重传一次相同文件，服务端校验摘要。重传只发送已保存的数据。遇到已中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
 
 ## 接入自己的工具
 
-通过 `AgentRunner.create` 传入服务地址、用户凭据和设备上的工具，调用 `serve()` 即可接收任务。设备工具可以直接返回 `success(value)`。需要在项目中选择本地目录时，再传入 `workspaces`。[SDK 示例](README.md#embed-your-own-tools)
+调用 `AgentRunner.create` 时传入 Harness 地址、已登录的用户 ID 和设备工具。首次连接用 `enroll()` 注册设备，再调用 `serve()` 接收任务。[SDK 示例](README.md#embed-your-own-tools)
 
 在本目录运行 `npm test` 可验证工具执行与断线恢复。将 `JAGENT_TEST_SERVER_BINARY` 指向 Go Harness 可执行文件的绝对路径可运行端到端测试。测试会启动临时 Harness 和模拟模型。
