@@ -87,3 +87,14 @@ test('only enrolled devices can execute jobs', () => {
  delete device.runnerType
  assert.equal(validate(device), false)
 })
+
+test('Runner skill archives have a SHA-256 digest and a device-only download', () => {
+ const validate = validator('protocol#/definitions/ChatResponse')
+ const action = JSON.parse(readFileSync(new URL('./fixtures/requires-action.json', import.meta.url), 'utf8'))
+ assert.ok(validate({ ...action, skillArchiveSha256: 'a'.repeat(64) }))
+ assert.equal(validate({ ...action, skillArchiveSha256: 'invalid' }), false)
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ const get = api.paths['/device/runs/{run}/skills'].get
+ assert.deepEqual(get.security, [{ device: [] }])
+ assert.equal(get.responses[200].content['application/zip'].schema.format, 'binary')
+})

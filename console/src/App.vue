@@ -72,7 +72,7 @@
 
         <ConfigurationPanel v-if="projectConfigurationVisited" v-show="projectView === 'configuration'" ref="projectConfigurationRef" mode="project"
           :project-groups="projectGroups" :current-project-key="currentProjectKey" :session-id="currentSession?.sessionId"
-          :mcp-available="mcpAvailable" @changed="loadProvider" @rename-project="openProjectRenameDialog" />
+          @changed="loadProvider" @rename-project="openProjectRenameDialog" />
       </main>
 
       <KeepAlive>
@@ -85,7 +85,6 @@
           mode="global"
           :project-groups="[]"
           :current-project-key="currentProjectKey"
-          :mcp-available="mcpAvailable"
           @changed="loadProvider"
         />
       </KeepAlive>
@@ -142,7 +141,6 @@ async function changeProjectView(view?: string | number | boolean) {
   if (view === 'configuration') projectConfigurationVisited.value = true
   projectView.value = view
 }
-const mcpAvailable = ref(false)
 const personalAvailable = ref(false)
 const personalAgents = ref<Agent[]>([])
 async function loadPersonalAgents() {
@@ -153,12 +151,6 @@ const configurationPanelRef = ref<EditorPanel | null>(null)
 onMounted(async () => {
   await loadPersonalAgents()
   if (!personalAvailable.value && activeView.value === 'personal') activeView.value = 'chat'
-  try {
-    await request('/api/v1/mcp/config')
-    mcpAvailable.value = true
-  } catch {
-    mcpAvailable.value = false
-  }
 })
 
 const {

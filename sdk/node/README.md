@@ -2,7 +2,9 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12+. The Runner connects outbound to the Go Harness and registers seven tools: `read`, `ls`, `find`, `grep`, `write`, `edit` and `bash`. Coding Projects also discover the built-in browser skills. Windows requires Git for Windows to use `bash`. If ripgrep is available, `find` and `grep` use it. The Console shows the selected search backend.
+Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12+. The Runner connects outbound to the Go Harness and registers seven tools: `read`, `ls`, `find`, `grep`, `write`, `edit` and `bash`. Windows requires Git for Windows to use `bash`. If ripgrep is available, `find` and `grep` use it. The Console shows the selected search backend.
+
+For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. The host must provide the interpreter and dependencies. Write results to the workspace because the Skill directory is temporary.
 
 At startup and reconnection the Coding Runner verifies and caches the running Harness source under its identity directory, including the matching Console source. The installed npm package also contains its own TypeScript under `src/`. mainbot receives both local paths. Harness upgrades select a new snapshot; existing Project directories remain accessible. Upgrade the Runner separately with npm.
 

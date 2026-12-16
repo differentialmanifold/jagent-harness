@@ -125,15 +125,10 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		} else if scope != "global" && scope != "agent-global" {
 			return nil, invalid("Unknown scope")
 		}
-		files, err := s.files(ctx, owner, scope, false)
+		files, err := s.files(ctx, owner, scope)
 		if err != nil {
 			return nil, err
 		}
-		blocked, err := s.resourceBlocks(ctx, owner, j.Agent)
-		if err != nil {
-			return nil, err
-		}
-		maps.DeleteFunc(files, func(path string, _ file) bool { return blocked[resourceBlock{"skill", skillName(path)}] })
 		if name == "knowledge.list" {
 			out := []obj{}
 			for _, p := range slices.Sorted(maps.Keys(files)) {
@@ -142,7 +137,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			return out, nil
 		}
 		p, err := normalized(str(args, "path"))
-		if err != nil || !editable(p) || blocked[resourceBlock{"skill", skillName(p)}] {
+		if err != nil || p != "AGENTS.md" {
 			return nil, invalid("Invalid knowledge file path")
 		}
 		switch name {
@@ -224,7 +219,9 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 			return manifests(files), nil
 		}
 		if f, ok := files[str(args, "path")]; ok {
-			return f.view(true), nil
+			out := f.view(false)
+			out["content"], err = skillContent(owner, j, f)
+			return out, err
 		}
 		return nil, sql.ErrNoRows
 	case "agents.editKnowledge":

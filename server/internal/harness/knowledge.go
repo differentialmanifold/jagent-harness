@@ -1,15 +1,11 @@
 package harness
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"database/sql"
 	"embed"
 	"errors"
-
 	"fmt"
-	"io"
 	"maps"
 	"mime"
 	"os"
@@ -61,9 +57,9 @@ func normalized(p string) (string, error) {
 	}
 	return strings.Join(parts, "/"), nil
 }
-func editable(p string) bool {
+func skillPath(p string) bool {
 	parts := strings.Split(p, "/")
-	return p == "AGENTS.md" || len(parts) >= 3 && parts[0] == "skills" && (path.Base(p) != "SKILL.md" || len(parts) == 3)
+	return len(parts) >= 3 && parts[0] == "skills" && (path.Base(p) != "SKILL.md" || len(parts) == 3)
 }
 func (s *Server) scope(c *request) (string, error) {
 	switch v := c.URL.Query().Get("scope"); v {
@@ -78,19 +74,19 @@ func (s *Server) scope(c *request) (string, error) {
 		return "", invalid("Unknown knowledge scope")
 	}
 }
-func (s *Server) files(ctx context.Context, owner, scope string, inherit bool) (map[string]file, error) {
+func (s *Server) files(ctx context.Context, owner, scope string) (map[string]file, error) {
+	return s.readFiles(ctx, owner, scope, false)
+}
+
+func (s *Server) readFiles(ctx context.Context, owner, scope string, manifestsOnly bool) (map[string]file, error) {
 	files := map[string]file{}
-	if inherit && strings.HasPrefix(scope, "project/") {
-		globals, err := s.files(ctx, owner, "global", false)
-		if err != nil {
-			return nil, err
-		}
-		for path, f := range globals {
-			f.Source = "global"
-			files[path] = f
-		}
+	query := "SELECT path,content,media,created,updated FROM harness_knowledge WHERE owner=$1 AND scope=$2"
+	if !strings.HasPrefix(scope, "agent/") {
+		query += " AND path='AGENTS.md'"
+	} else if manifestsOnly {
+		query += " AND path LIKE 'skills/%/SKILL.md'"
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT path,content,media,created,updated FROM harness_knowledge WHERE owner=$1 AND scope=$2", owner, scope)
+	rows, err := s.db.QueryContext(ctx, query, owner, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +101,8 @@ func (s *Server) files(ctx context.Context, owner, scope string, inherit bool) (
 	return files, rows.Err()
 }
 func writeFile(ctx context.Context, tx *sql.Tx, owner, scope, p, content, media string) error {
-	if !editable(p) {
+	agent := strings.HasPrefix(scope, "agent/")
+	if (agent && !skillPath(p)) || (!agent && p != "AGENTS.md") {
 		return invalid("Unsupported knowledge path")
 	}
 	if media == "" {
@@ -127,13 +124,13 @@ func manifests(files map[string]file) []obj {
 		f := files[k]
 		name := parts[1]
 		meta, _ := parseSkill(f.Content)
-		desc := meta.Description
+		desc := boundedText(meta.Description, 1024)
 		out = append(out, obj{"name": name, "description": desc, "filePath": k, "scope": f.Source})
 	}
 	return out
 }
 
-var skillTool = model.Tool{Name: "skill", Description: "Load a skill instruction or resource. Use this tool for every path under skills/.", Parameters: obj{"type": "object", "properties": obj{"path": obj{"type": "string", "description": "Skill resource path under skills/{skill}/. Use the SKILL.md path shown in Available skills. For relative references in SKILL.md, resolve them against the SKILL.md directory and pass the full resolved skill path to the skill tool."}}, "additionalProperties": false, "required": []string{"path"}}}
+var skillTool = model.Tool{Name: "skill", Description: "Load SKILL.md to activate its linked tools or read a reference. Execute scripts from the Runner directory without reading their source.", Parameters: obj{"type": "object", "properties": obj{"path": obj{"type": "string", "description": "Skill resource path under skills/{skill}/. Use the SKILL.md path shown in Available skills. For relative references in SKILL.md, resolve them against the SKILL.md directory and pass the full resolved skill path to the skill tool."}}, "additionalProperties": false, "required": []string{"path"}}}
 
 func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]model.Tool, string, projectResources, error) {
 	if j.Agent != "" {
@@ -154,14 +151,14 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	}
 	base, _ := bundled.ReadFile("builtin/project-instructions.txt")
 	instructions := []string{strings.TrimSpace(string(base))}
-	global, err := s.files(ctx, owner, "global", false)
+	global, err := s.files(ctx, owner, "global")
 	if err != nil {
 		return nil, "", projectResources{}, err
 	}
 	if f := global["AGENTS.md"]; f.Content != "" {
 		instructions = append(instructions, f.Content)
 	}
-	if f := files["AGENTS.md"]; f.Content != "" && f.Source != "global" {
+	if f := files["AGENTS.md"]; f.Content != "" {
 		instructions = append(instructions, f.Content)
 	}
 	if j.Request.Instructions != "" {
@@ -175,8 +172,13 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 		instructions = append(instructions, fmt.Sprintf("Available skill: %s (%s): %s", skill["name"], skill["filePath"], skill["description"]))
 	}
 	tools := slices.Clone(j.Request.Tools)
-	if len(skills) > 0 && !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
-		tools = append(tools, skillTool)
+	if len(skills) > 0 {
+		if !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
+			tools = append(tools, skillTool)
+		}
+		if slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == "bash" }) {
+			instructions = append(instructions, `Read the relevant SKILL.md with skill before following it. Bash has the selected Skill folders under "$JAGENT_SKILLS_DIR". For skills/<name>/scripts/run.py use python3 "$JAGENT_SKILLS_DIR/<name>/scripts/run.py". Use the bundled files directly. Do not read, copy or recreate scripts just to execute them. Write results in the workspace. The directory is temporary for this run.`)
+		}
 	}
 	memory, err := s.wikiContext(ctx, owner, j)
 	if err != nil {
@@ -211,17 +213,41 @@ func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (
 		return nil, err
 	}
 	if f, ok := files[p]; ok {
-		return s.loadSkill(ctx, owner, j.Request.Session, resources, f)
+		if err := s.activateSkill(ctx, owner, j.Request.Session, resources, f); err != nil {
+			return nil, err
+		}
+		return skillContent(owner, j, f)
 	}
 	return nil, fmt.Errorf("skill file %s not found", p)
 }
+
+// Keep code and large documents outside model messages. The existing
+// tool_output reader can still inspect a specific range when requested.
+func skillContent(owner string, j job, f file) (any, error) {
+	switch strings.ToLower(path.Ext(f.Path)) {
+	case ".md", ".markdown", ".txt", ".rst", ".json", ".yaml", ".yml":
+		if !strings.Contains(f.Path, "/scripts/") && len(f.Content) <= min(j.outputLimit(), 16<<10) {
+			return f.Content, nil
+		}
+	}
+	ref, err := writeOutput(owner, j.Request.Session, strings.NewReader(f.Content), "")
+	if err != nil {
+		return nil, err
+	}
+	ref["path"] = f.Path
+	if j.Device != "" && j.Agent == "" {
+		ref["runnerPath"] = "$JAGENT_SKILLS_DIR/" + strings.TrimPrefix(f.Path, "skills/")
+	}
+	return ref, nil
+}
+
 func (s *Server) knowledgeRoutes() {
 	s.route("GET /vfs/files", business, func(c *request) (any, error) {
 		scope, err := s.scope(c)
 		if err != nil {
 			return nil, err
 		}
-		files, err := s.files(c.Context(), c.id(), scope, false)
+		files, err := s.files(c.Context(), c.id(), scope)
 		if err != nil {
 			return nil, err
 		}
@@ -243,7 +269,7 @@ func (s *Server) knowledgeRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		files, err := s.files(c.Context(), c.id(), scope, false)
+		files, err := s.files(c.Context(), c.id(), scope)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +295,7 @@ func (s *Server) knowledgeRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		files, err := s.files(c.Context(), c.id(), scope, false)
+		files, err := s.files(c.Context(), c.id(), scope)
 		return files[p].view(false), err
 	})
 	s.route("DELETE /vfs/files", business, func(c *request) (any, error) {
@@ -278,77 +304,16 @@ func (s *Server) knowledgeRoutes() {
 			return nil, err
 		}
 		p, err := normalized(c.URL.Query().Get("path"))
-		if err != nil || !editable(p) {
+		if err != nil || p != "AGENTS.md" {
 			return nil, invalid("Unsupported knowledge path")
 		}
 		_, err = s.db.ExecContext(c.Context(), "DELETE FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", c.id(), scope, p)
 		return nil, err
 	})
-	s.route("GET /vfs/skills/export", business, func(c *request) (any, error) {
-		scope, err := s.scope(c)
-		if err != nil {
-			return nil, err
-		}
-		files, err := s.files(c.Context(), c.id(), scope, false)
-		if err != nil {
-			return nil, err
-		}
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			f := files[name]
-			if f.Source != "custom" || !strings.HasPrefix(name, "skills/") {
-				continue
-			}
-			w, err := zw.Create(name)
-			if err != nil {
-				return nil, err
-			}
-			if _, err = io.WriteString(w, f.Content); err != nil {
-				return nil, err
-			}
-		}
-		if err = zw.Close(); err != nil {
-			return nil, err
-		}
-		c.w.Header().Set("Content-Type", "application/zip")
-		c.w.Header().Set("Content-Disposition", "attachment; filename=\"skills.zip\"")
-		_, err = c.w.Write(buf.Bytes())
-		return served, err
-	})
-	s.route("POST /vfs/skills/import", business, s.importSkills)
 	s.route("GET /agent/context", business, s.contextInfo)
 	s.route("POST /agent/context", business, s.contextInfo)
 	s.route("POST /agent/prompt-preview", business, s.contextInfo)
 	s.personalRoute("GET /personal/agents/{agent}/skill", s.personalSkill)
-}
-func (s *Server) importSkills(c *request) (any, error) {
-	scope, err := s.scope(c)
-	if err != nil {
-		return nil, err
-	}
-	r, h, err := c.FormFile("file")
-	if err != nil {
-		return nil, invalid("Skills zip file is required")
-	}
-	defer r.Close()
-	zipReader, err := zip.NewReader(r, h.Size)
-	if err != nil || len(zipReader.File) > 4096 {
-		return nil, invalid("Invalid skills archive")
-	}
-	files, err := archiveFiles(zipReader, h.Filename)
-	if err != nil {
-		return nil, err
-	}
-	err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-		for p, content := range files {
-			if err := writeFile(c.Context(), tx, c.id(), scope, p, content, ""); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return obj{"imported": len(files)}, err
 }
 func (s *Server) contextInfo(c *request) (any, error) {
 	var b struct{ SessionID string }
@@ -452,7 +417,7 @@ func (s *Server) personalSkill(c *request, p agentProfile) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := s.agentFiles(c.Context(), c.id(), p.ID)
+	files, err := s.agentFiles(c.Context(), c.id(), p.ID, false)
 	if err != nil {
 		return nil, err
 	}

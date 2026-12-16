@@ -237,6 +237,11 @@
           "items": {
             "$ref": "#/definitions/ToolInvocation"
           }
+        },
+        "skillArchiveSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest of the selected Skill ZIP for a REQUIRES_ACTION response. Verify before using local tools."
         }
       },
       "required": [

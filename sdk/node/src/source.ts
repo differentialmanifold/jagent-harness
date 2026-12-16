@@ -13,27 +13,28 @@ interface SourceClient extends Pick<Harness, 'download'> {
 const maxArchive = 32 * 1024 * 1024
 const maxExpanded = 128 * 1024 * 1024
 
-async function unpack(bytes: Buffer, directory: string, signal: AbortSignal) {
+async function unpack(bytes: Buffer, directory: string, signal: AbortSignal, skills = false) {
   const zip = await fromBufferPromise(bytes, { strictFileNames: true })
   try {
-    if (!zip.entryCount || zip.entryCount > 20000) throw new Error('Invalid source archive entry count')
+    if (!zip.entryCount || zip.entryCount > 20000) throw new Error('Invalid archive entry count')
     let total = 0
     for await (const entry of zip.eachEntry()) {
       signal.throwIfAborted()
       const parts = entry.fileName.split('/')
+      if (skills && (parts.length < 3 || parts[0] !== 'skills')) throw new Error('Invalid Skill archive path')
       // The Harness archive contains only regular files with portable names.
       if (parts.some(p => !p || p === '.' || p === '..' || /[<>:"|?*\\\x00-\x1f]|[. ]$/.test(p) ||
         /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)))
-        throw new Error('Invalid source archive path')
+        throw new Error('Invalid archive path')
       const kind = (entry.externalFileAttributes >>> 16) & 0o170000
-      if (kind && kind !== 0o100000) throw new Error('Unexpected source archive entry type')
+      if (kind && kind !== 0o100000) throw new Error('Unexpected archive entry type')
       total += entry.uncompressedSize
-      if (total > maxExpanded) throw new Error('Expanded source archive is too large')
+      if (total > maxExpanded) throw new Error('Expanded archive is too large')
       const path = join(directory, ...parts)
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })
       await pipeline(
         await zip.openReadStreamPromise(entry),
-        createWriteStream(path, { flags: 'wx', mode: 0o400 }),
+        createWriteStream(path, { flags: 'wx', mode: skills && parts[2] === 'scripts' ? 0o500 : 0o400 }),
         { signal },
       )
     }
@@ -63,4 +64,20 @@ export async function syncSource(http: SourceClient, cache: string, signal: Abor
     }
   } else if (!exists.isDirectory()) throw new Error('Invalid source cache directory')
   return { harnessSourceWorkspace: await realpath(directory), harnessSourceSha256: manifest.sha256 }
+}
+
+// One private tree per active run. Stage and verify all files before making
+// the directory available to tools, including when the selection changes.
+export async function stageSkills(http: Pick<Harness, 'download'>, home: string, run: string, sha: string, signal: AbortSignal) {
+  if (!/^[a-f0-9]{64}$/.test(sha)) throw new Error('Invalid Skill archive digest')
+  const bytes = await http.download('device/runs/' + encodeURIComponent(run) + '/skills', maxExpanded, signal)
+  if (digest(bytes) !== sha) throw new Error('Skill files changed before execution. Retry the task.')
+  const root = await mkdtemp(join(home, '.skills-'))
+  try {
+    await unpack(bytes, root, signal, true)
+    return { root, sha, directory: await realpath(join(root, 'skills')) }
+  } catch (err) {
+    await rm(root, { recursive: true, force: true })
+    throw err
+  }
 }

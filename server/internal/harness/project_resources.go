@@ -155,16 +155,9 @@ func (s *Server) projectResources(ctx context.Context, owner, id string) (projec
 		}
 		scope = "project/" + ss.Project
 	}
-	out.files, err = s.files(ctx, owner, scope, ss.Agent == "")
+	out.files, err = s.files(ctx, owner, scope)
 	if err != nil {
 		return out, err
-	}
-	_, enabled, err := s.skillSetting(ctx, owner)
-	if err != nil {
-		return out, err
-	}
-	if !enabled {
-		maps.DeleteFunc(out.files, func(path string, _ file) bool { return skillName(path) != "" })
 	}
 	_, out.servers, err = s.mcpConfig(ctx, owner, scope)
 	if err != nil || ss.Agent == "" {
@@ -182,7 +175,11 @@ func (s *Server) projectResources(ctx context.Context, owner, id string) (projec
 	if err = json.Unmarshal([]byte(raw), &selection); err != nil {
 		return out, err
 	}
-	catalog, err := s.resourceCatalog(ctx, owner, ss.Agent)
+	catalog, err := s.loadCatalog(ctx, owner, ss.Agent, len(selection.Skills) == 0)
+	if err != nil {
+		return out, err
+	}
+	_, enabled, err := s.skillSetting(ctx, owner)
 	if err != nil {
 		return out, err
 	}
@@ -206,14 +203,7 @@ func (s *Server) projectResources(ctx context.Context, owner, id string) (projec
 	if err != nil {
 		return out, err
 	}
-	// Explicit Project settings take precedence over an Agent's selection.
-	for path, f := range granted.files {
-		if out.files["skills/"+skillName(path)+"/SKILL.md"].Source != "custom" {
-			if _, exists := out.files[path]; !exists {
-				out.files[path] = f
-			}
-		}
-	}
+	maps.Copy(out.files, granted.files)
 	for name, e := range granted.servers {
 		if _, local := out.servers[name]; !local {
 			out.servers[name] = e

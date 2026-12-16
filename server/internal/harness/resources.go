@@ -106,9 +106,14 @@ func (s *Server) resourceBlocks(ctx context.Context, owner, agent string) (map[r
 }
 
 func (s *Server) resourceCatalog(ctx context.Context, owner, agent string) (resourceCatalog, error) {
+	// Planning and settings only need manifests, even for large script bundles.
+	return s.loadCatalog(ctx, owner, agent, true)
+}
+
+func (s *Server) loadCatalog(ctx context.Context, owner, agent string, manifestsOnly bool) (resourceCatalog, error) {
 	var r resourceCatalog
 	var err error
-	r.files, err = s.agentFiles(ctx, owner, agent)
+	r.files, err = s.agentFiles(ctx, owner, agent, manifestsOnly)
 	if err != nil {
 		return r, err
 	}
@@ -249,7 +254,6 @@ func (r resourceCatalog) view(settings bool) obj {
 		if settings {
 			item["enabled"] = !r.blocked[resourceBlock{"mcp", name}]
 			item["available"] = available
-			item["scope"] = e.source
 		}
 		servers = append(servers, item)
 	}
@@ -308,7 +312,7 @@ func checkSkillEdit(ctx context.Context, tx *sql.Tx, owner, agent, path string) 
 
 // Management reads can inspect enabled files, but cannot activate a Skill.
 func (s *Server) visibleAgentFiles(ctx context.Context, owner, agent string) (map[string]file, error) {
-	r, err := s.resourceCatalog(ctx, owner, agent)
+	r, err := s.loadCatalog(ctx, owner, agent, false)
 	if err != nil {
 		return nil, err
 	}

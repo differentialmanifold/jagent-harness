@@ -1,5 +1,5 @@
-import { rm } from 'node:fs/promises'
-import { syncSource } from './source.js'
+import { readdir, rm } from 'node:fs/promises'
+import { stageSkills, syncSource } from './source.js'
 import { SshTunnel } from './ssh.js'
 import { deferred } from './deferred.js'
 import { hostname, homedir } from 'node:os'
@@ -107,6 +107,10 @@ export class AgentRunner {
     const dir = join(home, 'servers', digest(tunnel?.key ?? server), userId)
     const release = await lease(join(dir, 'leases'))
     try {
+      // The exclusive lease guarantees no live run owns a leftover tree.
+      for (const name of await readdir(dir))
+        if (/^\.skills-[a-zA-Z0-9]{6}$/.test(name))
+          await rm(join(dir, name), { recursive: true, force: true })
       const file = join(dir, 'config.json')
       let identity = await load<Identity>(file)
       if (!identity) {
@@ -231,6 +235,7 @@ export class AgentRunner {
   }
   private async converse(job: Job, request: ChatRequest, signal: AbortSignal): Promise<ChatResponse> {
     const { runId, sessionId } = request
+    let skills: Awaited<ReturnType<typeof stageSkills>> | undefined
     try {
       const allowed = this.validate(job)
       const workspace = await this.options.workspaces?.resolve(job.workspace)
@@ -269,6 +274,12 @@ export class AgentRunner {
             throw new Error('Invalid or unadvertised tool call')
           seen.add(call.toolCallId)
         }
+        if (response.skillArchiveSha256 !== skills?.sha) {
+          if (skills) await rm(skills.root, { recursive: true, force: true })
+          skills = response.skillArchiveSha256
+            ? await stageSkills(this.http, this.journal.dir, runId, response.skillArchiveSha256, signal)
+            : undefined
+        }
         const messages = []
         for (const call of calls) {
           const event = {
@@ -295,6 +306,7 @@ export class AgentRunner {
               sessionId,
               runId,
               workspace,
+              skillsDirectory: skills?.directory,
               signal,
               turnId: call.turnId,
               toolCallId: call.toolCallId,
@@ -331,6 +343,9 @@ export class AgentRunner {
         status: signal.aborted ? 'CANCELLED' : 'INTERRUPTED',
         answer: errorText(e),
       }
+    } finally {
+      if (skills) await rm(skills.root, { recursive: true, force: true, maxRetries: 3 })
+        .catch(() => this.options.onStatus?.('Could not remove temporary Skill files. Will retry on startup.'))
     }
   }
   private async complete(response: ChatResponse) {

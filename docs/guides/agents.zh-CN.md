@@ -75,7 +75,7 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 
 - 点击会话旁的 **…** 重命名或删除。Agent 正在执行时不能删除会话；删除会清理排队消息、解除后续检查，但保留项目、记忆和 Skills。下一条飞书消息会创建新会话。
 - 打开 **Configuration → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
-- 打开 **Configuration → Skills & MCP** 查看内置、共享和私有 Skill，只读文件支持预览和查看原文。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`，它们不属于共享的 Agent defaults。浏览 Skill 不会将它加载到会话中。
+- 打开 **Configuration → Skills & MCP → Skill files** 查看内置和自定义 Skill。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`。浏览文件不会将它加载到会话中。
 - **Configuration → Tools** 选择 Agent 自己可用的服务端操作。创建时选定的 **Bound device** 决定项目在哪里执行，不代表 Agent 聊天直接拥有 Runner 的全部工具；项目工具仍在项目的 **Configuration → Tools** 中选择。
 - **Configuration → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
 
@@ -109,7 +109,7 @@ mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 ## 想继续体验时
 
 - **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Wiki** 查看；同一账户里的其他 Agent 也能在后续对话中使用。
-- **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Knowledge → Skills & learning** 查看。
+- **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Configuration → Skills & MCP → Skill files** 查看。
 - **飞书**：以后需要时，再从 Agent 的 **Configuration → Channels** 页按[连接指引](feishu.md)配置。
 
 评审与撤销见[记忆与学习](knowledge.md)；通过其他助手提交目标见[外部 Agent 接入](external-agents.md)（均为英文）。

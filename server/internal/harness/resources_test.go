@@ -160,7 +160,7 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := obj{"mcpServers": obj{"other": obj{"url": service.URL, "exposure": "on_skill"}, "carrier": obj{"url": service.URL, "exposure": "on_skill", "description": "Parcel lookup", "headers": obj{"Authorization": "secret-header"}}}}
-	if _, err := f.db.Exec("INSERT INTO harness_mcp(owner,scope,content) VALUES('local','agent-global',$1)", jsonString(config)); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_mcp(owner,scope,content) VALUES('local',$1,$2)", "agent/"+mainbot, jsonString(config)); err != nil {
 		t.Fatal(err)
 	}
 	j := job{Request: submission{Session: ss.ID}}
@@ -272,7 +272,7 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 		t.Fatal("expected safe cached metadata", err)
 	}
 	if register(obj{"action": "add", "name": "carrier", "url": service.URL, "description": "replacement"}) == nil {
-		t.Fatal("replaced shared MCP config")
+		t.Fatal("replaced existing Agent MCP config")
 	}
 	if register(obj{"action": "add", "name": "leak", "url": service.URL + "?token=secret", "description": "test"}) == nil {
 		t.Fatal("registered credentials")

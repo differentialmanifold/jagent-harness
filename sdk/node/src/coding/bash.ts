@@ -74,6 +74,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
       env: {
         ...process.env,
         ...(windows ? { CHERE_INVOKING: '1' } : {}),
+        JAGENT_SKILLS_DIR: ctx.skillsDirectory?.replaceAll('\\', '/'),
         PLAYWRIGHT_CLI_SESSION: 'ja-' + digest(ctx.sessionId).slice(0, 20),
       },
     },

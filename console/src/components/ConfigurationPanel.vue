@@ -67,10 +67,9 @@
 
         <section v-for="target in (mode === 'global' ? globalScopes : [])" :key="target.scope" class="configuration-nav-group">
           <h3>{{ target.label }}</h3>
-          <button v-for="item in globalResourceItems" :key="item.key"
-            :class="['configuration-nav-item', { active: activeItem === `${target.scope}-${item.key}` }]"
-            type="button" :aria-label="`${target.label} ${item.label}`" @click="navigate(`${target.scope}-${item.key}`)">
-            <el-icon><component :is="item.icon" /></el-icon><span>{{ item.label }}</span>
+          <button :class="['configuration-nav-item', { active: activeItem === target.scope + '-agent-rules' }]"
+            type="button" :aria-label="target.label + ' Instructions'" @click="navigate(target.scope + '-agent-rules')">
+            <el-icon><Document /></el-icon><span>Instructions</span>
           </button>
         </section>
 
@@ -143,15 +142,6 @@
           :session-id="activeSessionId"
           @changed="$emit('changed')"
         />
-        <KnowledgePanel
-          v-else-if="activeResource === 'skills'"
-          :key="contentKey"
-          ref="activePanelRef"
-          mode="skills"
-          :scope="activeScope"
-          :session-id="activeSessionId"
-          @changed="$emit('changed')"
-        />
         <BuiltInToolsPanel
           v-else-if="activeResource === 'built-in-tools'"
           ref="activePanelRef"
@@ -175,9 +165,9 @@
 <script setup lang="ts">
 import type { EditorPanel, Project } from '../types.ts'
 import type { PropType } from 'vue'
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { ArrowRight, CaretBottom, Close, Connection, Document, Files, FolderOpened, Menu, SetUp, View } from '@element-plus/icons-vue'
+import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, SetUp, View } from '@element-plus/icons-vue'
 import BuiltInToolsPanel from './BuiltInToolsPanel.vue'
 import RuntimeContextPanel from './RuntimeContextPanel.vue'
 import KnowledgePanel from './KnowledgePanel.vue'
@@ -190,8 +180,7 @@ const props = defineProps({
   mode: { type: String, default: 'project' },
   sessionId: { type: String, default: '' },
   projectGroups: { type: Array as PropType<Project[]>, required: true },
-  currentProjectKey: { type: String, default: '' },
-  mcpAvailable: { type: Boolean, default: false }
+  currentProjectKey: { type: String, default: '' }
 })
 
 defineEmits(['changed', 'rename-project'])
@@ -203,17 +192,11 @@ const activePanelRef = ref<EditorPanel | null>(null)
 const mobileNavOpen = ref(false)
 const projectSelectionTouched = ref(false)
 
-const globalResourceItems = computed(() => {
-  const items = [
-    { key: 'agent-rules', label: 'Instructions', icon: markRaw(Document) },
-    { key: 'skills', label: 'Skills', icon: markRaw(Files) }
-  ]
-  if (props.mcpAvailable) {
-    items.push({ key: 'mcp', label: 'MCP Servers', icon: markRaw(Connection) })
-  }
-  return items
-})
-const projectResourceItems = computed(() => [...globalResourceItems.value, { key: 'built-in-tools', label: 'Tools', icon: markRaw(SetUp) }])
+const projectResourceItems = [
+  { key: 'agent-rules', label: 'Instructions', icon: Document },
+  { key: 'mcp', label: 'MCP Servers', icon: Connection },
+  { key: 'built-in-tools', label: 'Tools', icon: SetUp }
+]
 
 const selectedProject = computed(() => (
   props.projectGroups.find((project) => project.key === selectedProjectKey.value) || null
@@ -239,7 +222,6 @@ const resourceTitle = computed(() => ({
   general: 'General',
   'final-prompt': 'Runtime Context',
   'agent-rules': 'Instructions',
-  skills: 'Skills',
   'built-in-tools': 'Tools',
   mcp: 'MCP Servers'
 })[activeResource.value] || 'Configuration')
@@ -256,9 +238,8 @@ const resourceSubtitle = computed(() => {
   }
   return ({
     'agent-rules': `AGENTS.md rules appended for ${projectName}.`,
-    'built-in-tools': `Device tool selection for ${projectName}; shared server tools are read-only here.`,
-    skills: `Skills scoped to ${projectName}; same-name skills override global versions.`,
-    mcp: `MCP configuration for ${projectName}; same-name servers override global versions.`
+    'built-in-tools': `Device tool selection for ${projectName}. Shared server tools are read-only here.`,
+    mcp: `MCP configuration for ${projectName}.`
   })[activeResource.value]
 })
 

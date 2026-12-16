@@ -38,7 +38,7 @@
                 <Document v-else />
               </el-icon>
               <span class="vfs-tree-label">{{ data.label }}</span>
-              <el-tag v-if="data.path !== 'skills' && isReadOnlyPath(data.path)" size="small" effect="plain">{{ readOnlyLabel(data.path) }}</el-tag>
+              <el-tag v-if="data.path !== 'skills' && isReadOnlyPath(data.path)" size="small" effect="plain">Built-in</el-tag>
             </span>
           </template>
         </el-tree>
@@ -236,7 +236,7 @@
                       <Document v-else />
                     </el-icon>
                     <span>{{ row.name }}</span>
-                    <el-tag v-if="row.name !== '..' && isReadOnlyPath(row.path)" size="small" effect="plain">{{ readOnlyLabel(row.path) }} · read-only</el-tag>
+                    <el-tag v-if="row.name !== '..' && isReadOnlyPath(row.path)" size="small" effect="plain">Built-in · read-only</el-tag>
                   </button>
                 </td>
                 <td>{{ row.type === 'dir' ? 'Directory' : 'File' }}</td>
@@ -291,9 +291,9 @@
 <script setup lang="ts">
 import type { UploadFile } from 'element-plus'
 interface FileNode { label: string; path: string; type: string; children: FileNode[] }
-import type { Metadata, TreeHandle } from '../types.ts'
+import type { Agent, Metadata, TreeHandle } from '../types.ts'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ElMessage, ElRadioButton, ElRadioGroup } from 'element-plus'
+import { ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup } from 'element-plus'
 import {
   CaretBottom,
   Check,
@@ -316,6 +316,7 @@ const props = defineProps({
     required: true,
     validator: (value) => typeof value === 'string' && ['prompts', 'skills'].includes(value)
   },
+  agentId: String,
   sessionId: { type: String, default: '' },
   scope: {
     type: String,
@@ -324,7 +325,10 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['changed'])
+const emit = defineEmits<{ changed: []; saved: [agent: Agent] }>()
+const agentUrl = computed(() => '/api/v1/personal/agents/' + encodeURIComponent(props.agentId || ''))
+const skillUrl = computed(() => agentUrl.value + '/skills')
+const revision = ref(0)
 
 const treeProps = { children: 'children', label: 'label' }
 const isSkillsMode = computed(() => props.mode === 'skills')
@@ -350,7 +354,7 @@ const editDraftContent = ref('')
 const treeRef = ref<TreeHandle | null>(null)
 const editorTextarea = ref<{ textarea?: HTMLTextAreaElement } | null>(null)
 
-const scopeLabel = computed(() => props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
+const scopeLabel = computed(() => isSkillsMode.value ? 'Agent' : props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
 
 const visibleFiles = computed(() => {
   return files.value
@@ -403,7 +407,7 @@ const selectedKind = computed(() => {
   return selectedNode.value ? selectedNode.value.type : 'dir'
 })
 const isEditing = computed(() => Boolean(editMode.value))
-const showFileActions = computed(() => true)
+const showFileActions = computed(() => !isEditing.value)
 const displayPath = computed(() => {
   if (isEditing.value) return normalizeDraftPath(editDraftPath.value) || editDraftPath.value || rootPath.value
   return selectedPath.value
@@ -423,12 +427,6 @@ function isReadOnlyPath(path: string) {
   const children = filesUnderDirectory(path)
   return children.length > 0 && children.every(file => file.readOnly)
 }
-function readOnlyLabel(path: string) {
-  const file = fileByPath.value.get(path)
-  const sources = new Set(file ? [file.source] : filesUnderDirectory(path).map(child => child.source))
-  if (sources.size > 1) return 'Inherited'
-  return sources.has('global') ? 'Project default' : 'Built-in'
-}
 const deleteConfirmTitle = computed(() => {
   return selectedKind.value === 'dir'
     ? `Delete ${selectedPath.value} and all files under it?`
@@ -439,7 +437,7 @@ const currentUpdatedAt = computed(() => {
   const rows = directoryRows.value.filter((row) => row.updatedAt)
   return rows.length ? rows[0].updatedAt : ''
 })
-const commitTitle = computed(() => selectedFile.value?.readOnly ? `${readOnlyLabel(selectedPath.value)} Skill · read-only` : selectedKind.value === 'dir' ? 'Directory snapshot' : `${scopeLabel.value} file`)
+const commitTitle = computed(() => selectedFile.value?.readOnly ? 'Built-in Skill · read-only' : selectedKind.value === 'dir' ? 'Directory snapshot' : `${scopeLabel.value} file`)
 const commitSubtitle = computed(() => {
   return selectedKind.value === 'dir'
     ? selectedPath.value
@@ -503,7 +501,7 @@ watch(
 )
 
 watch(
-  () => [props.sessionId, props.scope],
+  () => [props.sessionId, props.scope, props.agentId],
   async () => {
     cancelEdit()
     selectedPath.value = rootPath.value
@@ -517,7 +515,13 @@ async function loadFiles() {
   loading.value = true
   error.value = ''
   try {
-    files.value = await request(scopedVfsUrl('/api/v1/vfs/files', { prefix: listPrefix() }))
+    if (isSkillsMode.value) {
+      const data = await request<{ files: Metadata[]; revision: number }>(skillUrl.value)
+      revision.value = data.revision
+      files.value = data.files
+    } else {
+      files.value = await request(scopedVfsUrl('/api/v1/vfs/files', { prefix: 'AGENTS.md' }))
+    }
     await nextTick()
     if (isSkillsMode.value) {
       if (!nodeByPath.value.has(selectedPath.value)) {
@@ -550,7 +554,7 @@ async function handleTreeNodeClick(data: FileNode) {
 
 async function selectPath(path: string) {
   const normalizedPath = normalizeDraftPath(path)
-  if (!normalizedPath) return
+  if (!normalizedPath || !await beforeLeave()) return
   cancelEdit()
   selectedPath.value = normalizedPath
   error.value = ''
@@ -568,7 +572,11 @@ async function selectPath(path: string) {
 }
 
 async function loadContent(path: string) {
-  const file = await request<{ path: string; content: string }>(scopedVfsUrl('/api/v1/vfs/files/content', { path }))
+  const url = isSkillsMode.value
+    ? agentUrl.value + '/skill?path=' + encodeURIComponent(path)
+    : scopedVfsUrl('/api/v1/vfs/files/content', { path })
+  const file = await request<{ path: string; content: string; revision?: number }>(url)
+  if (file.revision !== undefined) revision.value = file.revision
   selectedPath.value = file.path
   fileContent.value = file.content || ''
 }
@@ -619,6 +627,23 @@ function hasUnsavedChanges() {
     || editDraftContent.value !== fileContent.value
 }
 
+async function beforeLeave() {
+  if (saving.value || deleting.value || importing.value) return false
+  if (!hasUnsavedChanges()) return true
+  try {
+    await ElMessageBox.confirm('Discard unsaved file changes?', 'Unsaved changes', { confirmButtonText: 'Discard', cancelButtonText: 'Keep editing' })
+    cancelEdit()
+    return true
+  } catch { return false }
+}
+
+async function saveSkills(change: object) {
+  const saved = await request<Agent>(skillUrl.value, {
+    method: 'POST', body: JSON.stringify({ revision: revision.value, ...change })
+  })
+  emit('saved', saved)
+}
+
 async function saveChanges() {
   if (!canSave.value) return
   saving.value = true
@@ -626,26 +651,20 @@ async function saveChanges() {
   notice.value = ''
   try {
     const path = normalizeDraftPath(editDraftPath.value)
-    const saved = await request<{ path: string }>(scopedVfsUrl('/api/v1/vfs/files'), {
-      method: 'PUT',
-      body: JSON.stringify({
-        path,
-        content: editDraftContent.value,
-        contentType: contentType(path)
-      })
-    })
-    if (editMode.value === 'edit'
-        && editOriginalPath.value
-        && editOriginalPath.value !== saved.path
-        && fileByPath.value.has(editOriginalPath.value)) {
-      await request(scopedVfsUrl('/api/v1/vfs/files', { path: editOriginalPath.value }), {
-        method: 'DELETE'
+    const content = editDraftContent.value
+    if (isSkillsMode.value) {
+      const previous = editOriginalPath.value
+      const remove = previous && previous !== path ? [previous] : []
+      await saveSkills({ path, content, remove })
+    } else {
+      await request(scopedVfsUrl('/api/v1/vfs/files'), {
+        method: 'PUT', body: JSON.stringify({ path, content, contentType: contentType(path) })
       })
     }
     cancelEdit()
+    selectedPath.value = path
     await loadFiles()
-    await selectPath(saved.path)
-    notice.value = `Saved ${saved.path}.`
+    notice.value = 'Saved ' + path + '.'
     ElMessage.success(notice.value)
     emit('changed')
   } catch (err) {
@@ -664,14 +683,17 @@ async function deleteCurrent() {
     const paths = selectedKind.value === 'dir'
       ? filesUnderDirectory(selectedPath.value).map((file) => file.path)
       : [selectedPath.value]
-    for (const path of paths) {
+    if (isSkillsMode.value) {
+      await saveSkills({ remove: paths })
+    } else {
+      const path = selectedPath.value
       await request(scopedVfsUrl('/api/v1/vfs/files', { path }), {
         method: 'DELETE'
       })
     }
     const nextPath = selectedKind.value === 'dir' ? parentPath(selectedPath.value) || 'skills' : selectedDirectory.value || rootPath.value
+    selectedPath.value = nextPath
     await loadFiles()
-    await selectPath(nextPath)
     notice.value = `Deleted ${paths.length} file${paths.length === 1 ? '' : 's'}.`
     ElMessage.success(notice.value)
     emit('changed')
@@ -701,10 +723,12 @@ async function importSkills(uploadFile: UploadFile) {
   try {
     const body = new FormData()
     body.append('file', file)
-    const result = await fetchJson(scopedVfsUrl('/api/v1/vfs/skills/import'), {
+    body.append('revision', String(revision.value))
+    const result = await fetchJson(skillUrl.value + '/import', {
       method: 'POST',
       body
     })
+    emit('saved', result.agent)
     await loadFiles()
     notice.value = `Imported ${result.imported || 0} files.`
     ElMessage.success(notice.value)
@@ -722,7 +746,7 @@ async function exportSkills() {
   error.value = ''
   notice.value = ''
   try {
-    const response = await fetch(scopedVfsUrl('/api/v1/vfs/skills/export'))
+    const response = await fetch(skillUrl.value + '/export')
     if (!response.ok) {
       throw new Error(await responseError(response))
     }
@@ -775,10 +799,6 @@ async function writeClipboard(value: string) {
   }
 }
 
-function listPrefix() {
-  return isSkillsMode.value ? 'skills' : 'AGENTS.md'
-}
-
 function scopedVfsUrl(path: string, values = {}) {
   const query = new URLSearchParams()
   query.set('scope', props.scope)
@@ -800,6 +820,8 @@ function validationMessage(path: string) {
   if (path === 'SYSTEM.md') return 'SYSTEM.md is built in and cannot be saved here.'
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return 'Path has an invalid segment.'
   if (isSkillsMode.value) {
+    if (isReadOnlyPath(path.split('/').slice(0, 2).join('/'))) return 'Built-in Skills are read-only.'
+    if (path !== editOriginalPath.value && fileByPath.value.has(path)) return 'A file already exists at this path.'
     if (!path.startsWith('skills/')) return 'Skills must be saved under skills/.'
     if (path.split('/').length < 3) return 'Skill files must be under skills/{skill}/.'
     if (fileName(path) === 'SKILL.md' && path.split('/').length !== 3) return 'SKILL.md must be directly under skills/{skill}/.'
@@ -934,7 +956,7 @@ function defaultSkillContent(path: string) {
     .filter(Boolean)
     .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
     .join(' ') || 'New Skill'
-  return `---\nname: ${name}\ndescription: Use when this workflow is relevant.\n---\n\n# ${name}\n\nDescribe the workflow here.\n`
+  return `---\nname: ${slug}\ndescription: Use when this workflow is relevant.\n---\n\n# ${name}\n\nDescribe the workflow here.\n`
 }
 
 function setCurrentTreeKey() {
@@ -1003,6 +1025,7 @@ async function responseError(response: Response, text: string | null = null) {
 }
 
 defineExpose({
+  beforeLeave,
   hasUnsavedChanges,
   discardChanges: cancelEdit
 })

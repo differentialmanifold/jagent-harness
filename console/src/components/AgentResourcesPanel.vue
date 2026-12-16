@@ -25,7 +25,7 @@
             <div>
               <div class="resource-title">
                 <strong>{{ entry.name }}</strong>
-                <span>{{ source(entry.scope) }}</span>
+                <span v-if="entry.scope === 'builtin'">Built-in</span>
                 <span v-if="entry.handbook">Agent reference</span>
                 <span v-if="entry.exposure">{{ entry.exposure === 'on_skill' ? 'Load with Skill' : 'On dispatch' }}</span>
               </div>
@@ -43,10 +43,12 @@
         </section>
       </template>
     </template>
-    <AgentLearningPanel v-else-if="view === 'skill'" ref="skills" :agent-id="agentId"
-      :revision="revision" skills-only @saved="emit('saved', $event)" />
+    <template v-else-if="view === 'skill'">
+      <p class="explanation">The Agent selects Skills for each task. Include scripts and supporting files in the same folder as SKILL.md. Built-in Skills are read-only.</p>
+      <KnowledgePanel ref="skills" mode="skills" :agent-id="agentId" @saved="emit('saved', $event)" />
+    </template>
     <template v-else>
-      <p class="explanation">Add servers for this Agent with a short description of each service. Use Load with Skill for linked tools. Shared servers are managed in System Settings → Agent defaults.</p>
+      <p class="explanation">Add servers for this Agent with a short description of each service. Use Load with Skill for linked tools.</p>
       <McpPanel ref="mcp" scope="agent" :agent-id="agentId" />
     </template>
   </section>
@@ -57,12 +59,12 @@ import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { ElMessageBox, ElSwitch } from 'element-plus'
 import { errorText, request } from '../api/http.ts'
 import type { Agent, EditorPanel } from '../types.ts'
-import AgentLearningPanel from './AgentLearningPanel.vue'
+import KnowledgePanel from './KnowledgePanel.vue'
 const McpPanel = defineAsyncComponent(() => import('./McpPanel.vue'))
 
 interface Entry {
   name: string
-  scope: string
+  scope?: string
   description: string
   enabled: boolean
   available: boolean
@@ -73,7 +75,7 @@ interface Entry {
   requiresMcp?: { server: string; tools: string[] }[]
 }
 interface Catalog { skills: Entry[]; mcpServers: Entry[] }
-const props = defineProps<{ agentId: string; revision: number }>()
+const props = defineProps<{ agentId: string }>()
 const emit = defineEmits<{ saved: [profile: Agent] }>()
 const views = [
   { id: 'catalog', label: 'Availability' },
@@ -93,9 +95,6 @@ const groups = computed(() => [
   { kind: 'skill', label: 'Skills', entries: catalog.value?.skills || [] },
   { kind: 'mcp', label: 'MCP servers', entries: catalog.value?.mcpServers || [] }
 ] as const)
-function source(scope: string) {
-  return scope === 'builtin' ? 'System' : scope === 'agent-global' ? 'Shared' : 'Private'
-}
 async function load() {
   loading.value = true
   error.value = ''
@@ -151,6 +150,7 @@ h3 { font-size: 15px; color: #22334a; margin: 0; }
 .resource .unavailable, [role="alert"] { color: #a44805; }
 .muted strong { color: #64748b; }
 .resource :deep(.el-switch) { flex-shrink: 0; }
+.agent-resources :deep(.knowledge-panel) { margin-top: 12px; height: clamp(420px, 60vh, 880px); border: 1px solid #d0d7de; border-radius: 8px; }
 .agent-resources :deep(.mcp-layout) { min-height: 320px; }
 @media (max-width: 900px) {
   .agent-resources :deep(.mcp-layout) { grid-template-columns: minmax(0, 1fr); }

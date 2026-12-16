@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { syncSource } from '../dist/source.js'
+import { stageSkills, syncSource } from '../dist/source.js'
 
 // Two revisions of a ZIP containing a single README.md.
 const archives = [
@@ -35,4 +35,14 @@ test('source sync reuses a verified build and keeps the previous Project through
   assert.notEqual(second.harnessSourceWorkspace, first.harnessSourceWorkspace)
   for (const [source, text] of [[first, 'first'], [second, 'second']] as const)
     assert.equal(await readFile(join(source.harnessSourceWorkspace, 'README.md'), 'utf8'), text)
+})
+
+test('Skill staging rejects a changed digest or paths outside the Skill tree and cleans up', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'jagent-skills-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const signal = new AbortController().signal
+  const http = { async download() { return archives[0] } }
+  await assert.rejects(stageSkills(http, root, 'r', sha256(archives[1]), signal), /changed/)
+  await assert.rejects(stageSkills(http, root, 'r', sha256(archives[0]), signal), /archive path/)
+  assert.deepEqual(await readdir(root), [])
 })
