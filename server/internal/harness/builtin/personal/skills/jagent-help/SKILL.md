@@ -38,7 +38,7 @@ Read `skills/jagent-help/references/environment.json` using `skills read`. The s
 - For Harness behavior, documentation or its companion web UI, open `sourceWorkspace`. The server source is under `server/`; the frontend is under `console/src/`. For a separately deployed Console compare its `/version.json` with the Harness version and revision. Report any mismatch.
 - For the installed Runner, open `runnerSourceWorkspace` and use `runnerVersion`. The copy under `sdk/node/` in the Harness snapshot describes the Runner at the Harness revision. For another terminal, look up that Runner’s registration and ask its bound Agent to investigate there.
 
-Reuse the Project whose workspace matches the reported directory, or use `projects open` for that directory. An upgrade can select a new directory. Include the user’s question in `projects send`. If the workspace is unavailable, check the bound Coding Runner’s connection and source-sync status. Use a writable copy for changes and builds.
+Reuse the Project whose workspace matches the reported directory, or use `projects open` for that directory. Harness upgrades refresh `sources/current` in place. Use the reported `sourceWorkspace` and `sourceSha256` to identify the current build. Ignore older Projects pointing to checksum directories. Include the user’s question in `projects send`. If the workspace is unavailable, check the bound Coding Runner’s connection and source-sync status. Use a writable copy for changes and builds.
 
 ## Investigate and verify
 

@@ -280,7 +280,7 @@ const jsonPlaceholder = JSON.stringify({
       description: 'Look up products and inventory.',
       enabled: true,
       headers: {
-        Authorization: 'Bearer ${CATALOG_MCP_TOKEN}'
+        Authorization: 'Bearer <your-token>'
       },
       connectTimeoutSeconds: 10,
       requestTimeoutSeconds: 60

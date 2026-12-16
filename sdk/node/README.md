@@ -1,4 +1,4 @@
-# Node.js Coding Runner
+# Node.js Desktop Runner
 
 English · [简体中文](README.zh-CN.md)
 
@@ -6,11 +6,13 @@ Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12
 
 For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. The host must provide the interpreter and dependencies. Write results to the workspace because the Skill directory is temporary.
 
-At startup and reconnection the Coding Runner verifies and caches the running Harness source under its identity directory, including the matching Console source. The installed npm package also contains its own TypeScript under `src/`. mainbot receives both local paths. Harness upgrades select a new snapshot; existing Project directories remain accessible. Upgrade the Runner separately with npm.
+The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to mainbot.
+
+The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. mainbot sees this path as `runnerSourceWorkspace`. Upgrade the Runner separately with npm.
 
 ## Install and connect
 
-Once the package is published to your configured npm registry, run this on the machine that will execute tools:
+If your npm registry provides `jagent`, run these commands on the machine that will execute tools.
 
 ```sh
 npm install --global jagent
@@ -19,7 +21,7 @@ jagent runner --server https://harness.example.com
 
 On first launch, enter the terminal code in **System Settings → My Devices → Add device** in a signed-in Console. Review the tools and approve. Check the account in the terminal and type `yes`. The device then reconnects with its own locally generated credential.
 
-Before publication or in an isolated network, install a supplied tarball with `npm install --global /path/to/jagent-0.2.1.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
+For offline use, replace `<version>` with the supplied version and run `npm install --global /path/to/jagent-<version>.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
 
 ## Connect through SSH
 
@@ -48,7 +50,7 @@ Use `--home` for another identity, `--name` and `--description` for its Console 
 
 ## Check a Runner and recover results
 
-Open **System Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed** to restore it.
+Open **System Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed and revoked** to restore it.
 
 The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 

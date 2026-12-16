@@ -37,9 +37,11 @@ The Agent includes optional fields in its `projects` tool call. For example, it 
 
 Each send replaces that chat’s selection. Repeat needed names on follow-ups. Omitting all three fields clears the Agent’s grants. Changing the selection resets prior Skill activations. Configuration changes apply to future requests and calls. They cannot erase earlier conversation history or stop an operation already running.
 
-The Project keeps its own instructions, enabled tools and optional MCP servers. A Project server takes precedence over a selected server of the same name. The Agent selects Skills for each chat. System Settings holds shared instructions only for these defaults.
+The Project keeps its own instructions, enabled tools and optional MCP servers. A Project server takes precedence over a selected server of the same name. The Agent selects Skills for each chat. Only instructions are shared through the Agent and Project defaults in System Settings.
 
 ## Run a bundled script
+
+Use **Skill files → Import zip**. The ZIP can start with `skills/<name>/SKILL.md`, `<name>/SKILL.md` or a root-level `SKILL.md`. At the root the importer uses the YAML `name` or the archive name. Keep supporting files next to or below the manifest.
 
 Keep `SKILL.md` short. Include the relative paths, required tools and an example command. For a bundle containing `skills/reports/scripts/run.py` and `skills/reports/data/template.txt`, enable Bash on the Project and put this command in the manifest.
 
@@ -55,7 +57,7 @@ The Harness stores the original files. Before executing local tools, the Runner 
 
 ## Link a Skill to MCP
 
-In **MCP servers**, configure a server with **Load with skill**. Replace the example URL and set `MERCHANT_MCP_TOKEN` in the Harness environment, or omit `headers` for a service without authentication.
+In **MCP servers**, configure a server with **Load with skill**. Replace the example URL. Only the built-in `local` account can use Harness environment variables such as `${MERCHANT_MCP_TOKEN}` in headers. For other accounts, enter the token directly in the Console. Omit `headers` for a service without authentication.
 
 ```json
 {

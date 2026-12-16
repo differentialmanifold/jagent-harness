@@ -1,21 +1,14 @@
 # Quick start
 
-[Project overview](README.md) · [Documentation](docs/README.md)
+[Project overview](README.md) · [Architecture](README.md#architecture) · [Documentation](docs/README.md)
 
-| Where you run it | What to start | Command |
-| --- | --- | --- |
-| One computer | Harness, web Console and Coding Runner | `node scripts/start.mts local` |
-| Desktop development | Harness and Electron app with the local Coding Runner | `node scripts/start.mts desktop` |
-| Desktop with an existing Harness | Electron app with the local Coding Runner | `node scripts/start.mts desktop-only` |
-| Harness host | Go executable | `./jagent-server` |
-| Frontend host | Extracted Console and API proxy | `node serve.mts` |
-| Machine with the files or tools | Desktop Runner | `jagent runner --server <url>` |
+**Already have a running Harness?** Open its web Console or [connect Desktop](desktop/README.md#run-from-a-checkout). Choose **Create account**, set a username and password, and start chatting. If you already have an account, [sign in](docs/guides/access.md#sign-in-on-another-client). To run commands on a different computer, [pair that computer](docs/guides/access.md#remote-harness-and-frontend-local-runner).
 
 ## Install and start
 
-For a local source launch, use Go (see `server/go.mod`) and Node.js 22.18+. Windows users need Git for Windows for the Runner’s `bash` tool. [Release assets](https://github.com/differentialmanifold/jagent-harness/releases)
+From a source checkout, use the Go version in [server/go.mod](server/go.mod) and Node.js 22.18+. On Windows, install Git for Windows for the `bash` tool. For a prebuilt server, see [remote setup](#use-a-remote-harness).
 
-1. Copy `.env.example` to `.env.local` next to the `scripts` directory. Enter your provider's model ID, OpenAI-compatible base URL and API key if required.
+1. Copy [.env.example](.env.example) to `.env.local` in the repository root. Enter the model ID and OpenAI-compatible URL. Set the API key if your provider requires it. Use a model that supports tool calls for the file example below.
 
    ```dotenv
    JAGENT_MODEL=your-model-name
@@ -23,56 +16,56 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.18+. Wind
    JAGENT_OPENAI_API_KEY=your-api-key
    ```
 
-2. Run `node scripts/start.mts local` for a browser or `node scripts/start.mts desktop` for the [desktop app](desktop/README.md). Both commands build the Harness and Runner and install dependencies on first use. The [script guide](scripts/README.md) lists double-click shortcuts for macOS and Windows.
-3. Choose **Sign in with pairing**. In another terminal, run `./server/bin/jagent-server users approve CODE` with the displayed code. Check the request, type `yes`, then confirm the account on the client. Choose a username and password or skip this step. [Sign-in and account management](docs/guides/access.md)
-4. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
+2. Run **one** command from the repository root. The launcher installs dependencies and builds the components on first use.
 
-For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).
+   | Interface | Command | What starts |
+   | --- | --- | --- |
+   | Web | `node scripts/start.mts local` | Harness, [Console](http://127.0.0.1:5175) and a local device |
+   | Desktop | `node scripts/start.mts desktop` | Harness and Desktop with optional local tools |
+
+3. **Choose an account.** On the web or Desktop, **Create account** signs you in immediately with a new username and password. No operator approval is needed. To use the device the web launcher started for the built-in `local` account, follow [developer sign-in](#developer-sign-in) instead.
+4. Open **Agents → mainbot → Chat**. For the file example, enable local tools in Desktop or [pair a computer](docs/guides/access.md#remote-harness-and-frontend-local-runner) with your account. Verify that **System Settings → My Devices** shows it as **Online**.
+
+Stop the local stack with Ctrl+C or quit the combined Desktop app. Both launchers use the same local device state. Stop one before starting the other. [Double-click shortcuts](scripts/README.md) · [Login and pairing help](docs/guides/access.md)
+
+### Developer sign-in
+
+The built-in `local` account requires no registration. Choose **Sign in with pairing** and leave the code visible. For first sign-in, run this on the Harness host within five minutes, replacing `H974-HAMK` with the code on your screen.
+
+```sh
+jagent-server users approve H974-HAMK
+```
+
+Use the launcher’s printed command for a custom port or token file. From a checkout the executable is `./server/bin/jagent-server`. From an extracted release use `./jagent-server`. Check the account and request type, type `yes` and choose **Confirm sign-in** on the client. Add a password for future logins or select **Skip for now**.
 
 ## Give mainbot its first job
 
-> Make a release checklist in a new workspace. Write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read it back, and tell me its path and which item is still open.
+> Make a release checklist in a new workspace. Write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read it back and tell me its path and which item is still open.
 
-Open **mainbot → Projects** to see the tool calls and results. Follow up in the same chat with “Mark the release notes complete.” For a longer task, **mainbot → Tasks** shows what it is tracking. [Personal Agent walkthrough](docs/guides/agents.md)
-
-Open **Knowledge → Wiki** to see saved project notes. Open **Schedules** to check mainbot’s built-in Dream task or create a recurring check. Cron expressions use the server timezone. [Memory, learning and schedules](docs/guides/knowledge.md)
+Expect a file path and one open item, “Write release notes”. Check the tool calls under **mainbot → Projects**. Follow up in the same chat with “Mark the release notes complete.” For longer work, see the [Agent walkthrough](docs/guides/agents.md).
 
 ## Use a remote Harness
 
-On the Harness host, export the model variables above and extract the archive for your OS and CPU, then run `./jagent-server` (Windows: `jagent-server.exe`). The default listener is on loopback. To connect from another host, use an SSH tunnel, a reverse proxy, or configure `AGENT_BIND_ADDRESS` for your network.
+1. **Harness host.** Export the model variables above. Extract the [release archive](https://github.com/differentialmanifold/jagent-harness/releases) for your OS and CPU. From a persistent working directory, run `./jagent-server` (`jagent-server.exe` on Windows). Verify it with `./jagent-server status` on that host. It listens on `127.0.0.1:18181` by default. Registration is open by default. [Review who can use your model](server/README.md#storage-and-credentials) before exposing the server. Use a tunnel or a [reverse proxy](docs/guides/access.md#remote-harness-and-frontend-local-runner) for remote access.
+2. **Client.** Enter the reachable Harness URL in Desktop or [host the matching web Console](console/README.md#build-and-host). Select **Create account** to register directly. [Existing accounts](docs/guides/access.md#sign-in-on-another-client) can use a password or another signed-in client.
+3. **Execution machine.** If you need files or shell access there, enable local tools in Desktop or run the [CLI](sdk/node/README.md#install-and-connect) in an interactive terminal.
 
-On the frontend host, install Node.js 22.18+ and extract the matching `jagent-console-<version>.zip` from the same release, set `JAGENT_SERVER_URL` to the Harness origin reachable from that host, and run `node serve.mts`. It listens on `127.0.0.1:5175` by default and proxies `/api/`. Alternatively serve `dist/` with your own web server. [Console hosting](console/README.md)
+   ```sh
+   npm install --global jagent
+   jagent runner --server https://harness.example.com
+   ```
 
-[Sign in to the Console](docs/guides/access.md#first-access-without-a-desktop-runner). On the execution machine, install the matching CLI and start it in an interactive terminal.
+   In **System Settings → My Devices → Add device**, enter the terminal code, review the tools and approve. Confirm the account in the terminal. Run `jagent runner` to reconnect later.
 
-```sh
-npm install --global jagent
-jagent runner --server https://harness.example.com
-```
-
-Open **System Settings → My Devices → Add device**. Enter the code and review the tools. After approval, verify the account in the terminal and type `yes`. Restart with `jagent runner` to reconnect. [Pairing and revocation](docs/guides/access.md)
-
-Use the public Console origin for `--server` if it proxies `/api/`. For a separate Console, add `--console <browser-facing-url>`. If only SSH is exposed, use `jagent runner --ssh deploy@harness.example.com`. The default destination is `127.0.0.1:18181` on the SSH host. [SSH options](sdk/node/README.md#connect-through-ssh)
-
-For offline installation, install the built tarball with `npm install --global /path/to/jagent-0.2.1.tgz`. To produce it from a checkout:
-
-```sh
-cd sdk/node
-npm ci
-npm pack
-```
-
-Run `jagent version` to check the installed version. Use `npm uninstall --global jagent` to remove the command. Device identities and workspaces persist. [Runner guide](sdk/node/README.md)
+Use the Console origin for `--server` if it proxies `/api/`. For a separate Console, add `--console <browser-facing-url>`. [SSH connections](sdk/node/README.md#connect-through-ssh) · [Offline installation](scripts/README.md#install-the-global-runner-from-source)
 
 ## Linux servers and existing services
 
-Run the first pairing interactively under the OS account that owns the workspace. Use the same home directory and profile in the service. Use the absolute path from `command -v jagent` and include Node on the service PATH. [Service setup](docs/guides/access.md#pair-with-a-linux-service-runner)
-
-Use a fresh database and device state for this version. The Harness initializes SQLite or PostgreSQL on startup.
+[Pair as the service user](docs/guides/access.md#pair-with-a-linux-service-runner) and reuse that account’s home and profile. Use the absolute path from `command -v jagent` and include Node on the service PATH.
 
 ## Choose a database
 
-SQLite is included. The launcher stores the database and first user credential under `data/` in its state directory. For PostgreSQL, create a fresh database owned by the Harness user and configure the Harness before startup:
+SQLite is the default. The launcher stores the database in `data/jagent-go.db`. Starting the binary directly uses `jagent-go.db` in its working directory. To use PostgreSQL, create a database owned by the Harness user and set the following before startup.
 
 ```dotenv
 JAGENT_DATASOURCE_URL=postgresql://db.example.com:5432/jagent
@@ -80,25 +73,22 @@ JAGENT_DATASOURCE_USERNAME=jagent
 JAGENT_DATASOURCE_PASSWORD=your-database-password
 ```
 
-The Harness initializes the schema on startup. An empty database creates a new user space. Switching the URL does not transfer existing data. Both databases use the same Runner. Before upgrading an older installation, check the [wiki and schedule storage requirements](server/README.md#storage-and-credentials).
+The Harness initializes the schema. Changing the URL does not transfer data. Before upgrading, check [storage and credentials](server/README.md#storage-and-credentials).
 
 ## Run from source
 
-Use `node scripts/start.mts local` for development. To start the processes manually, export the model settings in the Harness terminal, then run these from the repository root in separate terminals:
-
-1. **Harness** — `(cd server && go generate ./internal/source && go build -o bin/jagent-server ./cmd/jagent-server)`, then `./server/bin/jagent-server`.
-2. **Console** — `npm ci --prefix console`, then `npm --prefix console run dev`.
-3. **Device** — [Sign in to the Console](docs/guides/access.md#first-access-without-a-desktop-runner) at `http://127.0.0.1:5175`. Run `npm ci --prefix sdk/node`, `npm run build --prefix sdk/node`, then `node sdk/node/dist/cli.js runner`. Pair through **My Devices**.
+To run components individually, start the [Harness](server/README.md#build-and-start) and [Console](console/README.md#run) in separate terminals. [Sign in](docs/guides/access.md#first-access-without-a-desktop-runner) and optionally [start a device](scripts/README.md#install-the-global-runner-from-source). Use `node scripts/start.mts desktop-only` to connect Desktop to an existing Harness.
 
 ## Configuration reference
 
-The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout). Shell variables take precedence. The standalone npm CLI accepts flags and environment variables.
+The launcher reads `.env.local` from its state directory. Shell variables take precedence. The standalone CLI accepts flags and environment variables. See [Harness runtime settings](server/README.md#runtime-settings) and [credential plugins](server/README.md#model-credential-plugin) for server options.
 
 | Variable | Component and default |
 | --- | --- |
 | `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL`, `JAGENT_OPENAI_API_KEY` | Harness model connection |
 | `JAGENT_MODEL_AUTH_EXEC` | Absolute path to a credential plugin on the Harness host. When unset and no static key is configured, Harness looks for `jagent-model-auth` on its `PATH`. An empty value disables discovery. |
 | `JAGENT_MODEL_TIMEOUT_SECONDS` | Initial model idle limit in seconds, default 120. Chats, background reviews and Dream may keep streaming while data arrives |
+| `JAGENT_REGISTRATION_ENABLED` | Defaults to `true`. Set to `false` to restrict sign-in to existing and operator-created accounts |
 | `JAGENT_PERSONAL_LEARNING_ENABLED` | Set to `false` to disable automatic reviews and Dream. Other schedules keep running |
 | `TZ` | Harness host timezone for five-field cron expressions, including Dream’s default `0 3 * * *` |
 | `AGENT_BIND_ADDRESS`, `AGENT_SERVER_PORT` | Harness listener, `127.0.0.1:18181` |
@@ -110,7 +100,7 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | `JAGENT_LOCAL_TOKEN_FILE` | Local automation credential, `data/go-user.env` |
 | `JAGENT_ADMIN_TOKEN_FILE` | Private operator credential used by the running Harness and management CLI, `~/.jagent/admin/<port>.token` |
 | `JAGENT_CONFIG_ROOT` | Harness configuration, `data/server-config` |
-| `JAGENT_STATE_DIR` | CLI profile directory parent, defaults to `~/.jagent` for standalone use |
+| `JAGENT_STATE_DIR` | Launcher state directory (default checkout) or standalone CLI profile directory (default `~/.jagent`) |
 | `JAGENT_RUNNER_HOME` | Runner identity and journal root. Defaults to `~/.jagent-runner` for the CLI and `data/coding-runner` for the local stack |
 | `JAGENT_RUNNER_NAME`, `JAGENT_RUNNER_DESCRIPTION` | Runner listing in the Console |
 | `JAGENT_RUNNER_IDLE_DISCONNECT_TIMEOUT_SECONDS` | Exit after continuous idle disconnection, default 86400 seconds. Zero keeps reconnecting |

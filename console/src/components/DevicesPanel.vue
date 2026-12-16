@@ -1,10 +1,12 @@
 <template>
   <section class="devices-settings">
     <div class="directory-actions">
-      <el-input v-model="query" aria-label="Filter devices" clearable placeholder="Search by name, ID, platform or capability" />
+      <el-input v-model="query" aria-label="Filter devices" clearable placeholder="Search devices" />
       <el-checkbox v-model="includeHidden" :disabled="!!pending" @change="load">Show removed and revoked</el-checkbox>
-      <el-button type="primary" @click="pairing = true">Add device</el-button>
-      <el-button :loading="loading" :disabled="!!pending" @click="load">Refresh</el-button>
+      <div class="device-buttons">
+        <el-button type="primary" @click="pairing = true">Add device</el-button>
+        <el-button :loading="loading" :disabled="!!pending" @click="load">Refresh</el-button>
+      </div>
     </div>
     <p class="summary" role="status">{{ visible.length }} of {{ devices.length }} devices · {{ online }} online</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -150,10 +152,12 @@ onMounted(load)
 onActivated(() => { if (!loading.value && !pending.value) load() })
 </script>
 <style scoped>
-.devices-settings { height: 100%; overflow: auto; padding: 24px; box-sizing: border-box; }
+.devices-settings { container-type: inline-size; height: 100%; overflow: auto; padding: 24px; box-sizing: border-box; }
 .directory-actions, article header, article footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.directory-actions { justify-content: space-between; }
-.directory-actions .el-input { flex: 1 1 280px; }
+.directory-actions .el-input { flex: 1 1 160px; }
+.device-buttons { display: flex; margin-left: auto; }
+@container (max-width: 610px) { .directory-actions .el-input { flex-basis: 100%; } }
+@container (max-width: 420px) { .device-buttons { margin-left: 0; } }
 .directory-actions .el-checkbox { margin: 0; }
 .summary, .metadata { color: var(--el-text-color-regular); font-size: 13px; }
 .metadata, .capabilities { display: flex; flex-wrap: wrap; gap: 8px 16px; }

@@ -8,10 +8,14 @@
         <p class="address">{{ origin }}</p>
         <h1 v-if="checking">Connecting…</h1>
         <template v-else-if="user">
-          <h1>Set up your account</h1>
+          <h1>Add a password</h1>
           <p>Choose a password to sign in without pairing next time.</p>
           <PasswordForm :user="user" @saved="enter" />
           <el-button text @click="enter">Skip for now</el-button>
+        </template>
+        <template v-else-if="registering">
+          <h1>Create account</h1>
+          <PasswordForm @saved="registered" @cancel="registering = false" />
         </template>
         <template v-else-if="pair">
           <h1>Pair this client</h1>
@@ -20,11 +24,7 @@
             <p>Sign in as <b>{{ owner.name }}</b> ({{ owner.userId }})? Continue only if you recognize this account.</p>
             <el-button type="primary" :loading="busy" @click="finish">Confirm sign-in</el-button>
           </template>
-          <template v-else>
-            <p>On a signed-in client, go to System Settings → Login Sessions → Pair another client and enter this code.</p>
-            <p>For first sign-in, run this on the Harness host within five minutes.</p>
-            <code>jagent-server users approve {{ pair.code }}</code>
-          </template>
+          <p v-else>On a signed-in client, open System Settings → Login Sessions → Pair another client and enter this code within five minutes.</p>
           <el-button text :disabled="busy" @click="cancel">Cancel</el-button>
         </template>
         <template v-else>
@@ -34,8 +34,8 @@
             <label>Password<el-input v-model="password" type="password" autocomplete="current-password" required /></label>
             <el-button type="primary" native-type="submit" :loading="busy">Sign in</el-button>
           </form>
-          <p>First time here or using another signed-in client?</p>
-          <el-button :disabled="busy" @click="start">Sign in with pairing</el-button>
+          <el-button class="pair-button" :disabled="busy" @click="start">Sign in with pairing</el-button>
+          <el-button v-if="registrationEnabled" type="primary" text :disabled="busy" @click="showRegistration">Create account</el-button>
         </template>
         <el-alert v-if="error" type="error" :closable="false" :title="error" />
       </section>
@@ -54,6 +54,7 @@ import { setStorageUser } from './utils/storage.ts'
 const desktop = new URLSearchParams(location.search).get('desktop')
 const origin = location.origin
 const checking = ref(true), ready = ref(false), busy = ref(false), insecure = ref(false)
+const registrationEnabled = ref(false), registering = ref(false)
 const user = ref<Account>(), originDeviceId = ref('')
 const username = ref(''), password = ref(''), error = ref('')
 type Challenge = { code: string; claim: string }
@@ -74,6 +75,7 @@ async function refresh(offerSetup = false) {
   try {
     const status = await accessStatus()
     if (disposed) return
+    registrationEnabled.value = status.registrationEnabled
     insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     originDeviceId.value = status.originDeviceId || ''
     user.value = status.user
@@ -86,6 +88,14 @@ async function refresh(offerSetup = false) {
     else if (ready.value && !disposed) timer = setTimeout(refresh, 3000)
     else error.value = errorText(e)
   } finally { checking.value = false }
+}
+function showRegistration() {
+  error.value = password.value = ''
+  registering.value = true
+}
+async function registered() {
+  registering.value = false
+  await refresh()
 }
 function cancel() {
   clearTimeout(timer)
@@ -143,7 +153,6 @@ p { font-size: 14px; line-height: 1.55; color: #526175; overflow-wrap: anywhere;
 form, label { display: grid; gap: 16px; font-size: 14px; }
 label { gap: 6px; }
 .el-button { width: 100%; margin-left: 0; }
-.el-button.is-text, .el-alert { margin-top: 14px; }
-code, .pairing-code { display: block; padding: 12px; border-radius: 8px; background: #eff4fb; overflow-wrap: anywhere; }
-.pairing-code { text-align: center; font: bold 28px monospace; letter-spacing: 3px; color: #245eca; }
+.pair-button, .el-button.is-text, .el-alert { margin-top: 14px; }
+.pairing-code { display: block; padding: 12px; border-radius: 8px; background: #eff4fb; overflow-wrap: anywhere; text-align: center; font: bold 28px monospace; letter-spacing: 3px; color: #245eca; }
 </style>

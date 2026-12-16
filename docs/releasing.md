@@ -4,7 +4,7 @@
 
 ## Runner on npm
 
-`sdk/node` is the `jagent` npm package. Its independent version starts at `0.1.0`. It exports the SDK and installs the `jagent` CLI. Run `jagent version` to check the installed version. The package includes TypeScript sources, compiled JavaScript, declarations, runtime dependencies and the license. Client machines need Node.js 20 (20.19 or later) or Node.js 22.12+.
+`sdk/node` is the `jagent` npm package. Its version is independent of the Harness version. It exports the SDK and installs the `jagent` CLI. Run `jagent version` to check the installed version. The package includes TypeScript sources, compiled JavaScript, declarations, runtime dependencies and the license. Client machines need Node.js 20 (20.19 or later) or Node.js 22.12+.
 
 1. Set the package version and update `package-lock.json` in `sdk/node`. Run `npm ci` and `npm test` there with Node.js 22.18+. Set `JAGENT_TEST_SERVER_BINARY` to the absolute path of the packaged Harness to include the protocol integration test.
 2. Run `npm publish --dry-run` to inspect the files. Run `npm pack` and test the resulting archive with `npm install -g /path/to/jagent-<version>.tgz`. A private npm registry or an operator-supplied tarball can serve an internal deployment.

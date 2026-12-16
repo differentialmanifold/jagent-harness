@@ -66,6 +66,7 @@ export class AgentRunner {
   private running = false
   private registered = false
   private retrySourceAt = Infinity
+  private source?: Awaited<ReturnType<typeof syncSource>>
   private readonly finished = deferred<void>()
   private constructor(
     readonly options: RunnerOptions,
@@ -169,13 +170,16 @@ export class AgentRunner {
 
   private async register() {
     const o = this.options
-    let source
-    if (o.runnerSourceWorkspace) {
+    if (o.runnerSourceWorkspace && this.active.size) {
+      // Keep the workspace stable while a job may be reading it.
+      this.retrySourceAt = 0
+    } else if (o.runnerSourceWorkspace) {
       try {
-        source = await syncSource(this.http, join(this.journal.dir, 'sources'), this.stopped.signal)
+        this.source = await syncSource(this.http, join(this.journal.dir, 'sources'), this.stopped.signal)
         this.retrySourceAt = Infinity
       } catch (error) {
         if (this.stopped.signal.aborted) throw error
+        this.source = undefined
         this.retrySourceAt =
           error instanceof HttpError && error.status === 404 ? Infinity : Date.now() + 60000
         o.onStatus?.('Harness source unavailable: ' + errorText(error))
@@ -183,7 +187,7 @@ export class AgentRunner {
     }
     await this.http.request(
       'device/register',
-      { ...this.descriptor(), ...source },
+      { ...this.descriptor(), ...this.source },
       this.stopped.signal,
     )
     const first = !this.registered
@@ -399,7 +403,7 @@ export class AgentRunner {
     try {
       while (!signal.aborted) {
         try {
-          if (reconnect || Date.now() >= this.retrySourceAt) {
+          if (reconnect || (!this.active.size && Date.now() >= this.retrySourceAt)) {
             await this.register()
             reconnect = false
           }

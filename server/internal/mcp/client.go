@@ -88,6 +88,15 @@ func New(config Config) *Client {
 	return &Client{Config: config, client: idlehttp.New(base, time.Duration(config.Connect)*time.Second, time.Duration(config.Timeout)*time.Second)}
 }
 
+func (c Config) UsesEnvironment() bool {
+	for _, value := range c.Headers {
+		if variable.MatchString(value) {
+			return true
+		}
+	}
+	return false
+}
+
 var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 func (c *Client) exchange(ctx context.Context, method string, params any, notification bool) (json.RawMessage, error) {

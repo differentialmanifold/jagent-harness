@@ -996,7 +996,8 @@
                   "required": [
                     "authenticated",
                     "mainbotOnline",
-                    "insecure"
+                    "insecure",
+                    "registrationEnabled"
                   ],
                   "properties": {
                     "authenticated": {
@@ -1042,6 +1043,9 @@
                     },
                     "originDeviceId": {
                       "type": "string"
+                    },
+                    "registrationEnabled": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -1053,6 +1057,58 @@
           }
         },
         "security": []
+      }
+    },
+    "/access/register": {
+      "post": {
+        "summary": "Create an account and sign in with an HttpOnly cookie",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Account and session created"
+          },
+          "400": {
+            "description": "Invalid username or password"
+          },
+          "403": {
+            "description": "Registration disabled or cross-origin request"
+          },
+          "409": {
+            "description": "Username taken or signed in as a different user"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 48,
+                    "description": "Case-insensitive. Starts with an ASCII letter or digit. Dots, underscores and hyphens are allowed. The name local and prefix user_ are reserved."
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true,
+                    "minLength": 15,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/access/login": {

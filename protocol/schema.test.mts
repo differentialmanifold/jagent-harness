@@ -80,6 +80,7 @@ test('only enrolled devices can execute jobs', () => {
  for (const action of ['start', 'poll', 'finish'])
   assert.deepEqual(api.paths['/pairings/' + action].post.security, [])
  assert.deepEqual(api.paths['/admin/users'].post.security, [{ operator: [] }])
+ for (const action of ['register', 'login']) assert.deepEqual(api.paths['/access/' + action].post.security, [])
  assert.deepEqual(api.paths['/access/password'].post.security, [{ browserSession: [] }])
  const validate = validator('protocol#/definitions/RunnerInfo')
  const device = JSON.parse(readFileSync(new URL('./fixtures/runner-registration.json', import.meta.url), 'utf8'))
@@ -97,4 +98,22 @@ test('Runner skill archives have a SHA-256 digest and a device-only download', (
  const get = api.paths['/device/runs/{run}/skills'].get
  assert.deepEqual(get.security, [{ device: [] }])
  assert.equal(get.responses[200].content['application/zip'].schema.format, 'binary')
+})
+
+test('the guide and OpenAPI agree on device and sign-in operations', () => {
+ const guide = readFileSync(new URL('./README.md', import.meta.url), 'utf8')
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ const documented = new Set<string>()
+ const specified = new Set<string>()
+ // Path parameter names can differ between examples and schemas.
+ function record(operations: Set<string>, method: string, path: string) {
+  if (/^\/(access|device|devices|pairings|source)(\/|$)/.test(path))
+   operations.add(method.toUpperCase() + ' ' + path.replace(/\{[^}]+\}/g, '{}'))
+ }
+ for (const [path, operations] of Object.entries(api.paths))
+  for (const method of Object.keys(operations as object))
+   if (/^(get|post|put|delete|patch)$/.test(method)) record(specified, method, path)
+ for (const [, method, path] of guide.matchAll(/`(GET|POST|PUT|DELETE|PATCH) (?:\/api\/v1)?(\/[^`?\s]+)/g))
+  record(documented, method, path)
+ assert.deepEqual(documented, specified)
 })

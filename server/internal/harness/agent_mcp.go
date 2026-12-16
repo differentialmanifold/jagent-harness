@@ -58,7 +58,7 @@ func (s *Server) agentMCP(ctx context.Context, owner, agent string, args obj) (a
 		}
 		doc.Servers[name] = json.RawMessage(jsonString(cfg))
 		raw = jsonString(doc)
-		if _, err = parseMCP(raw); err != nil {
+		if _, err = parseMCP(owner, raw); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO harness_mcp(owner,scope,content) VALUES($1,$2,$3) ON CONFLICT(owner,scope) DO UPDATE SET content=excluded.content", owner, scope, raw)

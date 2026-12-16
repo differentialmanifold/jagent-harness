@@ -2,7 +2,7 @@
 
 [文档导航](../README.zh-CN.md) · [English](browser-research.md)
 
-在网页或飞书里问 mainbot 一个需要查证的问题。mainbot 会交给 Project，由 Coding Runner 使用真实浏览器搜索、阅读原文，再把结论和来源链接带回原对话。检索使用 Runner 所在机器的网络，无需搜索 API Key。
+在网页或飞书里问 mainbot 一个需要查证的问题。mainbot 会交给 Project，由 Desktop Runner 使用真实浏览器搜索、阅读原文，再把结论和来源链接带回原对话。检索使用 Runner 所在机器的网络，无需搜索 API Key。
 
 ## 通过 Agent 试用
 
@@ -16,7 +16,7 @@
 
 Project 会自己选择入口、调整关键词、打开相关原文。已知官网时可以直接访问；需要全网发现时，可以选择允许自动化查询的搜索网站。要优先使用某个站点，把入口网址写在 Project 的 Instructions 里即可。回答应附上实际读过的页面，指出尚未核实的部分。
 
-Harness 提供会话名和 Skill 指引。更新这两个 Skill 时，只需部署 Harness。浏览器按需启动。同一工作目录里的不同 Project 会话也各自使用独立的浏览器会话。网站要求人工验证时，Project 可以改查其他来源，或说明哪些内容暂时无法核实。
+Runner 设置浏览器会话名。Harness 提供选中的 [Skill 文件](skills-and-mcp.zh-CN.md#运行随-skill-提供的脚本)。浏览器按需启动。同一工作目录里的不同 Project 会话也各自使用独立的浏览器会话。网站要求人工验证时，Project 可以改查其他来源，或说明哪些内容暂时无法核实。
 
 ## Runner 环境
 

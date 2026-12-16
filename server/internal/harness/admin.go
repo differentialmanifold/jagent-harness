@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"strings"
@@ -57,17 +58,17 @@ func (s *Server) createUser(c *request) (any, error) {
 	if len(b.Name) > 128 {
 		return nil, invalid("Name is too long")
 	}
-	u := store.User{ID: store.Secret("user_"), Name: b.Name, Username: name, Active: true, Created: now()}
-	res, err := s.db.ExecContext(c.Context(), `INSERT INTO harness_users(id,username,name,active,created_at) VALUES($1,$2,$3,true,$4) ON CONFLICT DO NOTHING`, u.ID, name, u.Name, u.Created)
-	if err != nil {
-		return nil, err
+	return insertUser(c.Context(), s.db, name, b.Name, "")
+}
+
+func insertUser(ctx context.Context, db reader, name, display, hash string) (store.User, error) {
+	u := store.User{ID: store.Secret("user_"), Name: display, Username: name, Active: true, HasPassword: hash != "", Created: now()}
+	err := db.QueryRowContext(ctx, `INSERT INTO harness_users(id,username,name,active,created_at,password_hash)
+		VALUES($1,$2,$3,true,$4,NULLIF($5,'')) ON CONFLICT DO NOTHING RETURNING id`, u.ID, name, display, u.Created, hash).Scan(&u.ID)
+	if err == sql.ErrNoRows {
+		return store.User{}, fail(409, "USERNAME_TAKEN", "Username already in use")
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
-		return nil, fail(409, "USERNAME_TAKEN", "Username already in use")
-	}
-	return u, nil
+	return u, err
 }
 
 func (s *Server) manageUser(c *request) (any, error) {
