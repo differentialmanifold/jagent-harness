@@ -55,15 +55,11 @@ async function launch() {
     if (!response.ok) throw new Error('Local Harness ' + path + ' failed with HTTP ' + response.status)
     return response.json()
   }
-  async function loginLink(address: string) {
-    const { ticket } = await account('access/sessions/link', {})
-    return new URL(address).origin + '/#jagent-ticket=' + ticket
-  }
   const runnerHome = resolve(state, env.JAGENT_RUNNER_HOME || 'data/coding-runner')
   const toolsEnv: NodeJS.ProcessEnv = { ...env, JAGENT_SERVER_URL: serverUrl, JAGENT_CONSOLE_PORT: String(frontendPort) }
   for (const key of Object.keys(toolsEnv))
     if (
-      /^JAGENT_(OPENAI_|MODEL|DATASOURCE|TEMPERATURE|COMPACTION|CONTEXT|CONFIG_ROOT|LOGIN_LINK|USER_TOKEN|USER_CREDENTIALS|LOCAL_TOKEN_FILE)/.test(
+      /^JAGENT_(OPENAI_|MODEL|DATASOURCE|TEMPERATURE|COMPACTION|CONTEXT|CONFIG_ROOT|ADMIN_|USER_TOKEN|USER_CREDENTIALS|LOCAL_TOKEN_FILE)/.test(
         key,
       )
     )
@@ -234,6 +230,9 @@ async function launch() {
       })
       if (combined) await ready(localServerUrl)
       console.log('Harness: ' + localServerUrl)
+      const operatorFile = env.JAGENT_ADMIN_TOKEN_FILE
+        ? ' --admin-token-file "' + resolve(state, env.JAGENT_ADMIN_TOKEN_FILE) + '"' : ''
+      console.log('Approve a sign-in code with "' + binary + '" --server ' + localServerUrl + operatorFile + ' users approve CODE')
     }
     if (desktop) {
       mkdirSync(resolve(state, 'data'), { recursive: true })
@@ -242,7 +241,7 @@ async function launch() {
         JAGENT_RUNNER_HOME: runnerHome,
         JAGENT_RUNNER_NAME: env.JAGENT_RUNNER_NAME || 'coding-local',
       }
-      if (combined) appEnv.JAGENT_LOGIN_LINK = await loginLink(serverUrl)
+      if (component === 'desktop-only' && !env.JAGENT_SERVER_URL) delete appEnv.JAGENT_SERVER_URL
       const electron: string = createRequire(import.meta.url)(resolve(appDir, 'node_modules/electron'))
       desktopLauncher = service('Desktop', electron, [
         appDir,
@@ -289,11 +288,11 @@ async function launch() {
         if (!msg || typeof msg !== 'object' || !('type' in msg) || msg.type !== 'registered') return
         if (env.JAGENT_OPEN_BROWSER?.toLowerCase() === 'false') return
         try {
-          const url = await loginLink(consoleUrl)
+          const url = new URL(consoleUrl).origin
           const program = win ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
           await command(program, win ? ['url.dll,FileProtocolHandler', url] : [url], state, toolsEnv)
         } catch {
-          if (!stopping) console.error('Could not open the Console. Use jagent-server users link for a sign-in link.')
+          if (!stopping) console.error('Could not open the Console. Visit ' + consoleUrl + ' to sign in.')
         }
       })
     }

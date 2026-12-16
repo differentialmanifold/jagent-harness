@@ -1,15 +1,16 @@
 CREATE TABLE IF NOT EXISTS harness_users (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, active BOOLEAN NOT NULL,
-    token_hash TEXT UNIQUE NOT NULL, created_at BIGINT NOT NULL
+    username TEXT UNIQUE, password_hash TEXT, token_hash TEXT UNIQUE, created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS harness_access (
-    secret_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL,
-    credential_hash TEXT, expires_at BIGINT NOT NULL, device_id TEXT
+    secret_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at BIGINT NOT NULL,
+    device_id TEXT, can_setup BOOLEAN NOT NULL DEFAULT false
 );
-CREATE INDEX IF NOT EXISTS harness_access_user ON harness_access(user_id,kind);
-CREATE TABLE IF NOT EXISTS harness_device_pairs (
+CREATE INDEX IF NOT EXISTS harness_access_user ON harness_access(user_id);
+CREATE TABLE IF NOT EXISTS harness_pairings (
     code TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, claim_hash TEXT UNIQUE NOT NULL,
-    metadata TEXT NOT NULL, expires_at BIGINT NOT NULL, approved_by TEXT
+    purpose TEXT NOT NULL, metadata TEXT NOT NULL, expires_at BIGINT NOT NULL,
+    user_id TEXT, session_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS harness_devices (
     owner TEXT NOT NULL, id TEXT NOT NULL, secret_hash TEXT UNIQUE NOT NULL, descriptor TEXT NOT NULL,

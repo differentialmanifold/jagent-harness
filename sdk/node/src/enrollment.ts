@@ -8,7 +8,7 @@ import { SshTunnel } from './ssh.js'
 interface Challenge { code: string; claim: string; expiresAt: number }
 interface Approval { approved: boolean; userId: string; name: string }
 
-// An interactive CLI has no login session. The Console approves the short
+// An interactive CLI has no login session. The Console or operator approves the short
 // code, then the machine operator independently verifies the account.
 export async function pairDevice(options: RunnerOptions, consoleUrl: string) {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -16,7 +16,8 @@ export async function pairDevice(options: RunnerOptions, consoleUrl: string) {
   const tunnel = options.ssh ? new SshTunnel(options.ssh, new URL(options.server), options.sshConfig) : undefined
   const http = new Harness(options.server, undefined, tunnel)
   try {
-    const { code, claim, expiresAt } = await http.request<Challenge>('devices/pair/start', {
+    const { code, claim, expiresAt } = await http.request<Challenge>('pairings/start', {
+      purpose: 'DEVICE',
       name: options.name ?? hostname(),
       platform: process.platform + ' ' + process.arch,
       runnerType: options.runnerType ?? 'custom',
@@ -25,11 +26,12 @@ export async function pairDevice(options: RunnerOptions, consoleUrl: string) {
     if (!/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code) || !claim || !Number.isFinite(expiresAt))
       throw new Error('Invalid device pairing response')
     console.log('Open ' + consoleUrl + ' → System Settings → My Devices → Add device.')
+    console.log('Or ask the Harness operator to run jagent-server users approve ' + code)
     console.log('Pairing code: ' + code + ' (valid for 5 minutes)')
     for (;;) {
       if (Date.now() >= expiresAt) throw new Error('Pairing expired. Start again for a new code.')
       await sleep(2000)
-      const result = await http.request<Approval>('devices/pair/poll', { claim })
+      const result = await http.request<Approval>('pairings/poll', { claim })
       if (!result.approved) continue
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(result.userId)) throw new Error('Invalid account ID')
       if (options.userId && options.userId !== result.userId)
@@ -46,7 +48,7 @@ export async function pairDevice(options: RunnerOptions, consoleUrl: string) {
       const runner = await AgentRunner.create({ ...options, userId: result.userId })
       try {
         await runner.enroll(async (device, headers) => {
-          await http.request('devices/pair/finish', { device, claim, userId: result.userId }, undefined, 35000, headers)
+          await http.request('pairings/finish', { purpose: 'DEVICE', device, claim, userId: result.userId }, undefined, 35000, headers)
         })
         return runner
       } catch (e) {

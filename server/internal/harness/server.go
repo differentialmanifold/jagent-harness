@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,8 @@ type reader interface {
 }
 
 type Server struct {
+	adminHash  string
+	passwords  passwordGuard
 	bodyLimit  int64
 	cors       map[string]bool
 	compaction contextPolicy
@@ -80,6 +83,8 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	s.personalRoutes()
 	s.scheduleRoutes()
 	s.accessRoutes()
+	s.pairingRoutes()
+	s.adminRoutes()
 	s.deviceRoutes()
 	s.runnerRoutes()
 	s.projectRoutes()
@@ -130,12 +135,15 @@ const (
 	deviceRead // Shared source and device-scoped recovery reads
 	browserOnly
 	bearerOnly
+	adminOnly
+	pairingReviewer
 )
 
 type request struct {
 	*http.Request
 	w                    http.ResponseWriter
 	user                 store.User
+	admin                bool
 	cookie, bearer       string
 	device, deviceSecret string
 }
@@ -190,7 +198,7 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 		switch path {
 		case "/device/runs/{run}/outputs/{digest}":
 			// Stream raw tool output directly to disk.
-		case "/devices/pair/start", "/devices/pair/poll":
+		case "/pairings/start", "/pairings/poll", "/access/login", "/access/setup", "/access/password":
 			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 16<<10))
 		default:
 			r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
@@ -231,11 +239,29 @@ func requestScheme(r *http.Request) string {
 	return "http"
 }
 
+// SetAdminToken configures the operator credential before the HTTP listener starts.
+func (s *Server) SetAdminToken(token string) {
+	s.adminHash = store.Hash(token)
+}
+
 func (s *Server) authorize(c *request, mode access) error {
 	if k, err := c.Cookie("jagent_session"); err == nil {
 		c.cookie = k.Value
 	}
 	scheme, token, _ := strings.Cut(c.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "Admin") {
+		if (mode != adminOnly && mode != pairingReviewer) || token == "" || subtle.ConstantTimeCompare([]byte(s.adminHash), []byte(store.Hash(token))) != 1 {
+			return denied()
+		}
+		c.admin = true
+		return nil
+	}
+	if mode == adminOnly {
+		return denied()
+	}
+	if mode == pairingReviewer {
+		mode = browserOnly
+	}
 	if strings.EqualFold(scheme, "Device") {
 		if mode != deviceOnly && mode != deviceRead {
 			return denied()

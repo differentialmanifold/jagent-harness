@@ -57,8 +57,13 @@ jobs:
           trap 'kill "$launcher" 2>/dev/null || true; wait "$launcher" || true' EXIT
           curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:18181/api/v1/health
           test -s "$JAGENT_STATE_DIR/data/go-user.env"
-          server/bin/jagent-server users create --name pg-ci --output "$RUNNER_TEMP/pg-user.env"
-          server/bin/jagent-server users list | grep -F pg-ci
+          unset JAGENT_DATASOURCE_URL JAGENT_DATASOURCE_USERNAME JAGENT_DATASOURCE_PASSWORD
+          cd "$RUNNER_TEMP"
+          cli="$GITHUB_WORKSPACE/server/bin/jagent-server"
+          "$cli" status
+          "$cli" users create --username pg-ci
+          "$cli" users list | grep -F pg-ci
+          test ! -e jagent-go.db
           test ! -e "$JAGENT_STATE_DIR/data/jagent-go.db"
       - name: Exercise Runner protocol on PostgreSQL
         env:

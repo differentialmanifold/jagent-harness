@@ -23,7 +23,7 @@ JAgentHarness 为每位用户提供一个 **mainbot**。它是可以长期对话
 ## 第一次和 mainbot 对话
 
 1. 在源码仓库中，将 `.env.example` 复制为 `.env.local`，填入模型名称和服务地址。[运行环境和模型配置](QUICK_START.md#install-and-start)
-2. 运行 `node scripts/start.mts local`。本地启动器打开控制台后，进入 **Agents → mainbot → Chat**。
+2. 运行 `node scripts/start.mts local`。在控制台选择 **Sign in with pairing**，在另一个终端执行 `./server/bin/jagent-server users approve CODE`，将 `CODE` 换成界面上的配对码。确认账号后可以设置用户名和密码，然后进入 **Agents → mainbot → Chat**。
 3. 发一个能当场核对结果的请求：
 
    > 帮我在新工作目录准备一份发布清单。把“运行测试”和“写发布说明”写入 CHECKLIST.md，勾选“运行测试”，再读回文件，告诉我文件路径和剩下的一项。

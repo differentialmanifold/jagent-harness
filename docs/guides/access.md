@@ -4,24 +4,48 @@
 
 A **Runner** defines the tools an implementation provides. A **device** is one persistent instance of that Runner in a user's account. The CLI on Linux and JAgent Desktop use the same Desktop Runner. A browser login alone creates a session. You can sign in, chat and manage settings before adding your first device.
 
-## Local startup
+## First access without a desktop Runner
 
-`node scripts/start.mts local` launches the Harness, Console and a local device. The launcher uses the account token in `data/go-user.env` to enroll it and open a one-time sign-in link. Keep this file private on the Harness host. The device reconnects with its own credential.
+1. Open the web Console or enter the Harness address in Desktop. Choose **Sign in with pairing**. Keep that window open.
+2. On the Harness host, run these commands as the OS user running the server. Replace `ABCD-EFGH` with the code shown on the new client. The code expires in five minutes.
 
-For separate processes, start the Harness and Console, [issue a sign-in link](#first-access-without-a-desktop-runner), then pair the device where the files and tools live.
+   ```sh
+   jagent-server status
+   jagent-server users approve ABCD-EFGH
+   ```
 
-## Issue a user credential
+3. Check the server, account and request type in the terminal. Type `yes` to approve the login. On the new client, check the account and choose **Confirm sign-in**.
+4. Choose a username and password or **Skip for now**. A server-approved session can set the first password later in **System Settings → Login Sessions**. Passwords must contain 15–256 characters.
 
-Run these commands **on the Harness host**, from the same working directory and with the same database configuration as the server. They do not start a web server or Agent execution loops.
+The default account ID is `local` and stays the same after you choose a username. There is no default password or public registration. For a source build use `./server/bin/jagent-server` from the checkout, or use the absolute path to the executable from any directory. In an extracted server directory use `./jagent-server`.
+
+`node scripts/start.mts local` also starts a local device. The launcher uses `data/go-user.env` to enroll it. This bearer grants local account API access and stays on the Harness host. Other computers only need the Harness address.
+
+## Sign in on another client
+
+Enter your username and password, or choose **Sign in with pairing**. On a signed-in client, open **System Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
+
+Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions.
+
+Desktop also asks whether to enable local tools. Chat only creates a login session. Enabling tools enrolls this computer under the signed-in account and associates the session with the device. The Harness can identify where a request came from even when the Project runs on another device.
+
+## Manage the running Harness
+
+The CLI contacts the running Harness over HTTP. It never opens a database. `status` reports the server PID, version and revision. The target defaults to `http://127.0.0.1:18181`. Set `AGENT_SERVER_PORT` for another local port, `JAGENT_SERVER_URL` for a different origin, or pass `--server` to override both.
 
 ```sh
-./server/bin/jagent-server users create --name Alice --output alice.env
-./server/bin/jagent-server users list
+jagent-server --server http://127.0.0.1:18181 status
+jagent-server users create --username alice --name Alice
+jagent-server users list
+jagent-server users approve ABCD-EFGH --user alice
+jagent-server devices list --user alice
 ```
 
-With the prebuilt application, use the extracted executable. For SQLite, point `JAGENT_DATASOURCE_URL` at the same database file as the running Harness. For PostgreSQL, export the same database URL, username and password in this shell. Direct executable commands read the process environment. [Database settings](../../QUICK_START.md#choose-a-database)
+Use the username or stable user ID with `--user`. Approval and device listing default to `local`. New accounts start without a password. Use `users reject CODE` to cancel a request, or let it expire.
 
-The output file contains `JAGENT_USER_TOKEN`. It grants full account API access including issuing login links and enrolling devices. Store it privately on the Harness host. Give the user a one-time sign-in link. The server stores only the token hash.
+The server creates a private operator credential at `~/.jagent/admin/<port>.token` and prints its path on startup. The CLI reads it automatically for loopback connections under the same OS account. For a service account, set `JAGENT_ADMIN_TOKEN_FILE` to an absolute path for the service and CLI, or use `--admin-token-file PATH` on the CLI. Keep this file accessible only to the operator. Use a separate OS account for untrusted execution environments. Remote administration requires HTTPS and an explicit credential file. Prefer connecting to the host over SSH and running the command there.
+
+If the server is stopped or the credential is wrong, the command fails. Check the server's bound address and operator file path in its startup log. The CLI needs no database configuration.
 
 ## Remote Harness and frontend, local Runner
 
@@ -35,34 +59,17 @@ On the new computer, [install the matching CLI](../../QUICK_START.md#use-a-remot
 jagent runner --server https://harness.example.com
 ```
 
-1. Sign in to the Console. Open **System Settings → My Devices → Add device** and enter the code shown in the terminal. It expires in five minutes.
+1. Sign in to the Console. Open **System Settings → My Devices → Add device** and enter the code shown in the terminal. It expires in five minutes. The operator can also use `jagent-server users approve CODE --user alice` on the Harness host.
 2. Check the device name, platform, Runner type and tools. Approve only a connection you initiated.
 3. Check the account name, user ID and server in the terminal. Type `yes` to allow that account to read files, edit them and run commands with your OS permissions.
 
-The approving session determines the owner and must stay signed in until enrollment finishes. The code alone grants no access. Subsequent starts reuse the saved profile. Use `--profile <id>` if several profiles match. To pair again after revocation, use `jagent runner --enroll` with the same profile and state directory.
+For approval through the Console, the signed-in account becomes the owner. Stay signed in until enrollment finishes. The code alone grants no access. Subsequent starts reuse the saved profile. Use `--profile <id>` if several profiles match. To pair again after revocation, use `jagent runner --enroll` with the same profile and state directory.
 
 **My Devices** lists execution environments. Removing an unused device from the list hides it. Revoking one invalidates its credential and cancels outstanding jobs. Its Projects keep their original device assignment. A clean shutdown marks the device offline immediately. An interrupted connection may take up to 65 seconds to appear offline.
-
-## Access from another browser or device
-
-Choose **System Settings → Login Sessions → Add browser**. Open the single-use link in a browser, scan its QR code, or paste it into Desktop. Use it within 60 seconds. Sessions last up to 30 days. Revoke logins separately from devices.
-
-Desktop asks whether to enable local tools. Choosing chat only creates a login session. Enabling tools enrolls this computer under the signed-in account and associates the session with the device. The Harness can then identify where a request came from. A Project can run on a different device.
 
 ### Pair with a Linux service Runner
 
 Run the initial command interactively as the service user. Use the same `--home`, Harness address, SSH settings and profile for the unattended service. Keep its device state private. Never copy the account token to the service host.
-
-### First access without a desktop Runner
-
-An operator can generate a link on the Harness host, using the same database configuration as the running server:
-
-```sh
-./server/bin/jagent-server users link \
-  --id usr_example --console https://harness.example.com --output console-link.txt
-```
-
-Use the user ID from `users list` (`local` for the automatically created local user). With the prebuilt package, use `./jagent-server`. The private output file contains a single-use link valid for 60 seconds. Open it promptly on the intended browser. This does not reset the User Token or require a Runner on the browser's device.
 
 ## Runner idle disconnection
 
@@ -75,11 +82,12 @@ Pending results are saved before exit. Restart with the same state directory and
 ## Reset or revoke access
 
 ```sh
-./server/bin/jagent-server users reset --id usr_example --output replacement.env
-./server/bin/jagent-server users revoke --id usr_example
+jagent-server users reset-password --user alice
+jagent-server users revoke --user alice
+jagent-server users enable --user alice
 ```
 
-Use the ID from `users list`. Resetting replaces the account token, invalidates login sessions and re-enables the user. Enrolled devices have independent credentials. Revoke lost devices in **My Devices**. Revoking the user blocks access for the whole account, including devices, while preserving data.
+Reset clears the password, all login sessions and pending approvals. Approve a new sign-in for that user so they can choose a new password. Enrolled devices and the local automation credential have separate lifetimes. Revoke lost devices in **My Devices**. Revoking a user blocks access for the entire account, including its devices. Enabling it restores access to existing data.
 
 ## HTTP and HTTPS
 
@@ -87,4 +95,4 @@ Both are accepted. Remote HTTP produces a Runner warning and a non-blocking Cons
 
 ## Server identity settings
 
-The Go server enables user authentication on startup. Set `JAGENT_LOCAL_TOKEN_FILE` to choose the initial private credential file. All user commands operate on the database selected by `JAGENT_DATASOURCE_URL`. [Go Harness deployment](../../server/README.md)
+Set `JAGENT_LOCAL_TOKEN_FILE` to choose the initial local automation credential file. Use a fresh database and a fresh local credential path for this schema. [Go Harness deployment](../../server/README.md)

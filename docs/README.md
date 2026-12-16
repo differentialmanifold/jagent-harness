@@ -32,7 +32,7 @@ These references stay beside the code they describe. Start with the component yo
 
 | Goal | Reference |
 | --- | --- |
-| Share a Harness with separate personal spaces; issue user credentials | [Personal access](guides/access.md) |
+| Sign in, manage accounts and pair devices | [Personal access](guides/access.md) |
 | Change addresses, tokens or local startup defaults | [Quick start configuration](../QUICK_START.md#configuration-reference) |
 | Run coding tools on another machine; inspect recovery behavior | [Coding Runner](../sdk/node/README.md) · [中文](../sdk/node/README.zh-CN.md) |
 | Deploy the Go Harness and choose storage | [Go server host](../server/README.md) |

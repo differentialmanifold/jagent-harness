@@ -24,7 +24,8 @@ For a local source launch, use Go (see `server/go.mod`) and Node.js 22.18+. Wind
    ```
 
 2. Run `node scripts/start.mts local` for a browser or `node scripts/start.mts desktop` for the [desktop app](desktop/README.md). Both commands build the Harness and Runner and install dependencies on first use. The [script guide](scripts/README.md) lists double-click shortcuts for macOS and Windows.
-3. The local launcher opens a signed-in Console. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
+3. Choose **Sign in with pairing**. In another terminal, run `./server/bin/jagent-server users approve CODE` with the displayed code. Check the request, type `yes`, then confirm the account on the client. Choose a username and password or skip this step. [Sign-in and account management](docs/guides/access.md)
+4. Select **Agents → mainbot → Chat**. Use Ctrl+C to stop this stack. Running the same command again reopens the same local workspace.
 
 For an executable that supplies model credentials instead of a static API key, see [Model credential plugin](server/README.md#model-credential-plugin).
 
@@ -102,11 +103,12 @@ The launcher reads `.env.local` in `JAGENT_STATE_DIR` (defaults to the checkout)
 | `TZ` | Harness host timezone for five-field cron expressions, including Dream’s default `0 3 * * *` |
 | `AGENT_BIND_ADDRESS`, `AGENT_SERVER_PORT` | Harness listener, `127.0.0.1:18181` |
 | `JAGENT_CONSOLE_HOST`, `JAGENT_CONSOLE_PORT` | Frontend listener, `127.0.0.1:5175` |
-| `JAGENT_SERVER_URL` | API origin for Runner and frontend |
+| `JAGENT_SERVER_URL` | API origin for Runner, frontend, Desktop and operator CLI |
 | `JAGENT_SSH`, `JAGENT_SSH_CONFIG` | Optional Runner SSH destination and OpenSSH config file |
 | `JAGENT_CONSOLE_URL` | Browser-facing Console address |
 | `JAGENT_DATASOURCE_URL`, `JAGENT_DATASOURCE_USERNAME`, `JAGENT_DATASOURCE_PASSWORD` | Harness database. SQLite defaults to `data/jagent-go.db` with the launcher or `jagent-go.db` with direct executable startup |
-| `JAGENT_LOCAL_TOKEN_FILE` | Harness credential output, `data/go-user.env` |
+| `JAGENT_LOCAL_TOKEN_FILE` | Local automation credential, `data/go-user.env` |
+| `JAGENT_ADMIN_TOKEN_FILE` | Private operator credential used by the running Harness and management CLI, `~/.jagent/admin/<port>.token` |
 | `JAGENT_CONFIG_ROOT` | Harness configuration, `data/server-config` |
 | `JAGENT_STATE_DIR` | CLI profile directory parent, defaults to `~/.jagent` for standalone use |
 | `JAGENT_RUNNER_HOME` | Runner identity and journal root. Defaults to `~/.jagent-runner` for the CLI and `data/coding-runner` for the local stack |

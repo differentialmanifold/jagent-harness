@@ -47,7 +47,7 @@
           <h3>System</h3>
           <button :class="['configuration-nav-item', { active: activeItem === 'system-models' }]" @click="navigate('system-models')">Models</button>
           <button :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">My Devices</button>
-          <button v-if="personalAccess" :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">Login Sessions</button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">Login Sessions</button>
         </section>
         <section v-if="mode === 'project'" class="configuration-nav-group">
           <h3>Project</h3>
@@ -175,7 +175,7 @@
 <script setup lang="ts">
 import type { EditorPanel, Project } from '../types.ts'
 import type { PropType } from 'vue'
-import { computed, inject, markRaw, ref, watch } from 'vue'
+import { computed, markRaw, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { ArrowRight, CaretBottom, Close, Connection, Document, Files, FolderOpened, Menu, SetUp, View } from '@element-plus/icons-vue'
 import BuiltInToolsPanel from './BuiltInToolsPanel.vue'
@@ -185,8 +185,6 @@ import McpPanel from './McpPanel.vue'
 import ModelsPanel from './ModelsPanel.vue'
 import DevicesPanel from './DevicesPanel.vue'
 import LoginSessionsPanel from './LoginSessionsPanel.vue'
-
-const personalAccess = inject('personalAccess', ref(false))
 
 const props = defineProps({
   mode: { type: String, default: 'project' },

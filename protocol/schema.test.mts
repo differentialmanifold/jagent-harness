@@ -75,7 +75,12 @@ test('only enrolled devices can execute jobs', () => {
     assert.deepEqual(operation.security, [{ device: [] }], path)
   }
  }
- assert.deepEqual(api.paths['/devices/pair/approve'].post.security, [{ browserSession: [] }])
+ for (const action of ['info', 'approve', 'reject'])
+  assert.deepEqual(api.paths['/pairings/' + action].post.security, [{ browserSession: [] }, { operator: [] }])
+ for (const action of ['start', 'poll', 'finish'])
+  assert.deepEqual(api.paths['/pairings/' + action].post.security, [])
+ assert.deepEqual(api.paths['/admin/users'].post.security, [{ operator: [] }])
+ assert.deepEqual(api.paths['/access/password'].post.security, [{ browserSession: [] }])
  const validate = validator('protocol#/definitions/RunnerInfo')
  const device = JSON.parse(readFileSync(new URL('./fixtures/runner-registration.json', import.meta.url), 'utf8'))
  assert.equal(validate({ ...device, tools: [] }), false)

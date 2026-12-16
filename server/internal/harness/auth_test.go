@@ -203,7 +203,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	}
 
 	const secret = "browser-session-secret"
-	if _, err := f.db.Exec("INSERT INTO harness_access(secret_hash,kind,user_id,credential_hash,expires_at) VALUES($1,'browser','local',NULL,$2)", store.Hash(secret), now()+60000); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_access(secret_hash,user_id,expires_at) VALUES($1,'local',$2)", store.Hash(secret), now()+60000); err != nil {
 		t.Fatal(err)
 	}
 	status, body = f.call(t, "GET", "access/status", map[string]string{"Cookie": "jagent_session=" + secret}, "")
@@ -241,7 +241,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	}
 
 	// CSRF protection for public mutations is unchanged.
-	if status, body = f.call(t, "POST", "devices/pair/start", map[string]string{"Origin": "https://evil.example", "X-JAgent-Console": "1"}, "{}"); status != http.StatusForbidden || errorCode(t, body) != "CSRF" {
+	if status, body = f.call(t, "POST", "pairings/start", map[string]string{"Origin": "https://evil.example"}, "{}"); status != http.StatusForbidden || errorCode(t, body) != "CSRF" {
 		t.Fatalf("cross-site POST: %d %s", status, body)
 	}
 }

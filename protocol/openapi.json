@@ -36,6 +36,12 @@
         "in": "header",
         "name": "Authorization",
         "description": "Device <secret> identifies one enrolled device and its owner. Only device transport, source and assigned recovery requests accept this credential."
+      },
+      "operator": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Admin <token> authenticates the operator CLI to the running Harness."
       }
     }
   },
@@ -963,7 +969,36 @@
                       "type": "boolean"
                     },
                     "user": {
-                      "type": "object"
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "canSetup": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "active",
+                        "hasPassword"
+                      ]
                     },
                     "originDeviceId": {
                       "type": "string"
@@ -980,49 +1015,136 @@
         "security": []
       }
     },
-    "/access/exchange": {
+    "/access/login": {
       "post": {
-        "summary": "Exchange a browser ticket for an HttpOnly session cookie",
+        "summary": "Sign in with an account password and set an HttpOnly cookie",
+        "security": [],
         "responses": {
           "200": {
             "description": "Success"
           },
           "401": {
-            "description": "Invalid or expired credential"
+            "description": "Invalid credential"
+          },
+          "429": {
+            "description": "Too many attempts"
           }
         },
-        "security": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "ticket"
-                ],
                 "properties": {
-                  "ticket": {
+                  "username": {
                     "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
                   }
-                }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ]
               }
             }
           }
-        },
-        "parameters": [
+        }
+      }
+    },
+    "/access/setup": {
+      "post": {
+        "summary": "Set the first password after operator-approved sign-in. Supply a username if unassigned.",
+        "security": [
           {
-            "name": "X-JAgent-Console",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "1"
-              ]
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
             }
           }
-        ]
+        }
+      }
+    },
+    "/access/password": {
+      "post": {
+        "summary": "Change password and revoke other logins",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/device/disconnect": {
@@ -1087,44 +1209,189 @@
         }
       }
     },
-    "/access/sessions/link": {
-      "post": {
-        "summary": "Create a 60-second, single-use link for another browser",
+    "/admin/status": {
+      "get": {
+        "summary": "Identify the running process and build",
         "security": [
           {
-            "bearer": []
-          },
-          {
-            "browserSession": []
+            "operator": []
           }
         ],
         "responses": {
           "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ticket": {
-                      "type": "string"
-                    },
-                    "expiresAt": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Success"
           },
           "401": {
             "description": "Invalid credential"
-          },
-          "403": {
-            "description": "Cross-origin mutation denied"
           }
         }
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "summary": "List accounts",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a passwordless account",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{account}/reset-password": {
+      "post": {
+        "summary": "Clear the password and revoke sessions",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/admin/users/{account}/revoke": {
+      "post": {
+        "summary": "Disable the account and revoke sessions",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/admin/users/{account}/enable": {
+      "post": {
+        "summary": "Reactivate the account",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/admin/users/{account}/devices": {
+      "get": {
+        "summary": "List devices for an account",
+        "security": [
+          {
+            "operator": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Invalid credential"
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ]
       }
     },
     "/access/sessions/{id}": {
@@ -1435,7 +1702,7 @@
         }
       }
     },
-    "/devices/pair/start": {
+    "/pairings/start": {
       "post": {
         "summary": "Create a five-minute pairing request",
         "security": [],
@@ -1444,31 +1711,57 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "platform": {
-                    "type": "string"
-                  },
-                  "runnerType": {
-                    "type": "string"
-                  },
-                  "tools": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "purpose": {
+                        "const": "LOGIN"
+                      },
+                      "name": {
+                        "enum": [
+                          "Web browser",
+                          "JAgent Desktop"
+                        ]
+                      }
                     },
-                    "minItems": 1,
-                    "maxItems": 128
+                    "required": [
+                      "purpose",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "runnerType": {
+                        "type": "string"
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "maxItems": 128
+                      },
+                      "purpose": {
+                        "const": "DEVICE"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "platform",
+                      "runnerType",
+                      "tools",
+                      "purpose"
+                    ]
                   }
-                },
-                "required": [
-                  "name",
-                  "platform",
-                  "runnerType",
-                  "tools"
                 ]
               }
             }
@@ -1511,12 +1804,15 @@
         }
       }
     },
-    "/devices/pair/info": {
+    "/pairings/info": {
       "post": {
         "summary": "Review a pairing request",
         "security": [
           {
             "browserSession": []
+          },
+          {
+            "operator": []
           }
         ],
         "requestBody": {
@@ -1528,6 +1824,10 @@
                 "properties": {
                   "code": {
                     "type": "string"
+                  },
+                  "user": {
+                    "type": "string",
+                    "description": "Operator only. Account ID or username, default local."
                   }
                 },
                 "required": [
@@ -1570,25 +1870,59 @@
                         }
                       },
                       "required": [
-                        "name",
-                        "platform",
-                        "runnerType",
-                        "tools"
+                        "name"
                       ]
                     },
                     "user": {
-                      "type": "object"
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string"
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "hasPassword": {
+                          "type": "boolean"
+                        },
+                        "canSetup": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name",
+                        "active",
+                        "hasPassword"
+                      ]
                     },
                     "expiresAt": {
                       "type": "integer",
                       "format": "int64"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "LOGIN",
+                        "DEVICE"
+                      ]
                     }
                   },
                   "required": [
                     "id",
                     "device",
                     "user",
-                    "expiresAt"
+                    "expiresAt",
+                    "purpose"
                   ]
                 }
               }
@@ -1606,12 +1940,15 @@
         }
       }
     },
-    "/devices/pair/approve": {
+    "/pairings/approve": {
       "post": {
-        "summary": "Approve the reviewed device",
+        "summary": "Approve the reviewed request for the confirmed account",
         "security": [
           {
             "browserSession": []
+          },
+          {
+            "operator": []
           }
         ],
         "requestBody": {
@@ -1626,11 +1963,27 @@
                   },
                   "id": {
                     "type": "string"
+                  },
+                  "user": {
+                    "type": "string",
+                    "description": "Operator only. Account ID or username, default local."
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "LOGIN",
+                      "DEVICE"
+                    ]
+                  },
+                  "userId": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "code",
-                  "id"
+                  "id",
+                  "purpose",
+                  "userId"
                 ]
               }
             }
@@ -1667,12 +2020,15 @@
         }
       }
     },
-    "/devices/pair/reject": {
+    "/pairings/reject": {
       "post": {
-        "summary": "Reject the reviewed device",
+        "summary": "Reject the reviewed request for the confirmed account",
         "security": [
           {
             "browserSession": []
+          },
+          {
+            "operator": []
           }
         ],
         "requestBody": {
@@ -1687,11 +2043,27 @@
                   },
                   "id": {
                     "type": "string"
+                  },
+                  "user": {
+                    "type": "string",
+                    "description": "Operator only. Account ID or username, default local."
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "LOGIN",
+                      "DEVICE"
+                    ]
+                  },
+                  "userId": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "code",
-                  "id"
+                  "id",
+                  "purpose",
+                  "userId"
                 ]
               }
             }
@@ -1728,7 +2100,7 @@
         }
       }
     },
-    "/devices/pair/poll": {
+    "/pairings/poll": {
       "post": {
         "summary": "Check approval using the private claim",
         "security": [],
@@ -1766,10 +2138,18 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "LOGIN",
+                        "DEVICE"
+                      ]
                     }
                   },
                   "required": [
-                    "approved"
+                    "approved",
+                    "purpose"
                   ]
                 }
               }
@@ -1784,7 +2164,7 @@
         }
       }
     },
-    "/devices/pair/finish": {
+    "/pairings/finish": {
       "post": {
         "summary": "Redeem a claim for the locally confirmed account",
         "security": [],
@@ -1792,10 +2172,11 @@
           {
             "name": "X-Device-Secret",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Required for DEVICE only"
           },
           {
             "name": "X-Previous-Secret",
@@ -1811,22 +2192,49 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "claim": {
-                    "type": "string"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "purpose": {
+                        "const": "LOGIN"
+                      },
+                      "claim": {
+                        "type": "string"
+                      },
+                      "userId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "purpose",
+                      "claim",
+                      "userId"
+                    ]
                   },
-                  "userId": {
-                    "type": "string"
-                  },
-                  "device": {
-                    "$ref": "schema.json#/definitions/RunnerInfo"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "claim": {
+                        "type": "string"
+                      },
+                      "userId": {
+                        "type": "string"
+                      },
+                      "device": {
+                        "$ref": "schema.json#/definitions/RunnerInfo"
+                      },
+                      "purpose": {
+                        "const": "DEVICE"
+                      }
+                    },
+                    "required": [
+                      "claim",
+                      "userId",
+                      "device",
+                      "purpose"
+                    ]
                   }
-                },
-                "required": [
-                  "claim",
-                  "userId",
-                  "device"
                 ]
               }
             }
@@ -1834,18 +2242,33 @@
         },
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "LOGIN sets an HttpOnly cookie. DEVICE returns the enrolled device ID.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "deviceId": {
-                      "type": "string"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "accepted": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "accepted"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "deviceId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "deviceId"
+                      ]
                     }
-                  },
-                  "required": [
-                    "deviceId"
                   ]
                 }
               }

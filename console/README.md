@@ -14,7 +14,7 @@ export JAGENT_SERVER_URL='https://agent.example.com'
 npm --prefix console run dev
 ```
 
-Use a [one-time sign-in link](../docs/guides/access.md#first-access-without-a-desktop-runner) for `http://127.0.0.1:5175`. Vite forwards `/api` and the login cookie to `JAGENT_SERVER_URL`. Model credentials belong on the Harness. Direct npm commands skip the repository’s `.env.local`. The launcher reads it.
+Open `http://127.0.0.1:5175` and [sign in with a password or pairing code](../docs/guides/access.md#first-access-without-a-desktop-runner). Vite forwards `/api` and the login cookie to `JAGENT_SERVER_URL`. Model credentials belong on the Harness. Direct npm commands skip the repository’s `.env.local`. The launcher reads it.
 
 For using the UI, see [Projects](../docs/guides/projects.md), [Personal Agents](../docs/guides/agents.md), and [Configuration](../docs/guides/configuration.md).
 

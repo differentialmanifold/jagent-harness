@@ -29,15 +29,5 @@ export async function initialProfile(env: NodeJS.ProcessEnv, path: string): Prom
 export function workerEnvironment(env: NodeJS.ProcessEnv) {
   // The Runner's shell tools inherit its environment.
   return Object.fromEntries(Object.entries(env).filter(([key]) =>
-    !/^JAGENT_(USER_|LOGIN_LINK|LOCAL_TOKEN|OPENAI_|MODEL|DATASOURCE|CONFIG_ROOT)/i.test(key)))
-}
-
-// The link itself selects the Harness. Never forward a ticket to a separately
-// typed address or retain the ticket in a saved connection profile.
-export function parseLoginLink(input: string) {
-  const url = new URL(input)
-  const ticket = new URLSearchParams(url.hash.slice(1)).get('jagent-ticket')
-  if (!ticket || !/^jht_[\w-]{43}$/.test(ticket)) throw new Error('Paste a fresh JAgent sign-in link.')
-  url.hash = ''
-  return { server: serverOrigin(url.href), ticket }
+    !/^JAGENT_(USER_|ADMIN_|LOCAL_TOKEN|OPENAI_|MODEL|DATASOURCE|CONFIG_ROOT)/i.test(key)))
 }
