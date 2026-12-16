@@ -1,15 +1,13 @@
 package store
 
 import (
-	"database/sql"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestCredentialResetPublishesBeforeRevocation(t *testing.T) {
+func TestBootstrapKeepsTheLocalCredential(t *testing.T) {
 	ctx := t.Context()
 	db, err := Open(ctx, "sqlite::memory:")
 	if err != nil {
@@ -18,7 +16,7 @@ func TestCredentialResetPublishesBeforeRevocation(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	dir := t.TempDir()
 	out := filepath.Join(dir, "user.env")
-	if err := SaveCredential(ctx, db, "user", "Test User", out, true); err != nil {
+	if err := Bootstrap(ctx, db, out); err != nil {
 		t.Fatal(err)
 	}
 	readToken := func() string {
@@ -34,19 +32,16 @@ func TestCredentialResetPublishesBeforeRevocation(t *testing.T) {
 		return strings.TrimSpace(token)
 	}
 	first := readToken()
-	if err := SaveCredential(ctx, db, "user", "", dir, false); err == nil {
-		t.Fatal("credential reset accepted a directory as output")
+	if err := Bootstrap(ctx, db, out); err != nil || first != readToken() {
+		t.Fatalf("startup replaced existing credentials: %v", err)
 	}
-	if _, err := ByToken(ctx, db, first); err != nil {
-		t.Fatalf("failed reset revoked the current credential: %v", err)
+	if user, err := ByToken(ctx, db, first); err != nil || user.ID != "local" {
+		t.Fatalf("invalid local credential: %v", err)
 	}
-	if err := SaveCredential(ctx, db, "user", "", out, false); err != nil {
+	if _, err := db.Exec("DELETE FROM harness_users"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ByToken(ctx, db, first); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("old token after rotation: %v", err)
-	}
-	if _, err := ByToken(ctx, db, readToken()); err != nil {
-		t.Fatalf("new credential is invalid: %v", err)
+	if err := Bootstrap(ctx, db, out); err == nil || first != readToken() {
+		t.Fatal("new database should not overwrite another server's credential")
 	}
 }

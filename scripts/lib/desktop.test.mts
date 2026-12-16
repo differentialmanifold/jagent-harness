@@ -16,14 +16,14 @@ test('desktop-only runs against an independent Harness without exposing server s
   copyFileSync(new URL('../start.mts', import.meta.url), launcher)
   writeFileSync(join(electron, 'index.js'), 'module.exports = process.execPath')
   writeFileSync(join(app, 'index.js'), `
-    const { JAGENT_SERVER_URL, JAGENT_USER_CREDENTIALS, JAGENT_RUNNER_HOME,
+    const { JAGENT_SERVER_URL, JAGENT_ADMIN_TOKEN_FILE, JAGENT_RUNNER_HOME,
       JAGENT_OPENAI_API_KEY, JAGENT_DATASOURCE_PASSWORD } = process.env
     console.log(JSON.stringify([process.argv.slice(1), JAGENT_SERVER_URL,
-      JAGENT_USER_CREDENTIALS, JAGENT_RUNNER_HOME, JAGENT_OPENAI_API_KEY, JAGENT_DATASOURCE_PASSWORD]))
+      JAGENT_ADMIN_TOKEN_FILE, JAGENT_RUNNER_HOME, JAGENT_OPENAI_API_KEY, JAGENT_DATASOURCE_PASSWORD]))
   `)
   const env = {
     ...process.env, JAGENT_STATE_DIR: state, JAGENT_SERVER_URL: 'https://harness.example.org',
-    JAGENT_USER_CREDENTIALS: 'account.env', JAGENT_USER_TOKEN: '', JAGENT_RUNNER_HOME: 'coding',
+    JAGENT_ADMIN_TOKEN_FILE: 'operator.token', JAGENT_USER_TOKEN: '', JAGENT_RUNNER_HOME: 'coding',
     JAGENT_MODEL: 'fixture', JAGENT_OPENAI_BASE_URL: 'https://model.example.org/v1',
     JAGENT_OPENAI_API_KEY: 'private', JAGENT_DATASOURCE_PASSWORD: 'private',
   }
@@ -35,7 +35,7 @@ test('desktop-only runs against an independent Harness without exposing server s
   mkdirSync(join(state, 'data'), { recursive: true })
   const localFile = join(state, 'data/go-user.env')
   writeFileSync(localFile, 'JAGENT_USER_TOKEN=local')
-  const withoutFile = { ...env, AGENT_SERVER_PORT: '18181', JAGENT_USER_CREDENTIALS: '', JAGENT_LOCAL_TOKEN_FILE: '' }
+  const withoutFile = { ...env, AGENT_SERVER_PORT: '18181', JAGENT_ADMIN_TOKEN_FILE: '', JAGENT_LOCAL_TOKEN_FILE: '' }
   const run = (url: string) => JSON.parse(execFileSync(process.execPath, [launcher, 'desktop-only', '--skip-build'], {
     env: { ...withoutFile, JAGENT_SERVER_URL: url }, encoding: 'utf8',
   }))

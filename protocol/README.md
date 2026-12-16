@@ -166,17 +166,22 @@ Registration also accepts optional `version` (Runner application version), `buil
 
 ## Personal browser access
 
-`GET /access/identity` validates an account bearer. `POST /access/sessions/link` issues a single-use 60-second ticket. A client sends `{ticket}` to `POST /access/exchange` with `X-JAgent-Console: 1` to obtain an HttpOnly login cookie. The same-origin Console can list and revoke its account's sessions using `GET /access/sessions` and `DELETE /access/sessions/{id}`. Login lasts up to 30 days and works while devices are offline.
+`POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions and pending approvals. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
 
-`GET /access/status` returns the user, `authenticated`, `mainbotOnline` and optional `originDeviceId`. The server derives the message origin from the login. A project's `deviceId` identifies where its jobs run. Both IDs can differ.
+`GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `mainbotOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
+
+## Pairing
+
+1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`) or `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names. Display the five-minute code and keep the private claim on the requesting client.
+2. A signed-in browser posts `{code}` to `/pairings/info` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `/pairings/approve` or `/pairings/reject`. A browser can approve only its own account. The operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
+3. The requesting client posts `{claim}` to `/pairings/poll`. After approval and local confirmation, post `{claim,purpose,userId}` to `/pairings/finish`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. A claim is single-use and bound to the approved purpose, owner and reviewing session.
 
 ## Device enrollment
 
 A device is a persistent instance of a Runner implementation. Both the CLI and Desktop use `runnerType: "desktop"`. Keep the generated random device secret private. Send it in `X-Device-Secret` only during enrollment. To rotate an existing device secret, include `X-Previous-Secret`. Re-enrollment after revocation requires a fresh secret.
 
 - A signed-in app submits its full descriptor to `POST /devices/enroll` after local consent. This associates the login with the device. Account API clients can enroll a device without creating a login.
-- A terminal starts with `POST /devices/pair/start` and sends its name, platform, Runner type and tool names. Display the five-minute code and retain the private claim. The signed-in Console posts the code to `/devices/pair/info`, then the code and review ID to `/devices/pair/approve` or `/devices/pair/reject`.
-- The terminal posts its claim to `/devices/pair/poll` until approved. After the operator confirms the displayed account, it posts the claim, confirmed user ID and full descriptor to `/devices/pair/finish`. The Harness matches the reviewed metadata, checks the approving session and consumes the claim atomically.
+- A terminal follows the [pairing flow](#pairing) with `purpose: "DEVICE"`. The Harness verifies that the submitted descriptor matches the reviewed metadata.
 
 The device credential authorizes `/device/*`, source synchronization and session state for assigned jobs. `POST /device/disconnect` ends the online lease. In a login session, `DELETE /devices/{id}` revokes the credential, clears its origin associations and cancels outstanding jobs. Hiding an offline device only changes discovery.
 

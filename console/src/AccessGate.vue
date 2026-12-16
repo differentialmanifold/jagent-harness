@@ -1,100 +1,149 @@
 <template>
-  <div v-if="ready" class="access-root">
-    <div v-if="insecure" class="transport-notice" role="status">HTTP connection: credentials, messages and tool commands are not encrypted. Use a trusted network or HTTPS.</div>
-    <App :key="userId" />
+  <div class="access-root">
+    <div v-if="insecure" class="transport-notice" role="status">HTTP sends credentials and messages unencrypted. Use HTTPS for remote access.</div>
+    <App v-if="ready" :key="user?.userId" />
+    <main v-else class="access-welcome">
+      <section>
+        <strong>JAgentHarness</strong>
+        <p class="address">{{ origin }}</p>
+        <h1 v-if="checking">Connecting…</h1>
+        <template v-else-if="user">
+          <h1>Set up your account</h1>
+          <p>Choose a password to sign in without pairing next time.</p>
+          <PasswordForm :user="user" @saved="enter" />
+          <el-button text @click="enter">Skip for now</el-button>
+        </template>
+        <template v-else-if="pair">
+          <h1>Pair this client</h1>
+          <div class="pairing-code">{{ pair.code }}</div>
+          <template v-if="owner">
+            <p>Sign in as <b>{{ owner.name }}</b> ({{ owner.userId }})? Continue only if you recognize this account.</p>
+            <el-button type="primary" :loading="busy" @click="finish">Confirm sign-in</el-button>
+          </template>
+          <template v-else>
+            <p>On a signed-in client, go to System Settings → Login Sessions → Pair another client and enter this code.</p>
+            <p>For first sign-in, run this on the Harness host within five minutes.</p>
+            <code>jagent-server users approve {{ pair.code }}</code>
+          </template>
+          <el-button text :disabled="busy" @click="cancel">Cancel</el-button>
+        </template>
+        <template v-else>
+          <h1>Sign in</h1>
+          <form @submit.prevent="login">
+            <label>Username<el-input v-model="username" autocomplete="username" required /></label>
+            <label>Password<el-input v-model="password" type="password" autocomplete="current-password" required /></label>
+            <el-button type="primary" native-type="submit" :loading="busy">Sign in</el-button>
+          </form>
+          <p>First time here or using another signed-in client?</p>
+          <el-button :disabled="busy" @click="start">Sign in with pairing</el-button>
+        </template>
+        <el-alert v-if="error" type="error" :closable="false" :title="error" />
+      </section>
+    </main>
   </div>
-  <main v-else class="access-welcome">
-    <section>
-      <span class="access-brand">JAgentHarness</span>
-      <h1>{{ checking ? 'Connecting to your workspace' : 'Connect to your workspace' }}</h1>
-      <p>{{ message || linkError || 'Sign in with a one-time link.' }}</p>
-      <p class="access-hint">Get a link from System Settings → Login Sessions in a signed-in Console or ask your Harness operator for one.</p>
-      <button class="access-refresh" :disabled="manualCheck || checking" @click="checkConnection">{{ manualCheck ? 'Checking…' : 'Check connection' }}</button>
-      <p role="status" aria-live="polite" class="access-hint">{{ feedback }}</p>
-    </section>
-  </main>
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted, provide, ref } from 'vue'
+import { accessStatus, post, type Account } from './api/access.ts'
 import { errorText } from './api/http.ts'
-import { ref, provide, onMounted, onUnmounted } from 'vue'
 import App from './App.vue'
+import PasswordForm from './components/PasswordForm.vue'
 import { setStorageUser } from './utils/storage.ts'
-const ready = ref(false), checking = ref(true), insecure = ref(false), userId = ref(''), message = ref('')
-const personalAccess = ref(true)
-const manualCheck = ref(false), feedback = ref(''), linkError = ref('')
-provide('personalAccess', personalAccess)
-const originDeviceId = ref('')
+
+const desktop = new URLSearchParams(location.search).get('desktop')
+const origin = location.origin
+const checking = ref(true), ready = ref(false), busy = ref(false), insecure = ref(false)
+const user = ref<Account>(), originDeviceId = ref('')
+const username = ref(''), password = ref(''), error = ref('')
+type Challenge = { code: string; claim: string }
+type Approval = { approved: boolean; name: string; userId: string }
+const pair = ref<Challenge>(), owner = ref<Approval>()
 provide('originDeviceId', originDeviceId)
-let timer: ReturnType<typeof setInterval>
-let pending: Promise<void> | null = null
+let timer: ReturnType<typeof setTimeout>
 let disposed = false
-function refresh() {
-  if (!pending) pending = loadStatus().finally(() => { pending = null })
-  return pending
+
+function enter() {
+  if (!user.value) return
+  if (desktop === 'login') { location.hash = 'signed-in'; return }
+  setStorageUser(user.value.userId)
+  ready.value = true
+  timer = setTimeout(refresh, 3000)
 }
-async function loadStatus() {
+async function refresh(offerSetup = false) {
   try {
-    const response = await fetch('/api/v1/access/status', { cache: 'no-store' })
-    if (response.status === 404) { personalAccess.value = false; ready.value = true; return } // Host applications may disable personal access.
-    if (!response.ok) throw new Error('Harness is unavailable. Check your connection and try again.')
-    const status = await response.json()
+    const status = await accessStatus()
     if (disposed) return
-    message.value = ''
-    ready.value = Boolean(status.authenticated)
+    insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     originDeviceId.value = status.originDeviceId || ''
-    if (ready.value) {
-      setStorageUser(status.user.userId)
-      userId.value = status.user.userId
-      insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-      linkError.value = ''
-    }
-  } catch (error) { ready.value = false; message.value = errorText(error) }
-  finally { checking.value = false }
+    user.value = status.user
+    if (!status.user) {
+      ready.value = false
+      if (desktop === 'workspace') location.hash = 'signed-out'
+    } else if (!offerSetup || !status.user.canSetup) enter()
+  } catch (e) {
+    if (desktop === 'workspace' && !ready.value) location.hash = 'signed-out'
+    else if (ready.value && !disposed) timer = setTimeout(refresh, 3000)
+    else error.value = errorText(e)
+  } finally { checking.value = false }
 }
-async function checkConnection() {
-  manualCheck.value = true
-  feedback.value = ''
+function cancel() {
+  clearTimeout(timer)
+  pair.value = owner.value = undefined
+}
+async function poll(claim: string) {
   try {
-    await refresh()
-    if (!disposed && !ready.value) {
-      feedback.value = message.value ? 'Connection check failed. Try again when the Harness is reachable.'
-          : 'Harness is reachable. This browser is not signed in.'
-    }
-  } finally { manualCheck.value = false }
-}
-async function connect() {
-  const fragment = new URLSearchParams(location.hash.slice(1))
-  const ticket = fragment.get('jagent-ticket')
-  if (ticket) {
-    history.replaceState(null, '', location.pathname + location.search)
-    feedback.value = ''
-    linkError.value = ''
-    try {
-      const response = await fetch('/api/v1/access/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' }, body: JSON.stringify({ ticket }) })
-      if (!response.ok) { const error = await response.json(); throw new Error(response.status === 401 ? 'This sign-in link has expired or was already used. Get a fresh link and open it here.' : error.message || 'Unable to use this sign-in link.') }
-    } catch (error) { linkError.value = errorText(error) }
-    if (pending) await pending
+    const result = await post<Approval>('pairings/poll', { claim })
+    if (pair.value?.claim !== claim) return
+    if (result.approved) owner.value = result
+    else timer = setTimeout(() => poll(claim), 1500)
+  } catch (e) {
+    if (pair.value?.claim === claim) { cancel(); error.value = errorText(e) }
   }
-  await refresh()
 }
-onMounted(async () => {
-  window.addEventListener('hashchange', connect)
-  await connect()
-  if (!disposed) timer = setInterval(refresh, 3000)
-})
-onUnmounted(() => { disposed = true; clearInterval(timer); window.removeEventListener('hashchange', connect) })
+async function start() {
+  busy.value = true
+  error.value = password.value = ''
+  try {
+    pair.value = await post<Challenge>('pairings/start', { purpose: 'LOGIN', name: desktop === 'login' ? 'JAgent Desktop' : 'Web browser' })
+    void poll(pair.value.claim)
+  } catch (e) { error.value = errorText(e) } finally { busy.value = false }
+}
+async function finish() {
+  busy.value = true
+  try {
+    await post('pairings/finish', { purpose: 'LOGIN', claim: pair.value!.claim, userId: owner.value!.userId })
+    cancel()
+    await refresh(true)
+  } catch (e) { cancel(); error.value = errorText(e) } finally { busy.value = false }
+}
+async function login() {
+  busy.value = true
+  error.value = ''
+  try {
+    await post('access/login', { username: username.value, password: password.value })
+    password.value = ''
+    await refresh()
+  } catch (e) { error.value = errorText(e) } finally { busy.value = false }
+}
+onMounted(() => refresh())
+onUnmounted(() => { disposed = true; cancel() })
 </script>
 
 <style scoped>
 .access-root { height: 100%; display: flex; flex-direction: column; }
 .access-root :deep(.app-shell) { flex: 1; min-height: 0; height: auto; }
-.transport-notice { padding: 8px 20px; background: #fff5db; color: #795213; font-size: 13px; border-bottom: 1px solid #eedcb0; }
-.access-welcome { min-height: 100vh; display: grid; place-items: center; padding: 32px; background: #f7f9fc; color: #1d2939; box-sizing: border-box; }
-.access-welcome section { max-width: 520px; }
-.access-brand { font-weight: 600; color: #2563eb; }
-.access-welcome h1 { font-size: 30px; margin: 18px 0; }
-.access-welcome p { line-height: 1.7; color: #536174; }
-.access-hint { font-size: 14px; }
-.access-refresh { margin-top: 12px; padding: 10px 16px; background: #fff; border: 1px solid #d0d5dd; border-radius: 8px; color: #344054; cursor: pointer; font: inherit; }
+.transport-notice { padding: 8px 20px; background: #fff5db; color: #795213; font-size: 13px; }
+.access-welcome { flex: 1; overflow: auto; display: grid; place-items: center; padding: 22px; background: #f6f8fb; color: #1d2939; }
+section { width: min(400px, 100%); box-sizing: border-box; padding: 28px; border: 1px solid #e0e6ef; border-radius: 16px; background: white; }
+strong { color: #245eca; }
+h1 { margin: 20px 0; font-size: 25px; letter-spacing: -.5px; }
+p { font-size: 14px; line-height: 1.55; color: #526175; overflow-wrap: anywhere; }
+.address { margin: 4px 0; font-size: 13px; }
+form, label { display: grid; gap: 16px; font-size: 14px; }
+label { gap: 6px; }
+.el-button { width: 100%; margin-left: 0; }
+.el-button.is-text, .el-alert { margin-top: 14px; }
+code, .pairing-code { display: block; padding: 12px; border-radius: 8px; background: #eff4fb; overflow-wrap: anywhere; }
+.pairing-code { text-align: center; font: bold 28px monospace; letter-spacing: 3px; color: #245eca; }
 </style>

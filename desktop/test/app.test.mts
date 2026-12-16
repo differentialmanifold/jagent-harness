@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
-import { parseEnv } from 'node:util'
+import { parseEnv, promisify } from 'node:util'
 import { _electron } from 'playwright-core'
 
 const binary = process.env.JAGENT_TEST_SERVER_BINARY
@@ -38,7 +38,7 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
       JAGENT_MODEL_STREAM_ENABLED: 'false', JAGENT_MODEL_RETRY_ENABLED: 'false',
       JAGENT_OPENAI_BASE_URL: 'http://127.0.0.1:' + (model.address() as AddressInfo).port + '/v1',
       JAGENT_STATE_DIR: dir, JAGENT_DATASOURCE_URL: 'sqlite:' + join(dir, 'harness.db'),
-      JAGENT_LOCAL_TOKEN_FILE: credentials, AGENT_BIND_ADDRESS: '127.0.0.1', AGENT_SERVER_PORT: '0',
+      JAGENT_ADMIN_TOKEN_FILE: join(dir, 'operator.token'), JAGENT_LOCAL_TOKEN_FILE: credentials, AGENT_BIND_ADDRESS: '127.0.0.1', AGENT_SERVER_PORT: '0',
     } })
     let app: Awaited<ReturnType<typeof _electron.launch>> | undefined
     t.after(async () => {
@@ -61,25 +61,40 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
     const executablePath = process.env.JAGENT_TEST_DESKTOP_BINARY
     const launch = () => _electron.launch({
       executablePath, args: [...(executablePath ? [] : [resolve('.')]), '--user-data-dir=' + join(dir, 'desktop')],
-      env: { ...process.env, JAGENT_LOGIN_LINK: '', JAGENT_SERVER_URL: server,
+      env: { ...process.env, JAGENT_SERVER_URL: server,
         JAGENT_RUNNER_HOME: join(dir, 'runner') },
     })
     const token = parseEnv(await readFile(credentials, 'utf8')).JAGENT_USER_TOKEN
-    const signIn = async (enable: boolean) => {
-      const response = await fetch(server + '/api/v1/access/sessions/link', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token },
-      })
-      const link = server + '/#jagent-ticket=' + (await response.json()).ticket
+    const password = 'some testing password'
+    const signIn = async (enable: boolean, first = false) => {
       const setup = await app!.firstWindow()
       await app!.evaluate(({ dialog }, answer) => {
         dialog.showMessageBox = async () => ({ response: answer, checkboxChecked: false })
       }, enable ? 1 : 0)
-      await setup.getByLabel('Sign-in link').fill(link)
-      await setup.getByRole('button', { name: 'Sign in' }).click()
+      const opened = app!.waitForEvent('window')
+      await setup.getByRole('button', { name: 'Continue' }).click()
+      const login = await opened
+      const closed = login.waitForEvent('close', { timeout: 15000 })
+      if (first) {
+        await login.getByRole('button', { name: 'Sign in with pairing' }).click()
+        const code = await login.locator('.pairing-code').innerText()
+        await promisify(execFile)(resolve(binary!), ['--server', server, '--admin-token-file',
+          join(dir, 'operator.token'), 'users', 'approve', code, '--yes'], { cwd: dir })
+        await login.getByRole('button', { name: 'Confirm sign-in' }).click()
+        await login.getByLabel('Username').fill('tester')
+        await login.getByLabel('New password').fill(password)
+        await login.getByLabel('Confirm password').fill(password)
+        await login.getByRole('button', { name: 'Save password' }).click()
+      } else {
+        await login.getByLabel('Username').fill('tester')
+        await login.getByLabel('Password', { exact: true }).fill(password)
+        await login.getByRole('button', { name: 'Sign in', exact: true }).click()
+      }
+      await closed
       return setup
     }
     app = await launch()
-    const setup = await signIn(true)
+    const setup = await signIn(true, true)
     const page = app.windows().find(w => w !== setup) || await app.waitForEvent('window', { timeout: 15000 })
       .catch(async error => { throw new Error(error.message + ': ' + await setup.locator('output').textContent()) })
     await page.locator('.app-shell').waitFor({ timeout: 10000 })
@@ -136,6 +151,13 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
         assert.equal(state.status.originDeviceId, undefined)
         assert.equal(state.status.authenticated, true)
         assert.equal(JSON.parse(await readFile(path, 'utf8')).deviceId, undefined)
+        await ui.getByText('System Settings', { exact: true }).first().click()
+        await ui.getByRole('button', { name: 'Login Sessions' }).click()
+        await ui.getByRole('button', { name: 'Sign out', exact: true }).click()
+        const closed = ui.waitForEvent('close', { timeout: 6000 })
+        await ui.locator('.el-message-box').getByRole('button', { name: 'Sign out' }).click()
+        await closed
+        assert.equal(await start.getByLabel('Harness address').inputValue(), server)
         await app.close()
         app = undefined
         break
@@ -155,17 +177,29 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
       }
       if (mode === 'chat') {
         await ui.getByText('System Settings', { exact: true }).first().click()
+        await ui.getByRole('button', { name: 'Login Sessions' }).click()
+        await ui.getByRole('button', { name: 'Pair another client' }).click()
+        const login = await (await fetch(server + '/api/v1/pairings/start', {
+          method: 'POST', body: JSON.stringify({ purpose: 'LOGIN', name: 'Web browser' }),
+        })).json()
+        await ui.getByLabel('Pairing code').fill(login.code)
+        await ui.getByRole('button', { name: 'Review sign-in' }).click()
+        await ui.getByRole('button', { name: 'Approve sign-in' }).click()
+        const finish = await fetch(server + '/api/v1/pairings/finish', {
+          method: 'POST', body: JSON.stringify({ purpose: 'LOGIN', claim: login.claim, userId: 'local' }),
+        })
+        assert.match(finish.headers.get('set-cookie') || '', /jagent_session=/)
         await ui.getByRole('button', { name: 'My Devices' }).click({ timeout: 3000 })
         await ui.getByRole('button', { name: 'Add device' }).click({ timeout: 3000 })
-        const challenge = await (await fetch(server + '/api/v1/devices/pair/start', {
-          method: 'POST', body: JSON.stringify({ name: 'Test machine', platform: 'linux', runnerType: 'desktop', tools: ['read'] }),
+        const challenge = await (await fetch(server + '/api/v1/pairings/start', {
+          method: 'POST', body: JSON.stringify({ purpose: 'DEVICE', name: 'Test machine', platform: 'linux', runnerType: 'desktop', tools: ['read'] }),
         })).json()
         await ui.getByLabel('Pairing code').fill(challenge.code)
         await ui.getByRole('button', { name: 'Review device' }).click()
         await ui.getByText('Test machine', { exact: true }).waitFor({ timeout: 3000 })
         await ui.getByRole('button', { name: 'Approve device' }).click()
         await ui.getByText(/Confirm the account on the new computer/).waitFor({ timeout: 3000 })
-        const poll = await fetch(server + '/api/v1/devices/pair/poll', { method: 'POST', body: JSON.stringify({ claim: challenge.claim }) })
+        const poll = await fetch(server + '/api/v1/pairings/poll', { method: 'POST', body: JSON.stringify({ claim: challenge.claim }) })
         assert.equal((await poll.json()).userId, 'local')
       }
       await app.close()

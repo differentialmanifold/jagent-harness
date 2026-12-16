@@ -1,4 +1,4 @@
-import { session } from 'electron'
+import { BrowserWindow, session, type Session } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,34 +15,43 @@ function partition(server: string, user: string) {
   return session.fromPartition('persist:console-' + id)
 }
 
-export async function signIn(server: string, ticket: string) {
-  // Resolve the owner in a temporary cookie jar before selecting a persistent
-  // server+account partition. Nothing from this session is sent to a renderer.
+// Resolve the account in an ephemeral partition before transferring the
+// HttpOnly session to the persistent partition for this server and user.
+export async function signIn(server: string, parent: BrowserWindow) {
   const temporary = session.fromPartition('login-' + randomUUID())
-  const response = await temporary.fetch(server + '/api/v1/access/exchange', {
-    method: 'POST', credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(10000),
-    headers: { 'Content-Type': 'application/json', 'X-JAgent-Console': '1' },
-    body: JSON.stringify({ ticket }),
+  installConsole(temporary, server)
+  const login = new BrowserWindow({
+    parent, modal: true, width: 520, height: 720,
+    webPreferences: { session: temporary, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
-  if (!response.ok) throw new Error('Sign-in failed. Request a fresh link from Login Sessions.')
-  await response.text()
-  const result = await temporary.fetch(server + '/api/v1/access/status', {
-    credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(10000),
-  })
-  const { user } = await result.json() as { user?: { userId: string; name: string } }
-  const [cookie] = await temporary.cookies.get({ url: server, name: 'jagent_session' })
-  if (!user || !cookie?.httpOnly) throw new Error('The Harness did not authenticate this session.')
-  const browser = partition(server, user.userId)
-  await browser.cookies.set({
-    url: server, name: cookie.name, value: cookie.value, httpOnly: true, path: '/',
-    secure: cookie.secure, sameSite: 'strict', expirationDate: cookie.expirationDate,
-  })
-  await browser.cookies.flushStore()
-  return user
+  const address = server + '/?desktop=login'
+  login.webContents.on('will-navigate', event => event.preventDefault())
+  login.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  try {
+    await new Promise<void>((resolve, reject) => {
+      login.once('closed', () => reject(new Error('Sign-in cancelled.')))
+      login.webContents.on('did-navigate-in-page', (_event, url, main) => {
+        if (main && url === address + '#signed-in') resolve()
+      })
+      login.loadURL(address).catch(reject)
+    })
+    const { user } = await status(temporary, server)
+    const [cookie] = await temporary.cookies.get({ url: server, name: 'jagent_session' })
+    if (!user || !cookie?.httpOnly) throw new Error('The Harness did not authenticate this session.')
+    const browser = partition(server, user.userId)
+    await browser.cookies.set({
+      url: server, name: cookie.name, value: cookie.value, httpOnly: true, path: '/',
+      secure: cookie.secure, sameSite: 'strict', expirationDate: cookie.expirationDate,
+    })
+    await browser.cookies.flushStore()
+    return user
+  } finally {
+    if (!login.isDestroyed()) login.destroy()
+    await temporary.clearStorageData()
+  }
 }
 
-export async function consoleSession(server: string, user: string) {
-  const browser = partition(server, user)
+function installConsole(browser: Session, server: string) {
   browser.setPermissionRequestHandler((_contents, _permission, answer) => answer(false))
   browser.setPermissionCheckHandler(() => false)
   const scheme = new URL(server).protocol.slice(0, -1)
@@ -67,11 +76,21 @@ export async function consoleSession(server: string, user: string) {
       })
     })
   }
+}
+
+async function status(browser: Session, server: string) {
   const response = await browser.fetch(server + '/api/v1/access/status', {
     bypassCustomProtocolHandlers: true, credentials: 'include', redirect: 'error', cache: 'no-store',
     signal: AbortSignal.timeout(10000),
   })
-  const status = await response.json() as { user?: { userId: string }; originDeviceId?: string }
-  if (status.user?.userId !== user) throw new Error('Session expired. Paste a fresh sign-in link to continue.')
-  return { browser, originDeviceId: status.originDeviceId }
+  if (!response.ok) throw new Error('Unable to check the Harness session.')
+  return await response.json() as { user?: { userId: string; name: string }; originDeviceId?: string }
+}
+
+export async function consoleSession(server: string, user: string) {
+  const browser = partition(server, user)
+  installConsole(browser, server)
+  const current = await status(browser, server)
+  if (current.user?.userId !== user) throw new Error('Session expired. Sign in again to continue.')
+  return { browser, originDeviceId: current.originDeviceId }
 }

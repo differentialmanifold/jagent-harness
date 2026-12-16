@@ -23,7 +23,7 @@ Project results and scheduled checks bring mainbot back to a task while the Harn
 ## Try mainbot
 
 1. In the source checkout, copy `.env.example` to `.env.local` and enter your model connection. [Prerequisites and model settings](QUICK_START.md#install-and-start)
-2. Run `node scripts/start.mts local`. The local launcher opens the Console at **Agents → mainbot → Chat**.
+2. Run `node scripts/start.mts local`. In the Console, choose **Sign in with pairing**. Run `./server/bin/jagent-server users approve CODE` with the displayed code in a second terminal. Confirm the account, optionally set a password, then open **Agents → mainbot → Chat**.
 3. Send a request you can verify:
 
    > Make a release checklist in a new workspace. Write two items to CHECKLIST.md, “Run tests” and “Write release notes”. Mark “Run tests” complete, read the file back, and tell me its path and what is still open.

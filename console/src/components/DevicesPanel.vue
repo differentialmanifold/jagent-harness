@@ -3,7 +3,7 @@
     <div class="directory-actions">
       <el-input v-model="query" aria-label="Filter devices" clearable placeholder="Search by name, ID, platform or capability" />
       <el-checkbox v-model="includeHidden" :disabled="!!pending" @change="load">Show removed and revoked</el-checkbox>
-      <el-button v-if="personalAccess" type="primary" @click="pairing = true">Add device</el-button>
+      <el-button type="primary" @click="pairing = true">Add device</el-button>
       <el-button :loading="loading" :disabled="!!pending" @click="load">Refresh</el-button>
     </div>
     <p class="summary" role="status">{{ visible.length }} of {{ devices.length }} devices · {{ online }} online</p>
@@ -30,10 +30,10 @@
           size="small" :disabled="loading || !!pending" :loading="pending === device.deviceId" @click="setHidden(device, !device.hidden)">
           {{ device.hidden ? 'Restore' : 'Remove from list' }}
         </el-button>
-        <el-button v-if="personalAccess && !device.revoked" size="small" type="danger" text :disabled="!!pending" @click="revoke(device)">Revoke device</el-button>
+        <el-button v-if="!device.revoked" size="small" type="danger" text :disabled="!!pending" @click="revoke(device)">Revoke device</el-button>
       </footer>
     </article>
-    <PairDeviceDialog v-if="pairing" @close="pairing = false" @approved="watchEnrollment" />
+    <PairingDialog purpose="DEVICE" v-if="pairing" @close="pairing = false" @approved="watchEnrollment" />
     <p v-if="waiting" class="summary" role="status">Approved. Confirm the account on the new computer to finish pairing.</p>
     <el-dialog v-model="detailOpen" :title="detailName" width="min(520px, 92vw)">
       <p v-if="detailError" role="alert">{{ detailError }}</p>
@@ -56,12 +56,11 @@
 <script setup lang="ts">
 import type { Device, DeviceDetail } from '../types.ts'
 import { computed, inject, onActivated, onMounted, onUnmounted, ref } from 'vue'
-import PairDeviceDialog from './PairDeviceDialog.vue'
+import PairingDialog from './PairingDialog.vue'
 import { ElCheckbox, ElMessageBox } from 'element-plus'
 import { errorText, request } from '../api/http.ts'
 
 const originDeviceId = inject('originDeviceId', ref(''))
-const personalAccess = inject('personalAccess', ref(false))
 const pairing = ref(false), waiting = ref(false)
 const devices = ref<Device[]>([]), mainbotDeviceId = ref(''), includeHidden = ref(false)
 const loading = ref(false), error = ref(''), pending = ref('')

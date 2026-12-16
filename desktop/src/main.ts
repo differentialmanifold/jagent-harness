@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess, type Session, type UtilityProcess } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { initialProfile, parseLoginLink, workerEnvironment, type Profile } from './config.js'
+import { initialProfile, serverOrigin, workerEnvironment, type Profile } from './config.js'
 import { consoleSession, signIn } from './console.js'
 import type { RunnerEvent, StartRunner } from './runner.js'
 
@@ -65,7 +65,11 @@ async function openConsole(profile: Profile, browser: Session) {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  await window.loadURL(profile.server + '/')
+  const address = profile.server + '/?desktop=workspace'
+  window.webContents.on('did-navigate-in-page', (_event, url, main) => {
+    if (main && url === address + '#signed-out') void connectionScreen('Sign in again to continue.')
+  })
+  await window.loadURL(address)
   await writeFile(profilePath, JSON.stringify(profile), { mode: 0o600 })
   if (quitting || window.isDestroyed()) return
   window.show()
@@ -139,13 +143,13 @@ async function launch() {
     ] },
     { role: 'windowMenu' },
   ]))
-  async function login(link: string) {
+  async function login(address: string) {
     if (worker || connecting) return
     connecting = true
     status('Signing in…', true)
     try {
-      const { server, ticket } = parseLoginLink(link)
-      const user = await signIn(server, ticket)
+      const server = serverOrigin(address)
+      const user = await signIn(server, setup)
       const profile: Profile = { server, user: user.userId }
       const { response } = await dialog.showMessageBox(setup, {
         type: 'question', message: 'Enable local tools on this computer?',
@@ -180,17 +184,15 @@ async function launch() {
       status((error as Error).message)
     }
   }
-  ipcMain.on('sign-in', (event, link: string) => {
-    if (event.senderFrame === setup.webContents.mainFrame) void login(link)
+  ipcMain.on('sign-in', (event, address: string) => {
+    if (event.senderFrame === setup.webContents.mainFrame) void login(address)
   })
   await setup.loadFile(join(import.meta.dirname, 'setup.html'))
   setup.show()
   try {
     const profile = await initialProfile(process.env, profilePath)
-    const link = process.env.JAGENT_LOGIN_LINK
-    delete process.env.JAGENT_LOGIN_LINK
+    setup.webContents.send('server', profile?.server || process.env.JAGENT_SERVER_URL || 'http://127.0.0.1:18181')
     if (profile) await connect(profile)
-    else if (link) await login(link)
     else status()
   } catch (error) {
     status((error as Error).message)

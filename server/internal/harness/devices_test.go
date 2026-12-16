@@ -31,7 +31,7 @@ func (d deviceTest) request(method, path string, headers map[string]string, body
 func (d deviceTest) browser(id string) map[string]string {
 	d.t.Helper()
 	secret := store.Secret("cookie_")
-	if _, err := d.db.Exec("INSERT INTO harness_access(secret_hash,kind,user_id,expires_at) VALUES($1,'browser',$2,$3)", store.Hash(secret), id, now()+300000); err != nil {
+	if _, err := d.db.Exec("INSERT INTO harness_access(secret_hash,user_id,expires_at) VALUES($1,$2,$3)", store.Hash(secret), id, now()+300000); err != nil {
 		d.t.Fatal(err)
 	}
 	return map[string]string{"Cookie": "jagent_session=" + secret}
@@ -50,36 +50,37 @@ func TestDeviceEnrollmentAndScope(t *testing.T) {
 	// No online device is required to sign in, chat or approve the first one.
 	d.request("GET", "personal/agents/mainbot/conversations", alice, nil, 200)
 	d.request("GET", "devices", alice, nil, 200)
-	preview := obj{"name": "Desk", "platform": "linux", "runnerType": "desktop", "tools": []string{"read"}}
-	start := d.request("POST", "devices/pair/start", nil, preview, 200)
+	preview := obj{"purpose": "DEVICE", "name": "Desk", "platform": "linux", "runnerType": "desktop", "tools": []string{"read"}}
+	start := d.request("POST", "pairings/start", nil, preview, 200)
 	review := obj{"code": start["code"]}
 	poll := obj{"claim": start["claim"]}
-	d.request("POST", "devices/pair/info", nil, review, 401)
-	info := d.request("POST", "devices/pair/info", alice, review, 200)
+	d.request("POST", "pairings/info", nil, review, 401)
+	info := d.request("POST", "pairings/info", alice, review, 200)
 	if info["claim"] != nil || info["device"].(map[string]any)["name"] != "Desk" {
 		t.Fatal(info)
 	}
 	review["id"] = info["id"]
-	if d.request("POST", "devices/pair/poll", nil, poll, 200)["approved"] != false {
+	review["purpose"], review["userId"] = "DEVICE", "alice"
+	if d.request("POST", "pairings/poll", nil, poll, 200)["approved"] != false {
 		t.Fatal("premature approval")
 	}
-	d.request("POST", "devices/pair/approve", alice, review, 200)
-	d.request("POST", "devices/pair/approve", local, review, 410)
-	if got := d.request("POST", "devices/pair/poll", nil, poll, 200); got["userId"] != "alice" {
+	d.request("POST", "pairings/approve", alice, review, 200)
+	d.request("POST", "pairings/approve", local, review, 401)
+	if got := d.request("POST", "pairings/poll", nil, poll, 200); got["userId"] != "alice" {
 		t.Fatal(got)
 	}
 	secret := strings.Repeat("a", 64)
 	proof := map[string]string{"X-Device-Secret": secret}
 	r := testDescriptor("one")
-	finish := obj{"device": r, "userId": "local", "claim": start["claim"]}
-	d.request("POST", "devices/pair/finish", proof, finish, 410)
+	finish := obj{"purpose": "DEVICE", "device": r, "userId": "local", "claim": start["claim"]}
+	d.request("POST", "pairings/finish", proof, finish, 410)
 	finish["userId"] = "alice"
 	r["name"] = "Different"
-	d.request("POST", "devices/pair/finish", proof, finish, 410)
+	d.request("POST", "pairings/finish", proof, finish, 410)
 	r["name"] = "Desk"
-	d.request("POST", "devices/pair/finish", proof, finish, 200)
-	d.request("POST", "devices/pair/finish", proof, finish, 410)
-	d.request("POST", "devices/pair/poll", nil, poll, 410)
+	d.request("POST", "pairings/finish", proof, finish, 200)
+	d.request("POST", "pairings/finish", proof, finish, 410)
+	d.request("POST", "pairings/poll", nil, poll, 410)
 	d.request("GET", "devices/one", local, nil, 404)
 	if v := d.request("GET", "devices/one", alice, nil, 200); v["deviceId"] != "one" || v["runnerType"] != "desktop" || v["online"] != false {
 		t.Fatal(v)
@@ -92,7 +93,7 @@ func TestDeviceEnrollmentAndScope(t *testing.T) {
 	for _, path := range []string{"models", "sessions", "access/identity", "devices", "personal/agents"} {
 		d.request("GET", path, auth, nil, 401)
 	}
-	d.request("POST", "access/sessions/link", auth, nil, 401)
+	d.request("POST", "pairings/info", auth, nil, 401)
 	d.request("POST", "devices/enroll", auth, r, 401)
 	for _, id := range []string{"one", "two"} {
 		j := job{Device: id, Request: submission{Run: id, Session: id}}
@@ -142,28 +143,29 @@ func TestSessionEnrollmentAndRevocation(t *testing.T) {
 
 func TestDevicePairExpiryAndRejection(t *testing.T) {
 	d := deviceTest{newAuthFixture(t), t}
-	preview := obj{"name": "Desk", "platform": "linux", "runnerType": "desktop", "tools": []string{"read"}}
+	preview := obj{"purpose": "DEVICE", "name": "Desk", "platform": "linux", "runnerType": "desktop", "tools": []string{"read"}}
 	for _, mode := range []string{"expire", "reject", "logout"} {
 		cookie := d.browser("local")
-		start := d.request("POST", "devices/pair/start", nil, preview, 200)
+		start := d.request("POST", "pairings/start", nil, preview, 200)
 		review := obj{"code": start["code"]}
-		review["id"] = d.request("POST", "devices/pair/info", cookie, review, 200)["id"]
+		review["id"] = d.request("POST", "pairings/info", cookie, review, 200)["id"]
+		review["purpose"], review["userId"] = "DEVICE", "local"
 		switch mode {
 		case "expire":
-			if _, err := d.db.Exec("UPDATE harness_device_pairs SET expires_at=0"); err != nil {
+			if _, err := d.db.Exec("UPDATE harness_pairings SET expires_at=0"); err != nil {
 				t.Fatal(err)
 			}
-			d.request("POST", "devices/pair/approve", cookie, review, 410)
+			d.request("POST", "pairings/approve", cookie, review, 410)
 		case "reject":
-			d.request("POST", "devices/pair/reject", cookie, review, 200)
+			d.request("POST", "pairings/reject", cookie, review, 200)
 		case "logout":
-			d.request("POST", "devices/pair/approve", cookie, review, 200)
+			d.request("POST", "pairings/approve", cookie, review, 200)
 			if _, err := d.db.Exec("DELETE FROM harness_access"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		d.request("POST", "devices/pair/poll", nil, obj{"claim": start["claim"]}, 410)
-		d.request("POST", "devices/pair/finish", map[string]string{"X-Device-Secret": strings.Repeat("s", 64)}, obj{"userId": "local", "claim": start["claim"], "device": testDescriptor("desk")}, 410)
+		d.request("POST", "pairings/poll", nil, obj{"claim": start["claim"]}, 410)
+		d.request("POST", "pairings/finish", map[string]string{"X-Device-Secret": strings.Repeat("s", 64)}, obj{"purpose": "DEVICE", "userId": "local", "claim": start["claim"], "device": testDescriptor("desk")}, 410)
 	}
 }
 

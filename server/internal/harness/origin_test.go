@@ -55,7 +55,6 @@ func TestAccessBehindTLSProxy(t *testing.T) {
 		r.Header.Set("X-Forwarded-Proto", "https")
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Sec-Fetch-Site", site)
-		r.Header.Set("X-JAgent-Console", "1")
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		if w.Code != want {
@@ -63,12 +62,12 @@ func TestAccessBehindTLSProxy(t *testing.T) {
 		}
 		return w
 	}
-	const preview = `{"name":"Desk","runnerType":"desktop","tools":["read"]}`
+	const preview = `{"purpose":"DEVICE","name":"Desk","runnerType":"desktop","tools":["read"]}`
 	const origin = "https://console.example"
-	call("POST", "devices/pair/start", preview, origin, "same-origin", http.StatusOK)
-	call("POST", "devices/pair/start", preview, "https://other.example", "", http.StatusForbidden)
-	call("POST", "devices/pair/start", preview, "http://console.example", "", http.StatusForbidden)
-	call("POST", "devices/pair/start", preview, origin, "cross-site", http.StatusForbidden)
+	call("POST", "pairings/start", preview, origin, "same-origin", http.StatusOK)
+	call("POST", "pairings/start", preview, "https://other.example", "", http.StatusForbidden)
+	call("POST", "pairings/start", preview, "http://console.example", "", http.StatusForbidden)
+	call("POST", "pairings/start", preview, origin, "cross-site", http.StatusForbidden)
 
 	w := call("GET", "access/status", "", origin, "", http.StatusOK)
 	var status map[string]any
@@ -79,11 +78,10 @@ func TestAccessBehindTLSProxy(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO harness_users(id,name,token_hash,active,created_at) VALUES('u','name','hash',true,0)"); err != nil {
 		t.Fatal(err)
 	}
-	ticket := "test-ticket"
-	if _, err := db.Exec("INSERT INTO harness_access(secret_hash,kind,user_id,expires_at) VALUES($1,'ticket','u',$2)", store.Hash(ticket), now()+60000); err != nil {
+	if _, err := db.Exec("UPDATE harness_users SET username='example',password_hash=$1 WHERE id='u'", hashPassword("a test password")); err != nil {
 		t.Fatal(err)
 	}
-	w = call("POST", "access/exchange", `{"ticket":"test-ticket"}`, origin, "", http.StatusOK)
+	w = call("POST", "access/login", `{"username":"example","password":"a test password"}`, origin, "same-origin", http.StatusOK)
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "jagent_session" || !cookies[0].Secure {
 		t.Fatal("expected a secure session cookie")

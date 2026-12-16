@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { initialProfile, parseLoginLink, serverOrigin, workerEnvironment } from '../src/config.ts'
+import { initialProfile, serverOrigin, workerEnvironment } from '../src/config.ts'
 
 test('Harness connections use a single HTTP(S) origin', () => {
   assert.equal(serverOrigin('http://localhost:18181/'), 'http://localhost:18181')
@@ -24,12 +24,8 @@ test('Sessions stay tied to the saved origin and outside the shell environment',
   assert.deepEqual(await initialProfile({}, path), profile)
   assert.deepEqual(await initialProfile({ JAGENT_SERVER_URL: profile.server }, path), profile)
   assert.equal(await initialProfile({ JAGENT_SERVER_URL: 'https://other.example.org' }, path), undefined)
-  const ticket = 'jht_' + 'a'.repeat(43)
-  assert.deepEqual(parseLoginLink(profile.server + '/#jagent-ticket=' + ticket), { server: profile.server, ticket })
-  for (const invalid of ['https://example.org/?jagent-ticket=' + ticket, 'https://x@y/#jagent-ticket=' + ticket, 'file:///#jagent-ticket=' + ticket])
-    assert.throws(() => parseLoginLink(invalid))
   assert.deepEqual(workerEnvironment({
-    PATH: '/bin', JAGENT_USER_TOKEN: 'private', JAGENT_LOGIN_LINK: ticket,
+    PATH: '/bin', JAGENT_USER_TOKEN: 'private', JAGENT_ADMIN_TOKEN_FILE: 'admin',
     JAGENT_LOCAL_TOKEN_FILE: 'file', JAGENT_DATASOURCE_PASSWORD: 'pw', JAGENT_OPENAI_API_KEY: 'key',
   }), { PATH: '/bin' })
 })

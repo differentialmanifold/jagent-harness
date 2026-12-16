@@ -27,7 +27,7 @@ async function until<T>(check: () => T | Promise<T>) {
   assert.fail('Timed out waiting for Harness or Runner')
 }
 test(
-  'packaged Harness accepts Node registration, browser tickets, parallel sessions, SSE tool results and cancellation',
+  'packaged Harness accepts Node registration, browser pairing, parallel sessions, SSE tool results and cancellation',
   { skip: !binary, timeout: 60000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'jagent-node-e2e-'))
@@ -198,6 +198,7 @@ test(
       JAGENT_OPENAI_API_KEY: 'fixture',
       JAGENT_OPENAI_BASE_URL: 'http://127.0.0.1:' + (model.address() as AddressInfo).port + '/v1',
       JAGENT_LOCAL_TOKEN_FILE: credential,
+      JAGENT_ADMIN_TOKEN_FILE: join(dir, 'operator.token'),
       JAGENT_STATE_DIR: dir,
       JAGENT_DATASOURCE_URL: process.env.JAGENT_TEST_DATASOURCE_URL || 'sqlite:' + join(dir, 'harness.db'),
       AGENT_SERVER_PORT: '0',
@@ -387,11 +388,12 @@ test(
     assert.equal(runner.version, version.trim())
     const names = runner.tools.map((t: WireRow) => t.name).sort()
     assert.deepEqual(names, ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write'])
-    const { ticket } = await api('access/sessions/link', {})
-    const cookie = await fetch(server + '/api/v1/access/exchange', {
+    const { code, claim } = await api('pairings/start', { purpose: 'LOGIN', name: 'Web browser' })
+    await promisify(execFile)(resolve(binary), ['--server', server, 'users', 'approve', code, '--yes'], { env, cwd: dir })
+    const cookie = await fetch(server + '/api/v1/pairings/finish', {
       method: 'POST',
-      headers: { 'X-JAgent-Console': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticket }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose: 'LOGIN', userId: 'local', claim }),
     })
     assert.equal(cookie.status, 200)
     const status = await fetch(server + '/api/v1/access/status', {

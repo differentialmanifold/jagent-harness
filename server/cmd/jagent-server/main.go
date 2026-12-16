@@ -2,15 +2,12 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -40,17 +37,14 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 {
+		return runCLI(ctx, os.Args[1:])
+	}
 	db, err := store.Open(ctx, env("JAGENT_DATASOURCE_URL", "sqlite:jagent-go.db"))
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	if len(os.Args) > 1 {
-		if os.Args[1] != "users" {
-			return errors.New("usage: jagent-server [users create|list|reset|revoke|link]")
-		}
-		return users(ctx, db, os.Args[2:])
-	}
 	archive, version, revision, digest, err := source.Read()
 	if err != nil {
 		return err
@@ -70,6 +64,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
+	path, err := adminPath(os.Getenv("JAGENT_ADMIN_TOKEN_FILE"), strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+	if err != nil {
+		return err
+	}
+	secret, err := adminCredential(path, true)
+	if err != nil {
+		return err
+	}
+	app.SetAdminToken(secret)
+	fmt.Println("Operator credential file:", path)
 	srv := &http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	fmt.Println("Harness listening on", listener.Addr())
 	exited := make(chan error, 1)
@@ -185,67 +190,4 @@ func modelCredentialPath(cfg model.Config) (string, error) {
 		}
 	}
 	return "", nil
-}
-
-func users(ctx context.Context, db *sql.DB, args []string) error {
-	if len(args) == 0 {
-		return errors.New("users create|list|reset|revoke|link")
-	}
-	f := flag.NewFlagSet("users "+args[0], flag.ContinueOnError)
-	name := f.String("name", "", "display name")
-	id := f.String("id", "", "user ID")
-	output := f.String("output", "", "credential output file")
-	origin := f.String("console", "", "Console origin")
-	if err := f.Parse(args[1:]); err != nil {
-		return err
-	}
-	if f.NArg() > 0 {
-		return errors.New("unexpected users argument")
-	}
-	switch args[0] {
-	case "list":
-		rows, err := db.QueryContext(ctx, "SELECT id,name,active FROM harness_users ORDER BY created_at,id")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, name string
-			var active bool
-			if err := rows.Scan(&id, &name, &active); err != nil {
-				return err
-			}
-			status := "active"
-			if !active {
-				status = "revoked"
-			}
-			fmt.Printf("%s  %s  %s\n", id, name, status)
-		}
-		return rows.Err()
-	case "create":
-		if strings.TrimSpace(*name) == "" {
-			return errors.New("--name is required")
-		}
-		return store.SaveCredential(ctx, db, store.Secret("user_"), *name, *output, true)
-	case "reset":
-		return store.SaveCredential(ctx, db, *id, "", *output, false)
-	case "link":
-		u, err := url.Parse(*origin)
-		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
-			return errors.New("--console must be an HTTP(S) origin")
-		}
-		return store.SaveTicket(ctx, db, *id, strings.TrimSuffix(*origin, "/"), *output)
-	case "revoke":
-		res, err := db.ExecContext(ctx, "UPDATE harness_users SET active=false WHERE id=$1", *id)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if n == 0 {
-			return sql.ErrNoRows
-		}
-		return err
-	default:
-		return errors.New("unknown user command")
-	}
 }
