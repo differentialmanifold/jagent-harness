@@ -374,6 +374,7 @@ test(
     const support = await api('personal/agents/agent_mainbot/skill?path=skills/jagent-help/references/environment.json')
     const environment = JSON.parse(support.content)
     assert.equal(environment.sourceWorkspace, runner.harnessSourceWorkspace)
+    assert.equal(environment.sourceWorkspace, resolve(environment.sourceWorkspace, '../..', 'sources', 'current'))
     assert.equal(environment.sourceSha256, sha256)
     assert.equal(environment.sourceVersion, harnessVersion)
     assert.equal(environment.runnerVersion, runner.version)

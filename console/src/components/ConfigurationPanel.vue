@@ -45,13 +45,21 @@
       <nav class="configuration-navigation" aria-label="Configuration resources">
         <section v-if="mode === 'global'" class="configuration-nav-group">
           <h3>System</h3>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-models' }]" @click="navigate('system-models')">Models</button>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">My Devices</button>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">Login Sessions</button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'system-models' }]" @click="navigate('system-models')">
+            <el-icon><Cpu /></el-icon><span>Models</span>
+          </button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">
+            <el-icon><Monitor /></el-icon><span>My Devices</span>
+          </button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">
+            <el-icon><User /></el-icon><span>Login Sessions</span>
+          </button>
         </section>
         <section v-if="mode === 'project'" class="configuration-nav-group">
           <h3>Project</h3>
-          <button :class="['configuration-nav-item', { active: activeItem === 'general' }]" @click="navigate('general')">General</button>
+          <button :class="['configuration-nav-item', { active: activeItem === 'general' }]" @click="navigate('general')">
+            <el-icon><SetUp /></el-icon><span>General</span>
+          </button>
         </section>
         <section v-if="mode !== 'global'" class="configuration-nav-group">
           <h3>Runtime</h3>
@@ -167,7 +175,7 @@ import type { EditorPanel, Project } from '../types.ts'
 import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, SetUp, View } from '@element-plus/icons-vue'
+import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, Monitor, SetUp, User, Cpu, View } from '@element-plus/icons-vue'
 import BuiltInToolsPanel from './BuiltInToolsPanel.vue'
 import RuntimeContextPanel from './RuntimeContextPanel.vue'
 import KnowledgePanel from './KnowledgePanel.vue'

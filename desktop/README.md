@@ -1,6 +1,6 @@
 # JAgentHarness Desktop
 
-[Quick start](../QUICK_START.md) · [User credentials](../docs/guides/access.md) · [Coding Runner](../sdk/node/README.md)
+[Quick start](../QUICK_START.md) · [User credentials](../docs/guides/access.md) · [Desktop Runner](../sdk/node/README.md)
 
 Desktop bundles the shared Vue Console and the same Desktop Runner used by the CLI. Sign in to chat, then optionally enable local tools. The app connects directly to the Go Harness over HTTP(S).
 
@@ -29,9 +29,16 @@ npm run package --prefix desktop
 
 The host platform's app directory appears under `desktop/target/`. Keep its files together. Packaging includes Electron, the compiled Console and the SDK with its dependencies. The build does not configure release signing or notarization.
 
-1. Enter the Harness address. Sign in with your username and password or select **Sign in with pairing**.
-2. For pairing, enter the code in **System Settings → Login Sessions → Pair another client** on a signed-in client, or run `jagent-server users approve CODE` on the Harness host. Confirm the account and server before enabling local tools. They run with your OS permissions.
-3. Open **Agents → mainbot → Chat**. If you enabled tools, check **System Settings → My Devices**.
+## Sign in and choose local tools
+
+Enter the Harness address. Choose **Create account** to register and sign in immediately, or [sign in with your password or a pairing code](../docs/guides/access.md). When prompted, choose how to use this computer.
+
+| Choice | Result |
+| --- | --- |
+| **Continue with chat only** | Chat with mainbot and use devices already connected to the account. |
+| **Enable local tools** | Start the embedded Desktop Runner. Projects can read and edit files and run commands as your OS user while the app is open. |
+
+Open **Agents → mainbot → Chat**. If you enabled tools, look for **This device** in **System Settings → My Devices**. A Project can run on another device even when you send a message from this one.
 
 **File → Change Connection…** stops local tools and returns to sign-in. Closing the window quits the app. Revoking a device leaves the login available for chat. Sign out separately through **Login Sessions**.
 

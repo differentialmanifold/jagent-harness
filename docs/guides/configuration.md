@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Projects](projects.md) · [Personal Agents](agents.md)
 
-Configure the Project or Agent where the behavior is needed. Use System Settings for defaults shared by that type of workspace. Configure models in **System Settings → Models**. Server addresses and authentication remain process settings; see [Quick start](../../QUICK_START.md#configuration-reference).
+Start with the setting you want to change. **System Settings** covers your account. Each Agent and Project has its own **Configuration** tab.
 
 ## Choose a scope
 
@@ -11,7 +11,7 @@ Configure the Project or Agent where the behavior is needed. Use System Settings
 | Project defaults | Shared Project instructions | System Settings → Project defaults |
 | One Project | Its instructions, MCP servers and enabled tools | Project → Configuration |
 | Agent defaults | Shared Agent instructions | System Settings → Agent defaults |
-| One Agent | Its instructions, tool operations, bound Runner and channels | Agent → Configuration |
+| One Agent | Its instructions, tool operations, assigned device and channels | Agent → Configuration |
 | One Agent | Manage Skill files, MCP servers and availability | Agent → Configuration → Skills & MCP |
 | Agent knowledge | The account wiki, learning history and search | Agent → Knowledge |
 
@@ -27,11 +27,11 @@ The model beside **Send** applies to the next run. Agents and Projects do not ha
 
 A text-only model receives attachment references, not pixels. It can return an image or pass it to a Project session or another Agent for inspection. Original images selected for a final web reply remain in that conversation after the Runner disconnects.
 
-**System Settings → My Devices** shows each device’s type, platform, capabilities and online state. Open **Details** to inspect tools and build information. Choose **Add device** to [pair a computer](access.md). Manage sign-ins separately in **Login Sessions**.
+### Which device runs my tools?
 
-The first device becomes mainbot’s default. mainbot can select another online device when opening a new Project. Other Agents use their assigned device. Existing Projects keep their assignment. The Desktop Runner synchronizes Harness source when it connects.
+**System Settings → My Devices** marks the first device as **mainbot default**. **This device** identifies the computer associated with the current Desktop login. These can be different computers.
 
-**Remove from list** hides an unused offline device. Use **Show removed and revoked → Restore** to show it again. **Revoke** cancels outstanding jobs and invalidates its credential. Reconnecting a revoked device requires fresh enrollment.
+mainbot can choose another online device for a new Project. Other Agents use their assigned device. Existing Projects keep their assignment. For pairing, removal and revocation, see [device management](access.md#remote-harness-and-frontend-local-runner).
 
 ## Ask mainbot to configure JAgentHarness
 
@@ -61,27 +61,15 @@ The supported operations are explicit, not a general HTTP proxy. Existing MCP co
 
 Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions follow the shared Project rules. **Configuration → General & instructions** adds guidance for a specific Agent.
 
-The Harness stores instructions and Skill bundles. At execution time the Runner stages the selected folders outside the repository. See [Run a bundled script](skills-and-mcp.md#run-a-bundled-script) for the directory layout and file limits.
+The Harness stores these instructions in its database. Editing them leaves your repository files unchanged.
 
 ## Understand tools and Skills
 
-**Tools execute operations.** Server tools run on the Harness; client tools run on the selected Runner. Their descriptions and parameter schemas tell the model how to call them. Select project client tools under **Configuration → Tools**; shared built-in server tools are read-only there. Agent tools manage projects, delegation, tasks, [recurring schedules](knowledge.md#scheduled-tasks), wiki files, Skills and history. A Runner binding lets the Agent delegate file and shell work through Projects.
+- **Tools** perform actions. The Harness runs server tools. The selected device runs local tools. Configure local tools in **Projects → Configuration → Tools**.
+- **Skills** describe methods and can include scripts. Manage them under **Agents → Configuration → Skills & MCP → Skill files**. See [ZIP import and script execution](skills-and-mcp.md#run-a-bundled-script).
+- **MCP servers** provide remote tools. Configure the Agent’s catalog in **Skills & MCP**. See [link a Skill to MCP](skills-and-mcp.md#link-a-skill-to-mcp) for a complete example.
 
-**Skills describe reusable methods.** Their names and descriptions allow discovery; the Agent selects relevant Skills on dispatch and the Project reads the full instructions when useful. A Skill does not install tools or grant execution permissions. Core Agent planning rules and tool schemas do not depend on loading a Skill first.
-
-Open **Agents → Configuration → Skills & MCP → Skill files → Import zip**. The importer accepts these layouts.
-
-```text
-skills/my-skill/SKILL.md     A bundle with a skills directory
-my-skill/SKILL.md            A single skill directory
-SKILL.md                    A skill at the archive root
-```
-
-Include YAML `name` and `description` in `SKILL.md`. Resources keep their paths relative to that file. For a root-level archive, the declared name (or archive name if absent) determines the destination directory.
-
-MCP servers can provide business tools eagerly or after a Skill declares and loads them. See [Skills and MCP](skills-and-mcp.md) for configuration, `tool_dependencies` and a complete example.
-
-The [external Agent integration Skill](external-agents.md) serves a different installation target: it is loaded by another assistant so that assistant can call JAgent. It does not need to be imported into JAgent's own Skill library.
+To let another assistant call JAgent, install the [external Agent Skill](external-agents.md) in that assistant.
 
 ## Check what the model can use
 
@@ -98,7 +86,3 @@ Agent decisions receive shared insights, wiki passages matching the current ques
 There is no fixed limit on conversation turns. Within recent tool history, if three consecutive completed tool batches all fail with identical tools, arguments and errors, the Harness asks the model to change approach. If the next batch repeats that failure, the run ends with `NO_PROGRESS` and saves the error in the conversation. Fix the blocker or send new instructions in the same conversation to continue.
 
 This check covers both server tools and Runner results across requests. Successful calls, changed arguments or results, and new user instructions reset the streak. It does not stop successful polling or detect every possible cycle. SQL storage retains the full history while loading recent messages for this check and messages after the compaction cursor for model context.
-
-## mainbot’s Runner
-
-**System Settings → My Devices** marks the Runner bound to mainbot. Ask mainbot for another Agent when you need a separate role. It can share its own Runner or create the Agent on another registered Runner for work on a different machine.

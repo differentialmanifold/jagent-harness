@@ -1,6 +1,6 @@
 # Run JAgentHarness
 
-[Quick start and model settings](../README.md)
+[Quick start and model settings](../QUICK_START.md#install-and-start)
 
 ## Start locally
 
@@ -24,10 +24,8 @@ From the repository root, run:
 cd sdk/node
 npm ci
 npm pack
-npm install --global ./jagent-0.2.1.tgz
-jagent version
 ```
 
-Use the filename printed by `npm pack`. On the execution machine, connect with `jagent runner --server <url>`. To uninstall, run `npm uninstall --global jagent`.
+Transfer the archive printed by `npm pack` to the execution machine. Install it with `npm install --global --offline --no-audit /path/to/jagent-<version>.tgz` using the actual file name. [Pair the device](../docs/guides/access.md#remote-harness-and-frontend-local-runner) with `jagent runner --server <url>`. To uninstall, run `npm uninstall --global jagent`.
 
 Build the [Go executable](../server/README.md#build-and-start) and [Console](../console/README.md#build-and-host) independently.

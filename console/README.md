@@ -2,7 +2,7 @@
 
 [Documentation](../docs/README.md) · [Quick start](../QUICK_START.md)
 
-The frontend is independent of the Harness and runner. Host this same application on the server machine, on a client machine, or elsewhere. All API requests go to the Harness server; local tools execute in the selected runner.
+The web Console is a client. Host it with the Harness or separately. It sends requests to the Harness, which dispatches local tools to the Project’s device. [Architecture](../README.md#architecture)
 
 ## Run
 
@@ -14,7 +14,7 @@ export JAGENT_SERVER_URL='https://agent.example.com'
 npm --prefix console run dev
 ```
 
-Open `http://127.0.0.1:5175` and [sign in with a password or pairing code](../docs/guides/access.md#first-access-without-a-desktop-runner). Vite forwards `/api` and the login cookie to `JAGENT_SERVER_URL`. Model credentials belong on the Harness. Direct npm commands skip the repository’s `.env.local`. The launcher reads it.
+Open `http://127.0.0.1:5175` and [create an account or sign in](../docs/guides/access.md#first-access-without-a-desktop-runner). Vite forwards `/api` and the login cookie to `JAGENT_SERVER_URL`. Model credentials belong on the Harness. Direct npm commands skip the repository’s `.env.local`. The launcher reads it.
 
 For using the UI, see [Projects](../docs/guides/projects.md), [Personal Agents](../docs/guides/agents.md), and [Configuration](../docs/guides/configuration.md).
 

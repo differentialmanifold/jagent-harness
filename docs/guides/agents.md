@@ -6,23 +6,23 @@
 
 Give your Agent a small development task and watch it create a project, run tools, and check the result.
 
+![mainbot sends work to a Project. Its Runner executes tools on the selected device and returns the results.](../../assets/architecture.svg)
+
 ## 1. Start and meet mainbot
 
-Follow [Quick start](../../QUICK_START.md) and open the Console. Select **Agents → mainbot → Chat**. The Harness creates mainbot and its first conversation for your user. Your first authenticated Runner becomes its execution environment. The Coding Runner automatically prepares the source workspace for mainbot.
+[Sign in](access.md) and open **Agents → mainbot → Chat**. You can chat right away. For this walkthrough, [start a device](../../QUICK_START.md#install-and-start) with Go on its PATH and check **System Settings → My Devices** for **Online**.
 
-The Console opens mainbot by default. Tell it your goal, including any need for a specialist or another machine. mainbot can use its own Projects, reuse an existing Agent or create one on the intended Runner. It follows the work and reports back in the same chat. Use the Agent selector to inspect a colleague's work.
+Your first device becomes mainbot’s default. You can ask mainbot to open a new Project on a different online device or delegate to another Agent. The original conversation receives the result.
 
 ## 2. Send one message
 
-In the Agent's **Chat**, send:
+Try this request in **Chat**.
 
-> Build a tiny Go TODO program that can add a task, list tasks, and mark a task complete. Keep tasks in memory; no UI or dependencies. Run a small test covering those three operations, fix any failures, and tell me where the files are and whether the test passed.
-
-The Runner needs `go` on its PATH, as in the quick start.
+> Build a tiny Go TODO program that can add a task, list tasks, and mark a task complete. Keep tasks in memory and use only the standard library. Run a small test covering those three operations, fix any failures, and tell me where the files are and whether the test passed.
 
 The Agent chooses how to solve the request. Open its **Projects** tab to see the project and tool execution. Return to the Agent's **Chat** for the result. A “started” update is followed by the result once the project finishes.
 
-Each new project gets a separate directory on the Runner:
+By default, the Desktop Runner gives each new Project its own directory.
 
 ```text
 ~/.jagent/workspaces/
@@ -73,7 +73,7 @@ Use a real repository URL and branch. The Agent discovers Runner capabilities, r
 
 ### Try it: return and describe a screenshot
 
-Enable **Image input** for a model that supports vision in **System Settings → Models**. Save a screenshot in a directory on your Coding Runner. In mainbot's web chat, send:
+Enable **Image input** for a model that supports vision in **System Settings → Models**. Save a screenshot in a directory on your Desktop Runner. In mainbot's web chat, send:
 
 > Open the project in `<directory>`. Use the actual pixels of `screen.png` to describe its layout and colors. Return the original screenshot here with the description.
 
@@ -83,21 +83,22 @@ You should see a clickable image and a description in the same reply. Refresh th
 
 > Explain how this version loads a Skill and why it might not appear in a Project. Check the source and show the relevant code locations.
 
-mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Coding Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
+mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Desktop Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
 
-These built-in Skills appear only in mainbot's **Configuration → Skills & MCP**, even if you rename mainbot. Other Agents can ask mainbot for help through their existing `agents` tool. No source checkout is required on a phone Runner.
+Other Agents can ask mainbot for help through the `agents` tool.
 
 ## Ask JAgent to prepare an SSH machine
 
 In mainbot’s chat, ask:
 
-> Prepare `deploy@build.example.com` as a Linux execution environment connected to this Harness. Reuse a suitable Runner if one already exists; otherwise deploy one and keep it running. Create a Build Agent on it and report the verified Runner and Agent IDs. SSH access is already configured on your current Runner. The Harness address reachable from the target is `https://harness.example.com`.
+> Prepare `deploy@build.example.com` as a Linux execution environment connected to this Harness. Reuse a suitable device or deploy a Runner and keep it running. Create a Build Agent on it and report the device and Agent IDs. SSH access is already configured on your current Runner. The Harness address reachable from the target is `https://harness.example.com`.
 
-mainbot loads its built-in `runner-setup` Skill through `skills read` when this workflow is relevant. Ordinary chats only see its short catalog description; the deployment procedure is not included in every system prompt. No manual Skill installation is needed. The Skill uses an approved npm package or release tarball and checks the connection from the target. [Runner installation](../../sdk/node/README.md)
+Use your own SSH destination and the Harness URL reachable from that destination. Configure SSH credentials on the controlling machine. Keep passwords, keys and tokens out of chat.
 
-Use your actual SSH destination and reachable Harness address. These are different addresses: the first is a machine to administer, the second is the existing control service. Agents remain in this Harness; the new Runner executes tools on the SSH machine. Do not put passwords, private keys or API tokens in chat; configure access in the execution environment. If the target cannot reach the Harness or lacks required access/software, JAgent needs that prerequisite resolved.
-
-JAgent first discovers existing Runners and Agents. It uses a Project on its current Runner to inspect the target, deploy the Coding Runner when needed, and configure startup and logs for the requested lifetime. It then checks registration and online state through its own `agents` tool, matches the Runner ID against the project's deployment evidence, and creates or reuses an Agent on that Runner. No external-assistant Skill is required. The [Coding Runner guide](../../sdk/node/README.md) documents the executable and state directory.
+1. mainbot reads the built-in `runner-setup` Skill and looks for an existing device and Agent.
+2. If needed, a Project on the current device uses SSH to install the [Desktop Runner](../../sdk/node/README.md) on the target and configure startup and logs.
+3. For a new device, [approve its pairing code](access.md#remote-harness-and-frontend-local-runner) and confirm the account in the target terminal.
+4. mainbot verifies that the device is online and creates or reuses the Build Agent in the same Harness. Check the reported device ID in **System Settings → My Devices → Details**.
 
 For a one-time environment, ask it to stop the dedicated Runner after the whole task is verified and keep the Agent and project files for reuse. `runner-setup` records restart/stop instructions and any tunnel ownership in the controlling Project. Existing shared Runners keep their lifecycle. Restarting requires SSH from a still-running terminal or local startup; a stopped Runner cannot wake itself through chat.
 
@@ -118,7 +119,7 @@ Replies from other Agents and background project events appear as expandable pro
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
 - Open **Configuration → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
 - Open **Configuration → Skills & MCP → Skill files** to browse built-in and custom Skills. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills. Browsing a file does not load it into a conversation.
-- **Configuration → Tools** selects this Agent's own server-side operations. The **Bound device** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
+- **Configuration → Tools** selects this Agent's own server-side operations. Check **General & instructions → Assigned device** for its execution environment. Select local tools in the Project’s **Configuration → Tools**.
 - **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
 **Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
@@ -152,6 +153,4 @@ If work does not start, check that the model supports tool calls and the selecte
 
 ## Tool output and conversation recovery
 
-Agent and Project conversations keep up to 128 KiB (131,072 bytes) of text from a single tool call inline. Larger results are saved as immutable snapshots. Use `tool_output` to search a snapshot or read a byte range. Mainbot can change the limit for new runs in a Project with `projects.outputLimit`.
-
-When ordinary compaction cannot fit a request or the provider rejects its context length, mainbot opens a recovery chat for that session. It can shorten selected message text while preserving the originals by reference. The paused session resumes at its model call. Other chats can continue throughout recovery.
+Large tool results are saved as snapshots. If a request still exceeds the model’s context window after compaction, mainbot can shorten repetitive results in a recovery chat and resume the original conversation. Other chats can continue. See [large tool results and recovery](projects.md#large-tool-results).

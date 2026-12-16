@@ -1,4 +1,4 @@
-# Node.js Coding Runner
+# Node.js Desktop Runner
 
 [English](README.md) · 简体中文
 
@@ -6,7 +6,9 @@
 
 对于 [Agent 选中的 Skill](../../docs/guides/skills-and-mcp.zh-CN.md)，`AgentRunner` 会在本次运行期间校验并准备文件。本地工具通过 `context.skillsDirectory` 访问目录。Bash 可执行 `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`。设备需要安装解释器和依赖，结果应写入工作区，Skill 临时目录会在运行结束后清理。
 
-Coding Runner 启动和重连时会校验当前 Harness 的源码，并缓存在本机身份目录下，其中包含配套的 Console 源码。npm 安装包的 `src/` 保留当前 Runner 自身的 TypeScript。mainbot 能查到这两个本地路径。Harness 升级时会选择新快照，原 Project 的目录仍可访问。Runner 通过 npm 独立升级。
+Desktop Runner 在身份目录下的 `sources/current` 中只保留一份 Harness 和配套 Console 源码。启动或重连时会检查版本摘要，等正在执行的任务结束后再替换源码。下载失败时保留上次的副本。同步成功后，Runner 会清理旧的哈希目录。原来使用这些目录的 Project 请通过 mainbot 获取的 `sourceWorkspace` 路径重新打开。
+
+Runner 自身的 TypeScript 代码保存在 npm 安装包的 `src/` 目录中，mainbot 可以通过 `runnerSourceWorkspace` 找到它。Runner 通过 npm 单独升级。
 
 ## 安装与启动
 
@@ -19,7 +21,7 @@ jagent runner --server https://harness.example.com
 
 首次启动时，在已登录的控制台中打开 **System Settings → My Devices → Add device**，输入终端配对码并核对工具。确认后，在终端核对账号并输入 `yes`。设备使用本地生成的凭据重连。
 
-首次发布前或在内网中，使用 `npm install --global /path/to/jagent-0.2.1.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
+在离线环境中，将 `<version>` 替换为实际版本号，使用 `npm install --global /path/to/jagent-<version>.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
 
 ## 通过 SSH 连接
 
@@ -48,7 +50,7 @@ Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-r
 
 ## 检查 Runner 与恢复结果
 
-打开 **System Settings → My Devices**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed** 后可以恢复。
+打开 **System Settings → My Devices**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed and revoked** 后可以恢复。
 
 其他 Project 执行期间，Runner 会继续轮询取消请求和新任务。工具结果在回传前保存到本地日志。上传大文件时连接中断，Runner 可以在原上传超时范围内重传一次相同文件，服务端校验摘要。重传只发送已保存的数据。遇到已中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
 

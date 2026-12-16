@@ -18,7 +18,9 @@ Export `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and, if required by the provider
 
 Direct startup creates `jagent-go.db` and writes the initial user credential to `data/go-user.env`. The local launcher sets the database to `data/jagent-go.db`. For PostgreSQL, provide a fresh database and set `JAGENT_DATASOURCE_URL=postgresql://host:5432/jagent`, `JAGENT_DATASOURCE_USERNAME` and `JAGENT_DATASOURCE_PASSWORD`. The Harness initializes the schema on startup. Account login, device enrollment, wiki and cron schedule storage require a fresh database or an externally converted schema. Rebuild all clients and pair devices again. Startup does not import older wiki or profile memory.
 
-Run `jagent-server status` to identify the running server. Choose **Sign in with pairing** in the Console or Desktop and run `jagent-server users approve CODE` on the host. The CLI uses HTTP and the operator credential in `~/.jagent/admin/<port>.token`. Set `JAGENT_ADMIN_TOKEN_FILE` for a custom path. [Access guide](../docs/guides/access.md)
+By default, anyone who can reach the Harness can register from the Console or Desktop and use the configured model and server-side tools. Limit access to trusted users. For a private installation, set `JAGENT_REGISTRATION_ENABLED=false` before startup to disable new signups. Existing accounts, operator-created accounts and [developer sign-in for `local`](../QUICK_START.md#developer-sign-in) remain available.
+
+Run `jagent-server status` to identify the running server. The CLI uses HTTP and the operator credential in `~/.jagent/admin/<port>.token`. Set `JAGENT_ADMIN_TOKEN_FILE` for a custom path. [Access guide](../docs/guides/access.md)
 
 ## Runtime settings
 
@@ -76,9 +78,10 @@ See the [get-only demo](../examples/credential-plugin/README.md) to exercise the
 | Device enrollment | [pairings.go](internal/harness/pairings.go) handles login and device pairing. [devices.go](internal/harness/devices.go) authenticates and revokes devices. [Access guide](../docs/guides/access.md) |
 | Runner transport | [runner.go](internal/harness/runner.go) handles registration, availability and workspace requests. [runner_jobs.go](internal/harness/runner_jobs.go) handles claims, cancellations, chat exchanges, completion and recovery |
 | Agent tools | [agenttools](internal/agenttools) embeds the action and management schemas. One policy controls what the model sees and what dispatch accepts. [personal_tools.go](internal/harness/personal_tools.go) routes calls to the project, task, delegation and history handlers |
+| Skill selection and files | [project_resources.go](internal/harness/project_resources.go) resolves the Agent’s selection for each chat. [skill_archive.go](internal/harness/skill_archive.go) handles ZIP import, export and device downloads |
 | Knowledge and schedules | [wiki](internal/wiki) indexes Markdown and ranks matches. [schedule](internal/schedule) calculates cron occurrences and reserves jobs. [learning.go](internal/harness/learning.go) and [dream.go](internal/harness/dream.go) coordinate reviews and curation |
 | Providers and storage | [model](internal/model) and [mcp](internal/mcp) use [idlehttp](internal/idlehttp) for streamed requests. [store](internal/store) owns the SQL schema and transactions |
-| Source distribution | [source](internal/source) embeds the archive verified by Coding Runners. Run `go generate ./internal/source` after source changes |
+| Source distribution | [source](internal/source) embeds the archive verified by Desktop Runners. Run `go generate ./internal/source` after source changes |
 
 When adding a personal Agent operation, update [personal-tools.json](internal/agenttools/personal-tools.json), implement the handler, then test both the advertised schema and dispatch permissions. Management operations for mainbot live in [operations.json](internal/agenttools/operations.json).
 

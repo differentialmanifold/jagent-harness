@@ -10,7 +10,7 @@ Every Agent in an account shares one searchable wiki. Reviewers, users and Agent
 2. Complete and verify a task, then say: “Save the verified way you built and tested this example as a reusable Skill.” Open **Configuration → Skills & MCP → Skill files** to read the method.
 3. Start another conversation and ask for a related task. Inspect the Agent’s `projects send` selection and the Project’s `skill` call to see which instructions were used. See [Skills and MCP](skills-and-mcp.md).
 
-No introductory Skill is required to enable planning or tools. Private Skills add domain methods and verified lessons; they are not automatically published to project or global scopes.
+Each Agent chooses which Skills to send to a Project chat. Manage its files under [Skills & MCP](skills-and-mcp.md#configure-an-agent).
 
 To organize a file, choose **New file** or **Edit**, enter a relative path such as `projects/atlas/release.md`, and give a reason for the change. Enter one keyword per line. Saving opens the file in its directory. Click a keyword to find related files, **All files** to return to the tree, or **Refresh** to pick up changes from another session.
 
@@ -50,4 +50,4 @@ Open **Agents → Schedules** for the selected Agent. Use **New schedule** to en
 
 After downtime, an overdue schedule runs once when its Agent becomes available. Runs of the same schedule do not overlap. A failed Dream can retry after 15 minutes, up to three attempts before the next scheduled occurrence. Retries skip completed batches and use the original start time as their cutoff. Files saved later are searchable immediately and enter the next scheduled review.
 
-The server host can configure automatic learning using the [Personal Agent settings](../../server/README.md). Foreground memory and Skill editing remain available when automatic learning is disabled.
+The server host can configure automatic learning using the [Harness runtime settings](../../server/README.md#runtime-settings). Foreground memory and Skill editing remain available when automatic learning is disabled.

@@ -32,14 +32,24 @@ type cachedMCP struct {
 	client *mcp.Client
 }
 
-func parseMCP(content string) (map[string]mcp.Config, error) {
+func checkMCPHeaders(owner string, cfg mcp.Config) error {
+	if owner != "local" && cfg.UsesEnvironment() {
+		return invalid("Only the local account can use Harness environment variables in MCP headers")
+	}
+	return nil
+}
+
+func parseMCP(owner, content string) (map[string]mcp.Config, error) {
 	var doc struct {
 		Servers map[string]mcp.Config `json:"mcpServers"`
 	}
 	if err := json.Unmarshal([]byte(content), &doc); err != nil || doc.Servers == nil {
 		return nil, invalid("Expected an mcpServers configuration object")
 	}
-	for k := range doc.Servers {
+	for k, cfg := range doc.Servers {
+		if err := checkMCPHeaders(owner, cfg); err != nil {
+			return nil, err
+		}
 		if !toolName.MatchString(k) {
 			return nil, invalid("Invalid MCP server name")
 		}
@@ -59,7 +69,7 @@ func (s *Server) mcpConfig(ctx context.Context, owner, scope string) (*string, m
 	if err != nil {
 		return nil, nil, err
 	}
-	servers, err := parseMCP(config)
+	servers, err := parseMCP(owner, config)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -228,7 +238,7 @@ func (s *Server) mcpRoutes() {
 		if err = c.body(&b); err != nil {
 			return nil, err
 		}
-		if _, err = parseMCP(b.Content); err != nil {
+		if _, err = parseMCP(c.id(), b.Content); err != nil {
 			return nil, err
 		}
 		_, err = s.db.ExecContext(c.Context(), "INSERT INTO harness_mcp(owner,scope,content) VALUES($1,$2,$3) ON CONFLICT(owner,scope) DO UPDATE SET content=excluded.content", c.id(), scope, b.Content)
@@ -260,6 +270,9 @@ func (s *Server) mcpRoutes() {
 			}
 			if !toolName.MatchString(b.Name) || b.Config == nil {
 				return nil, invalid("MCP server configuration required")
+			}
+			if err := checkMCPHeaders(c.id(), *b.Config); err != nil {
+				return nil, err
 			}
 			client := mcp.New(*b.Config)
 			if method == "call" {

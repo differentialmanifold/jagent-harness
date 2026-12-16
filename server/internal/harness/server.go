@@ -28,12 +28,13 @@ type reader interface {
 }
 
 type Server struct {
-	adminHash  string
-	passwords  passwordGuard
-	bodyLimit  int64
-	cors       map[string]bool
-	compaction contextPolicy
-	mcp        map[string]cachedMCP
+	adminHash           string
+	registrationEnabled bool
+	passwords           passwordGuard
+	bodyLimit           int64
+	cors                map[string]bool
+	compaction          contextPolicy
+	mcp                 map[string]cachedMCP
 
 	db      *sql.DB
 	model   model.Client
@@ -60,6 +61,13 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	if err != nil {
 		return nil, err
 	}
+	registration := true
+	if value := os.Getenv("JAGENT_REGISTRATION_ENABLED"); value != "" {
+		registration, err = strconv.ParseBool(value)
+		if err != nil {
+			return nil, fmt.Errorf("JAGENT_REGISTRATION_ENABLED: %w", err)
+		}
+	}
 	origins := map[string]bool{}
 	for name, fallback := range map[string]string{"JAGENT_CORS_ORIGIN": "http://localhost:5175", "JAGENT_CORS_ORIGIN_127": "http://127.0.0.1:5175"} {
 		origin := os.Getenv(name)
@@ -68,7 +76,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		}
 		origins[origin] = true
 	}
-	s := &Server{bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
+	s := &Server{registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
 	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
 	if err := s.interruptAbandoned(ctx); err != nil {
 		return nil, err
@@ -198,7 +206,7 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 		switch path {
 		case "/device/runs/{run}/outputs/{digest}":
 			// Stream raw tool output directly to disk.
-		case "/pairings/start", "/pairings/poll", "/access/login", "/access/setup", "/access/password":
+		case "/pairings/start", "/pairings/poll", "/access/login", "/access/register", "/access/setup", "/access/password":
 			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 16<<10))
 		default:
 			r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)

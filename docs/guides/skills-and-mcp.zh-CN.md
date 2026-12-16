@@ -41,6 +41,8 @@ Project 保留自己的指令、工具选择和可选的 MCP 配置。同名 MCP
 
 ## 运行随 Skill 提供的脚本
 
+选择 **Skill files → Import zip**。ZIP 支持 `skills/<name>/SKILL.md`、`<name>/SKILL.md` 或根目录下的 `SKILL.md`。清单位于根目录时，导入工具使用 YAML 中的 `name` 或压缩包名。配套文件应放在清单所在目录或其子目录中。
+
 建议在 `SKILL.md` 中简要列出相对路径、所需工具和运行命令。例如，Skill 中有 `skills/reports/scripts/run.py` 和 `skills/reports/data/template.txt` 时，在 Project 启用 Bash，并在清单中写明以下命令。
 
 ```sh
@@ -55,7 +57,7 @@ Harness 保存原始文件。执行本地工具前，Runner 下载选中的 Skil
 
 ## 关联 Skill 和 MCP
 
-在 **MCP servers** 中将服务设为 **Load with skill**。替换示例 URL，在 Harness 环境中配置 `MERCHANT_MCP_TOKEN`。无需认证时可以省略 `headers`。
+在 **MCP servers** 中将服务设为 **Load with skill**。替换示例 URL。只有内置账号 `local` 可以在请求头中使用 `${MERCHANT_MCP_TOKEN}` 等 Harness 环境变量。其他账号请在控制台直接填写令牌。无需认证时可以省略 `headers`。
 
 ```json
 {

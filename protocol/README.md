@@ -1,18 +1,39 @@
 # HTTP protocol
 
-[Documentation](../docs/README.md) · [Node.js SDK](../sdk/node/README.md)
+[Documentation](../docs/README.md) · [OpenAPI](openapi.json) · [JSON Schema](schema.json) · [Fixtures](fixtures/) · [Node.js SDK](../sdk/node/README.md)
 
-Use this protocol to connect a custom application or language SDK to JAgentHarness. The server exposes JSON APIs and server-sent events. The [Node.js SDK](../sdk/node/README.md) implements the Runner side.
+Use this reference for clients and Runners that communicate with the Go Harness. All paths have the `/api/v1` prefix. The Harness accepts JSON and streams progress over server-sent events.
 
-The Go Harness and Node Runner exchange the JSON types specified in this directory.
+| I am building… | Start with | Credential |
+| --- | --- | --- |
+| A chat client | [Browser access](#personal-browser-access) and [public chat](#submit-a-user-message) | Account session cookie or `Authorization: Bearer <user-token>` |
+| A Runner | [Device enrollment](#device-enrollment) and [polling](#remote-runners) | `Authorization: Device <secret>` |
+| An assistant that delegates to mainbot | [External Agent API](../skills/jagent/references/api.md) | Account bearer |
 
-See [OpenAPI](openapi.json), [JSON Schema](schema.json) and [fixtures](fixtures/). Paths use the `/api/v1` prefix. Account requests use a browser session or `Authorization: Bearer <user-token>`. Device transport uses `Authorization: Device <secret>`. See [personal access](../docs/guides/access.md).
+For setup through the Console and operator CLI, see [personal access](../docs/guides/access.md).
 
-The JSON files in `fixtures/` are protocol test samples: user messages, tool results, responses, stream events, runner registration, and polling. `schema.test.mts` checks them against the JSON Schema during CI and release validation. They are not runtime configuration or installed tool implementations. Run `npm ci --prefix protocol` and `npm test --prefix protocol` from the repository root to validate them.
+## Personal browser access
 
-## Coding Runner source discovery
+`POST /access/register` accepts `{username,password}` and creates an account and a 30-day HttpOnly session together. No approval or device enrollment is involved. See [username and password rules](../docs/guides/access.md#first-access-without-a-desktop-runner). Hide registration when `registrationEnabled` is false. Disabled registration returns 403 and a taken username returns 409.
 
-On registration or reconnect the standard Coding Runner reads `GET /api/v1/source/manifest` and compares its `sha256` with its local cache. For a new digest it downloads `GET /api/v1/source/archive`, verifies and extracts the ZIP, then registers the absolute `harnessSourceWorkspace` and `harnessSourceSha256`. The independent `runnerSourceWorkspace` points to the installed Runner's own source. These optional registration fields are unnecessary for device Runners without coding tools.
+`POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions and pending approvals. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
+
+`GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `registrationEnabled`, `mainbotOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
+
+## Pairing
+
+1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`) or `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names. Display the five-minute code and keep the private claim on the requesting client.
+2. A signed-in browser calls `POST /pairings/info` with `{code}` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `POST /pairings/approve` or `POST /pairings/reject`. A browser can approve only its own account. The operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
+3. The requesting client calls `POST /pairings/poll` with `{claim}`. After approval and local confirmation, call `POST /pairings/finish` with `{claim,purpose,userId}`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. A claim is single-use and bound to the approved purpose, owner and reviewing session.
+
+## Device enrollment
+
+A device is a persistent instance of a Runner implementation. Both the CLI and Desktop use `runnerType: "desktop"`. Keep the generated random device secret private. Send it in `X-Device-Secret` only during enrollment. To rotate an existing device secret, include `X-Previous-Secret`. Re-enrollment after revocation requires a fresh secret.
+
+- A signed-in app submits its full descriptor to `POST /devices/enroll` after local consent. This associates the login with the device. Account API clients can enroll a device without creating a login.
+- A terminal follows the [pairing flow](#pairing) with `purpose: "DEVICE"`. The Harness verifies that the submitted descriptor matches the reviewed metadata.
+
+The device credential authorizes `/device/*`, source synchronization and session state for assigned jobs. `POST /device/disconnect` ends the online lease. In a login session, `DELETE /devices/{id}` revokes the credential, clears its origin associations and cancels outstanding jobs. Hiding an offline device only changes discovery.
 
 ## Public chat and internal Runner chat
 
@@ -24,8 +45,6 @@ Frontends send messages to **`POST /api/v1/chat`** for every project. The sessio
 | `/api/v1/device/chat` | Registered Runner holding a claimed job | Advance the model conversation and return tool calls or an answer. Requires Runner credentials and job ownership; never enqueues another job. |
 
 Both use the same `sessionId` and stored conversation. A Runner-bound public call accepts a user message; only the authenticated Runner can return its tool results, through the internal endpoint. The server freezes the project's tool catalog for that job. A stream disconnect does not cancel the job, and multiple observers can watch the same run. Inspect saved state/history after a disconnect rather than replaying the message.
-
-This document and its OpenAPI cover the application/Runner protocol. To delegate goals to a Personal Agent instead, use the [JAgent skill and client](../skills/jagent/SKILL.md); those Agent APIs have a [separate reference](../skills/jagent/references/api.md).
 
 ## Agent resource selection
 
@@ -41,7 +60,7 @@ See [Skills and MCP](../docs/guides/skills-and-mcp.md) for a linked workflow.
 Create a session with `POST /api/v1/sessions`. Choose the execution target when creating its project:
 
 ```json
-{"title":"My project","deviceId":"runner_linux"}
+{"title":"My project","deviceId":"device_example"}
 ```
 
 Omit `deviceId` for a server-tools-only project. Use the returned `sessionId` with public `POST /api/v1/chat`:
@@ -117,12 +136,64 @@ Inspect an operation with `GET /api/v1/sessions/{id}/state`. Request cancellatio
 | HTTP status | Meaning |
 | --- | --- |
 | 400 | Invalid message, tool catalog, or result association |
-| 401 | Missing or invalid API token |
+| 401 | Missing or invalid credential |
+| 403 | The credential lacks access to this operation or job |
 | 409 | Another request is modifying the same session |
 | 413 | Request body exceeds the configured limit |
 | 503 | Service capacity is unavailable |
 
 Repeated user messages start new turns; repeated tool results are rejected. A dropped response does not prove that a request or tool failed. Check session history and business effects before retrying. Automatic request replay and exactly-once execution are not part of this protocol.
+
+## Remote runners
+
+A device runs its own native tools. It exchanges JSON messages with the Harness and can transfer [Skill archives](#agent-resource-selection), source archives and output snapshots separately. Frontends always use the server APIs, whether hosted on the server or client machine.
+
+1. [Enroll the device](#device-enrollment), then send its full descriptor to `POST /api/v1/device/register` on startup and reconnect. Include the stable `deviceId`, `runnerType`, name and one or more tools. Set `workspaces: true` when the implementation supports project directories. The Harness derives the owner and device from its credential.
+2. The client [creates a session and sends a user message](#submit-a-user-message). Set `deviceId` and optionally `workspacePath` and `enabledTools` at creation. Omit `enabledTools` to select all registered tools or send `[]` to disable local tools. Sessions with the same `projectId` share these settings. Use `GET /api/v1/projects/{projectId}` to inspect them and `PUT /api/v1/projects/{projectId}/tools` to change tools for future runs.
+3. Poll `GET /api/v1/device/poll` continuously, including while executing jobs. Each response waits up to 25 seconds and can contain one job, cancellation requests and a workspace lookup. Poll again immediately.
+4. The Runner sends the job’s initial request and subsequent tool results to `POST /api/v1/device/chat`. The server checks device, claim and session ownership and uses the job's frozen tool catalog.
+5. Send local tool start and end events to `POST /api/v1/device/events`. Report the terminal `ChatResponse` to `POST /api/v1/device/complete`.
+
+### Polling and capacity
+
+Use `?activeRun=<comma-separated-runIds>&availableSlots=<freeSlots>` to report all active runs and remaining capacity. The Harness skips those runs. With zero slots it still delivers cancellations and directory lookups. Omitting `availableSlots` prevents new assignments while a run is active. The Node.js Runner sends `availableSlots=1` to accept one more job on each poll.
+
+Validate the assigned directory and run only the tools selected for this job. There is no per-call approval exchange.
+
+### Workspaces
+
+A workspace-capable Runner may advertise `workspaceRoot`, an absolute path on its own machine. When a project omits `workspacePath`, the server allocates `workspaceRoot/user/<projectId>` or `workspaceRoot/agents/<agentId>/<projectId>`. The Node SDK's `LocalWorkspaces` creates these managed directories on first execution; an explicit workspace must already exist. Other language Runners can implement the same convention. Runners without a default root continue to require explicit directories.
+
+The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=...`. The server places a `workspaceRequest` (`requestId`, `path`) in the runner's next poll. The runner performs a read-only lookup and posts a `WorkspaceListing` to `POST /api/v1/device/workspaces/result`, with its secret. An empty path lists the runner user's home. Native absolute paths are preserved, including Windows paths. Results contain `path`, `parent`, filesystem `roots`, child `directories`, and `truncated`; failures use `error`. The browser request times out after 10 seconds. This optional lookup requires no model call, persistent job, or inbound port.
+
+### Interruptions and recovery
+
+Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Subscribe to future SSE events at `GET /api/v1/runs/{runId}/events`; obtain saved history from session details. Existing `POST /api/v1/runs/{runId}/stop` also flags the remote job for cancellation.
+
+A `CLAIMED` job stays assigned across disconnects. Journal acceptance and results locally so a repeated `runId` cannot repeat a tool action. Completion reports may be retried. For an interrupted job with pending results, inspect local effects, reopen the claim with `POST /api/v1/device/runs/{runId}/recover` and submit saved results through `POST /api/v1/device/chat`.
+
+### Device details and visibility
+
+- `GET /api/v1/devices` lists devices. `GET /api/v1/devices/{id}` returns one device’s tools, diagnostics and source paths.
+- `PUT /api/v1/devices/{id}/visibility` with `{"hidden":true}` hides an unused offline device. List hidden devices with `?includeHidden=true`. Send `{"hidden":false}` to restore one. Existing Projects and Agents keep their device IDs. A hidden device can also return by registering again with its original identity.
+- During registration, `description`, `platform` and `capabilities` help clients select a device. A Runner with `workspaces=false` can expose tools without filesystem paths. Offline jobs wait for reconnection.
+- Send `version`, `buildRevision` and `protocolVersion` on registration and reconnect. Missing or null values mean unknown. The wire protocol version (`"1"` for `/api/v1`) is independent of the product version. Polling only refreshes the heartbeat.
+
+## Desktop Runner source discovery
+
+On registration or reconnect the standard Desktop Runner reads `GET /api/v1/source/manifest` and compares its `sha256` with its local cache. For a new digest it downloads `GET /api/v1/source/archive`, verifies and extracts the ZIP, replaces `sources/current` when idle, then registers the absolute `harnessSourceWorkspace` and `harnessSourceSha256`. The independent `runnerSourceWorkspace` points to the installed Runner's own source. These optional registration fields are unnecessary for device Runners without coding tools.
+
+## Large tool outputs
+
+A job advertising `outputLimitBytes` accepts raw tool output at `POST /api/v1/device/runs/{run}/outputs/{digest}`. The Runner authenticates and journals the SHA-256 reference before reporting the result. The Harness verifies the digest and scopes each snapshot to its user and session. A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
+
+## Model selection and image results
+
+`GET /api/v1/models` returns model configuration with credentials masked; `POST /api/v1/models` saves it using its `revision`. `POST /api/v1/models/{id}/test` checks a saved connection. Connection fields match `harness.model.*`, including temperature, timeout and streaming options. The catalog includes `defaultModelId` and read-only `source` (`environment` or `saved`). Saved configuration takes priority over the environment. Capability metadata describes accepted inputs, strengths and limitations; see [schema.json](schema.json).
+
+A public chat can set `modelId`; omitting it selects the current default. Neither Project nor personal Agent conversations have a model-selection tool. The caller selects a model before submission; personal Agents can pass along a user-requested model when delegating work. The selected configuration stays fixed for the run. Runners preserve the assigned request and cannot override it. Tool messages may contain an `images` array in the same format as user attachments. Preserve it when journaling and returning results. The server retains originals and adapts unsupported input types for the selected provider.
+
+A completed `ChatResponse` may include `attachmentIds` for images selected in the final answer. Each reference identifies a stored message and a one-based image index **in that session**. A Runner preserves these IDs on job completion; it does not resend image bytes in the completion receipt. Web clients display the final assistant message’s `images` from session history.
 
 ## Validate protocol fixtures
 
@@ -131,61 +202,4 @@ npm ci --prefix protocol
 npm test --prefix protocol
 ```
 
-These tests check the request, response, and event fixtures against the JSON Schema.
-
-## Remote runners
-
-Runner dispatch is an optional layer around the conversation API. Runners ship with native tool implementations; only JSON descriptors, messages and results cross the network. Frontends always use the server APIs, whether hosted on the server or client machine.
-
-1. [Enroll the device](#device-enrollment), then send its full descriptor to `POST /api/v1/device/register` on startup and reconnect. Include the stable `deviceId`, `runnerType`, name and one or more tools. Set `workspaces: true` when the implementation supports project directories. The Harness derives the owner and device from its credential.
-2. Create a session with `deviceId`, optional `workspacePath`, and `enabledTools`. Omit `enabledTools` to select all registered tools; send `[]` to disable local tools. A new project stores these settings. Further sessions with the same `projectId` inherit them. `GET /api/v1/projects/{projectId}` reads settings; `PUT /api/v1/projects/{projectId}/tools` changes `enabledTools` for future runs. Submit one user message to the public `POST /api/v1/chat` endpoint. The server assigns a `runId` if omitted, queues the conversation for its Runner, and returns the terminal result as JSON or streams progress over SSE.
-3. The runner calls `GET /api/v1/device/poll`. The response waits up to 25 seconds for work. Immediately poll again after a response. Include `?activeRun=<comma-separated-runIds>&availableSlots=<freeSlots>` to report all locally active runs and remaining capacity. Each response contains at most one job, excluding the reported active runs, and may also contain cancellations and directory lookups. With `availableSlots=0`, polling still delivers cancellations and directory lookups but assigns no new work. Keep polling while jobs execute on separate workers. The Node.js Runner has no fixed conversation limit and always sends `availableSlots=1` to accept the next job; this value does not limit the total number of active runs. If `availableSlots` is omitted, legacy single-job behavior applies: an active run prevents another assignment. Each job carries its project's workspace and frozen tool catalog; validate the directory on the runner and execute only the selected tools, with Full access and no approval exchange.
-4. Send the job's initial request and subsequent tool results to `POST /api/v1/device/chat`. The server checks device, claim and session ownership and uses the job's frozen tool catalog.
-5. Report local tool start/end events to `POST /api/v1/device/events`; model events already originate on the server. Report the terminal ChatResponse to `POST /api/v1/device/complete`.
-
-A workspace-capable Runner may advertise `workspaceRoot`, an absolute path on its own machine. When a project omits `workspacePath`, the server allocates `workspaceRoot/user/<projectId>` or `workspaceRoot/agents/<agentId>/<projectId>`. The Node SDK's `LocalWorkspaces` creates these managed directories on first execution; an explicit workspace must already exist. Other language Runners can implement the same convention. Runners without a default root continue to require explicit directories.
-
-The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=...`. The server places a `workspaceRequest` (`requestId`, `path`) in the runner's next poll. The runner performs a read-only lookup and posts a `WorkspaceListing` to `POST /api/v1/device/workspaces/result`, with its secret. An empty path lists the runner user's home. Native absolute paths are preserved, including Windows paths. Results contain `path`, `parent`, filesystem `roots`, child `directories`, and `truncated`; failures use `error`. The browser request times out after 10 seconds. This optional lookup requires no model call, persistent job, or inbound port.
-
-Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Subscribe to future SSE events at `GET /api/v1/runs/{runId}/events`; obtain saved history from session details. Existing `POST /api/v1/runs/{runId}/stop` also flags the remote job for cancellation.
-
-CLAIMED jobs remain assigned across disconnects. Receiving the same runId is not permission to execute it again: a runner must retain its local acceptance and result journal. Completion reports can be retried. An interrupted dispatch with pending tool results can be explicitly reopened at `POST /api/v1/device/runs/{runId}/recover`; only after inspecting local effects should the runner submit saved results through the normal chat API. This reopens dispatch ownership, not the Agent Harness loop.
-
-Tools are built into each runner. The Harness has no tool download or installation API. Node.js tools implement `ToolDefinition` and the client SDK's `AgentRunner` handles dispatch; another runtime implements equivalent native interfaces and the same wire messages without MCP. The Harness handles Skill reads and MCP activation. Local scripts run through enabled Runner tools.
-
-## Model selection and image results
-
-`GET /api/v1/models` returns model configuration with credentials masked; `POST /api/v1/models` saves it using its `revision`. `POST /api/v1/models/{id}/test` checks a saved connection. Connection fields match `harness.model.*`, including temperature, timeout and streaming options. The catalog includes `defaultModelId` and read-only `source` (`environment` or `saved`). Saved configuration takes priority over the environment. Capability metadata describes accepted inputs, strengths and limitations; see [schema.json](schema.json).
-
-A public chat can set `modelId`; omitting it selects the current default. Neither Project nor personal Agent conversations have a model-selection tool. The caller selects a model before submission; personal Agents can pass along a user-requested model when delegating work. The selected configuration stays fixed for the run. Runners preserve the assigned request and cannot override it. Tool messages may contain an `images` array in the same format as user attachments. Preserve it when journaling and returning results. The server retains originals and adapts unsupported input types for the selected provider.
-
-Runner registration optionally includes `description`, `platform` and string `capabilities`. These support environment discovery and do not grant permissions or install tools. A Runner with `workspaces=false` can expose device APIs without filesystem paths. Offline jobs remain queued until the Runner reconnects; native mobile clients must handle OS permissions and lifecycle separately.
-
-Directory reads use `GET /api/v1/devices` for summaries and `GET /api/v1/devices/{id}` for one terminal’s complete tool catalog, diagnostics and source paths. An unused offline Runner can be removed from discovery with `PUT /api/v1/device/visibility` and `{"hidden":true}`. Query `?includeHidden=true` to manage removed Runners, or send `{"hidden":false}` to restore one. Existing Project and Agent bindings retain their IDs. New work is rejected until the Runner is restored or successfully registers again with its original identity.
-
-Registration also accepts optional `version` (Runner application version), `buildRevision` (commit or build identifier), and `protocolVersion` (`"1"` for the `/api/v1` wire API, independent of the product version). These diagnostic fields are persisted and returned by registration and the single-Runner detail endpoint. Supply them on each registration/reconnect; polling only refreshes the heartbeat and does not resend immutable build data. Missing or null values mean unknown, including when an older Runner re-registers an existing identity. Unknown protocol versions are reported as diagnostics, not used as a new compatibility gate. Older Runners remain supported.
-
-## Personal browser access
-
-`POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions and pending approvals. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
-
-`GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `mainbotOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
-
-## Pairing
-
-1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`) or `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names. Display the five-minute code and keep the private claim on the requesting client.
-2. A signed-in browser posts `{code}` to `/pairings/info` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `/pairings/approve` or `/pairings/reject`. A browser can approve only its own account. The operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
-3. The requesting client posts `{claim}` to `/pairings/poll`. After approval and local confirmation, post `{claim,purpose,userId}` to `/pairings/finish`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. A claim is single-use and bound to the approved purpose, owner and reviewing session.
-
-## Device enrollment
-
-A device is a persistent instance of a Runner implementation. Both the CLI and Desktop use `runnerType: "desktop"`. Keep the generated random device secret private. Send it in `X-Device-Secret` only during enrollment. To rotate an existing device secret, include `X-Previous-Secret`. Re-enrollment after revocation requires a fresh secret.
-
-- A signed-in app submits its full descriptor to `POST /devices/enroll` after local consent. This associates the login with the device. Account API clients can enroll a device without creating a login.
-- A terminal follows the [pairing flow](#pairing) with `purpose: "DEVICE"`. The Harness verifies that the submitted descriptor matches the reviewed metadata.
-
-The device credential authorizes `/device/*`, source synchronization and session state for assigned jobs. `POST /device/disconnect` ends the online lease. In a login session, `DELETE /devices/{id}` revokes the credential, clears its origin associations and cancels outstanding jobs. Hiding an offline device only changes discovery.
-
-A completed `ChatResponse` may include `attachmentIds` for images selected in the final answer. Each reference identifies a stored message and a one-based image index **in that session**. A Runner preserves these IDs on job completion; it does not resend image bytes in the completion receipt. Web clients display the final assistant message’s `images` from session history.
-
-A job advertising `outputLimitBytes` accepts raw tool output at `POST /api/v1/device/runs/{run}/outputs/{digest}`. The Runner authenticates and journals the SHA-256 reference before reporting the result. The Harness verifies the digest and scopes each snapshot to its user and session. A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
+The tests validate request, response and event fixtures against JSON Schema. They also check that the device, pairing and sign-in operations in this guide match OpenAPI.

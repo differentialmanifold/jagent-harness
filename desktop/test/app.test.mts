@@ -13,7 +13,7 @@ import { _electron } from 'playwright-core'
 
 const binary = process.env.JAGENT_TEST_SERVER_BINARY
 
-test('Desktop signs in, runs a local file tool over SSE, then disconnects on quit',
+test('Desktop supports pairing, local tools, session management and self-registration',
   { skip: !binary, timeout: 60000 }, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'jagent desktop '))
     const credentials = join(dir, 'user.env')
@@ -66,7 +66,7 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
     })
     const token = parseEnv(await readFile(credentials, 'utf8')).JAGENT_USER_TOKEN
     const password = 'some testing password'
-    const signIn = async (enable: boolean, first = false) => {
+    const signIn = async (enable: boolean, method: 'pair' | 'password' | 'register' = 'password') => {
       const setup = await app!.firstWindow()
       await app!.evaluate(({ dialog }, answer) => {
         dialog.showMessageBox = async () => ({ response: answer, checkboxChecked: false })
@@ -75,9 +75,10 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
       await setup.getByRole('button', { name: 'Continue' }).click()
       const login = await opened
       const closed = login.waitForEvent('close', { timeout: 15000 })
-      if (first) {
+      if (method === 'pair') {
         await login.getByRole('button', { name: 'Sign in with pairing' }).click()
         const code = await login.locator('.pairing-code').innerText()
+        assert.doesNotMatch(await login.locator('body').innerText(), /users approve|Harness host/)
         await promisify(execFile)(resolve(binary!), ['--server', server, '--admin-token-file',
           join(dir, 'operator.token'), 'users', 'approve', code, '--yes'], { cwd: dir })
         await login.getByRole('button', { name: 'Confirm sign-in' }).click()
@@ -85,6 +86,12 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
         await login.getByLabel('New password').fill(password)
         await login.getByLabel('Confirm password').fill(password)
         await login.getByRole('button', { name: 'Save password' }).click()
+      } else if (method === 'register') {
+        await login.getByRole('button', { name: 'Create account' }).click()
+        await login.getByLabel('Username').fill('new-account')
+        await login.getByLabel('Password', { exact: true }).fill(password)
+        await login.getByLabel('Confirm password').fill(password)
+        await login.getByRole('button', { name: 'Create account' }).click()
       } else {
         await login.getByLabel('Username').fill('tester')
         await login.getByLabel('Password', { exact: true }).fill(password)
@@ -94,7 +101,7 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
       return setup
     }
     app = await launch()
-    const setup = await signIn(true, true)
+    const setup = await signIn(true, 'pair')
     const page = app.windows().find(w => w !== setup) || await app.waitForEvent('window', { timeout: 15000 })
       .catch(async error => { throw new Error(error.message + ': ' + await setup.locator('output').textContent()) })
     await page.locator('.app-shell').waitFor({ timeout: 10000 })
@@ -158,6 +165,14 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
         await ui.locator('.el-message-box').getByRole('button', { name: 'Sign out' }).click()
         await closed
         assert.equal(await start.getByLabel('Harness address').inputValue(), server)
+        await signIn(false, 'register')
+        const registered = app.windows().find(w => w !== start) || await app.waitForEvent('window')
+        await registered.locator('.app-shell').waitFor()
+        const account = await registered.evaluate(async () => (await (await fetch('/api/v1/access/status')).json()).user)
+        assert.equal(account.username, 'new-account')
+        assert.match(account.userId, /^user_/)
+        assert.equal(account.hasPassword, true)
+        assert.deepEqual(await registered.evaluate(async () => (await fetch('/api/v1/devices')).json()), [])
         await app.close()
         app = undefined
         break
@@ -194,6 +209,15 @@ test('Desktop signs in, runs a local file tool over SSE, then disconnects on qui
         await ui.getByText('Edited in Agent configuration', { exact: true }).first().waitFor()
         await ui.getByText('System Settings', { exact: true }).first().click()
         await ui.locator('.configuration-navigation').waitFor()
+        for (const label of ['My Devices', 'Login Sessions']) {
+          const button = ui.getByRole('button', { name: label, exact: true })
+          assert.ok(await button.evaluate(b => {
+            const text = b.querySelector('span')!
+            const range = document.createRange()
+            range.selectNodeContents(text)
+            return range.getClientRects().length === 1 && text.scrollWidth <= text.clientWidth
+          }), label)
+        }
         assert.equal(await ui.locator('.configuration-navigation').getByText(/Skills|MCP/).count(), 0)
         await ui.locator('.app-shell > header').getByText('Projects', { exact: true }).click()
         await ui.locator('.project-view-tabs').getByText('Configuration').click()

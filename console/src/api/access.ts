@@ -9,7 +9,7 @@ export interface Account {
 }
 
 export function accessStatus() {
-  return request<{ user?: Account; insecure: boolean; originDeviceId?: string }>('/api/v1/access/status', { cache: 'no-store' })
+  return request<{ user?: Account; registrationEnabled: boolean; insecure: boolean; originDeviceId?: string }>('/api/v1/access/status', { cache: 'no-store' })
 }
 
 export function post<T = unknown>(path: string, data: object) {

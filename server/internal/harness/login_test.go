@@ -112,3 +112,52 @@ func TestPasswordLimits(t *testing.T) {
 		t.Fatal("expected a limit per username")
 	}
 }
+
+func TestSelfRegistration(t *testing.T) {
+	t.Setenv("JAGENT_REGISTRATION_ENABLED", "")
+	d := deviceTest{newAuthFixture(t), t}
+	if d.request("GET", "access/status", nil, nil, 200)["registrationEnabled"] != true {
+		t.Fatal("missing registration option")
+	}
+	const path = "access/register"
+	const password = "first long passphrase"
+	for _, name := range []string{"LOCAL", "user_other", "x"} {
+		d.request("POST", path, nil, obj{"username": name, "password": password}, 400)
+	}
+	d.request("POST", path, nil, obj{"username": "alice", "password": "short"}, 400)
+	account := obj{"username": "Alice", "password": password}
+	d.request("POST", path, map[string]string{"Origin": "https://other.example"}, account, 403)
+	d.request("POST", path, d.browser("local"), account, 409)
+	first := d.signIn(path, account)
+	user := d.request("GET", "access/status", first, nil, 200)["user"].(map[string]any)
+	id := user["userId"].(string)
+	if !strings.HasPrefix(id, "user_") || user["username"] != "alice" || user["hasPassword"] != true || user["canSetup"] == true {
+		t.Fatal(user)
+	}
+	d.request("GET", "admin/users", first, nil, 401)
+	d.request("POST", "access/setup", first, account, 403)
+	account["username"] = "alice"
+	d.request("POST", path, nil, account, 409)
+	second := d.signIn("access/login", account)
+	if d.request("GET", "access/status", second, nil, 200)["user"].(map[string]any)["userId"] != id {
+		t.Fatal("login changed user")
+	}
+	cfg := obj{"url": "https://example.org", "headers": obj{"Authorization": "Bearer ${HOST_TOKEN}"}}
+	d.request("POST", "mcp/test", first, obj{"name": "test", "config": cfg}, 400)
+	content := jsonString(obj{"mcpServers": obj{"test": cfg}})
+	if _, err := parseMCP(id, content); err == nil {
+		t.Fatal("new account could use host credentials")
+	}
+	if _, err := parseMCP("local", content); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRegistrationDisabled(t *testing.T) {
+	t.Setenv("JAGENT_REGISTRATION_ENABLED", "false")
+	d := deviceTest{newAuthFixture(t), t}
+	if d.request("GET", "access/status", nil, nil, 200)["registrationEnabled"] != false {
+		t.Fatal("registration advertised when disabled")
+	}
+	d.request("POST", "access/register", nil, obj{"username": "alice", "password": "first long passphrase"}, 403)
+}

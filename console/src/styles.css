@@ -2930,6 +2930,13 @@ dd {
   }
 }
 
+@media (min-width: 761px) and (max-width: 980px) {
+  .app-shell:has(.system-settings) {
+    display: grid;
+    min-height: 0;
+  }
+}
+
 @media (max-width: 760px) {
   .configuration-shell {
     grid-template-columns: minmax(0, 1fr);

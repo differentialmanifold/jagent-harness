@@ -25,7 +25,7 @@ npm run build --prefix desktop
 npm test --prefix desktop
 ```
 
-Run the checks relevant to a change during development; CI runs the full build on pull requests. Publication is a separate action described in [Releasing](docs/releasing.md).
+Run the checks relevant to your change during development. CI runs the full build on pull requests. Publication is a separate action described in [Releasing](docs/releasing.md).
 
 ## TypeScript
 
@@ -40,34 +40,30 @@ Node runs the standalone `.mts` files and tests directly. Use erasable syntax, t
 | `sdk/node/` | npm CLI, Runner SDK and native coding tools |
 | `server/` | Go HTTP server, model runtime, orchestration and persistence |
 | `console/` | Vue frontend. Shared session and stream logic lives in `src/chat/`, project actions in `src/composables/` and views in `src/components/` |
-| `desktop/` | Electron app that packages the Console and runs the local Coding Runner. [Build and integration tests](desktop/README.md#development-and-tests) |
+| `desktop/` | Electron app that packages the Console and runs the optional Desktop Runner. [Build and integration tests](desktop/README.md#development-and-tests) |
 | `protocol/` | HTTP/JSON contract, schemas and conformance tests |
 | `skills/jagent/` | Distributable external Agent Skill and client |
 | `scripts/` | Cross-platform startup and release packaging |
 
 ## Where documentation belongs
 
-Keep one authoritative explanation for each subject; link to it from other entry points.
+Keep one explanation for each task. Other pages should link to it.
 
-| Document | Owns | Does not need |
-| --- | --- | --- |
-| Root READMEs | Purpose, architecture, main capabilities, shortest demo and navigation | Exhaustive settings or implementation history |
-| `QUICK_START.md` | First run, launchers/manual startup, demo environment settings and startup troubleshooting | Detailed feature tutorials |
-| `docs/README.md` and its translation | Task-oriented directory of guides and references | Copies of those guides |
-| `docs/guides/<feature>.md` | How a user achieves an outcome, where to click, what to observe | Code-level change logs or migrations |
-| Component `README.md` | Deployment, extension APIs and component-specific settings | General Console feature instructions |
-| `protocol/` | Application/Runner wire contracts and fixtures | Personal Agent tutorials |
-| `skills/jagent/` | Installed external Agent workflow and HTTP/SDK reference | Links that require the rest of this repository |
-| `docs/releasing.md` | Publication procedure and release artifacts | Day-to-day development instructions |
-
-The standalone application is in `server/`. Put guided examples in `docs/guides/`.
+| When changing… | Update… |
+| --- | --- |
+| How the product fits together | [English overview](README.md) and [Chinese overview](README.zh-CN.md), including the architecture diagrams |
+| First launch, model setup or startup defaults | [Quick start](QUICK_START.md), [launcher guide](scripts/README.md) and [.env.example](.env.example) as applicable |
+| A Console workflow or Agent capability | The guide for that task in [the documentation index](docs/README.md) |
+| Deployment, recovery or extensions | The owning component’s README, such as [Harness](server/README.md), [Console](console/README.md), [Desktop](desktop/README.md) or [Runner](sdk/node/README.md) |
+| Application or Runner APIs | [Protocol](protocol/README.md), OpenAPI, JSON Schema and affected fixtures |
+| External Agent integration | The [distributable Skill](skills/jagent/SKILL.md) and [API reference](skills/jagent/references/api.md). Keep them usable outside this repository |
+| Release commands or artifacts | [Releasing](docs/releasing.md) |
 
 ## Document a feature with its implementation
 
-1. Update the existing guide for that capability. Add a new guide only when it serves a distinct user task, and link it from the documentation index.
-2. Start with the outcome and prerequisites, show the shortest useful procedure, then explain the expected result and relevant limitations. Match the actual UI labels, routes and defaults.
-3. Update the owning reference when configuration or APIs change. Link there instead of copying the same table into a tutorial. Change README or Quick start only if the introduction or first-run experience changes.
-4. Keep existing English/Chinese counterparts aligned. Use `name.md` and `name.zh-CN.md` with reciprocal language links; a new English-only guide can be linked from both indexes and identified as English.
-5. Check relative links and heading anchors after moving files. Keep paths relative for GitHub browsing. Try changed commands where practical; documentation-only moves do not need model calls or a full application build.
+1. **Find the user task.** Update the owning page in the same change. For a new task, add a guide under `docs/guides/` and link it from the [English](docs/README.md) and [Chinese](docs/README.zh-CN.md) indexes. Internal changes with no visible effect need no documentation edits.
+2. **Walk the shortest path.** State the outcome, prerequisites, steps and observable result. Match UI labels, commands, API fields and defaults to the code. Label planned features explicitly. Remove superseded instructions and avoid hard-coded package versions in examples.
+3. **Check related entry points.** Update existing `.zh-CN.md` translations with the English page. Link each translation back to its counterpart. When changing Agent behavior, also check the [built-in help](server/internal/harness/builtin/personal/skills/jagent-help/SKILL.md) and tool descriptions.
+4. **Verify.** Try the changed workflow, preview diagrams and run `node --test scripts/lib/docs.test.mts` from the root with Node.js 22.18+. In the pull request, link the affected pages or explain why documentation is unchanged.
 
-Guides use English by default and start with a link back to the documentation index. Keep headings stable, use short sections, and describe current behavior rather than the sequence of past refactors. Remove superseded explanations instead of retaining multiple competing versions.
+The documentation tests also run in CI through `npm test --prefix scripts`. They check local inline Markdown links, images, heading anchors, guide discovery and reciprocal translation links. For changes to device, sign-in or pairing routes, run `npm test --prefix protocol` to compare the guide with OpenAPI. Review external links, rendering, translations and workflow accuracy manually.

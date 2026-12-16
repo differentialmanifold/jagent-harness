@@ -82,6 +82,39 @@ func passwordMatches(password, hash string) bool {
 	return subtle.ConstantTimeCompare(derive(password, raw[:16]), raw[16:]) == 1 && valid
 }
 
+func validatePassword(password string) error {
+	if n := utf8.RuneCountInString(password); n < 15 || n > 256 {
+		return invalid("Use 15–256 characters for the password")
+	}
+	return nil
+}
+
+func (s *Server) registerAccount(c *request) (any, error) {
+	if !s.registrationEnabled {
+		return nil, fail(403, "REGISTRATION_DISABLED", "Registration is disabled on this Harness")
+	}
+	var b struct{ Username, Password string }
+	if err := c.body(&b); err != nil {
+		return nil, err
+	}
+	name, err := username(b.Username, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePassword(b.Password); err != nil {
+		return nil, err
+	}
+	if !s.passwords.acquire(c.RemoteAddr, name) {
+		return nil, tooManyPasswords()
+	}
+	defer s.passwords.release()
+	hash := hashPassword(b.Password)
+	return s.startSession(c, func(tx *sql.Tx) (string, bool, error) {
+		u, err := insertUser(c.Context(), tx, name, name, hash)
+		return u.ID, false, err
+	})
+}
+
 func (s *Server) login(c *request) (any, error) {
 	var b struct{ Username, Password string }
 	if err := c.body(&b); err != nil {
@@ -131,8 +164,8 @@ func (s *Server) updatePassword(c *request) (any, error) {
 			return nil, err
 		}
 	}
-	if n := utf8.RuneCountInString(b.Password); n < 15 || n > 256 {
-		return nil, invalid("Use 15–256 characters for the password")
+	if err := validatePassword(b.Password); err != nil {
+		return nil, err
 	}
 	if !s.passwords.acquire(c.RemoteAddr, name) {
 		return nil, tooManyPasswords()

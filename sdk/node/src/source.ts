@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs'
-import { lstat, mkdir, mkdtemp, realpath, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fromBufferPromise } from 'yauzl'
@@ -43,27 +43,64 @@ async function unpack(bytes: Buffer, directory: string, signal: AbortSignal, ski
   }
 }
 
-export async function syncSource(http: SourceClient, cache: string, signal: AbortSignal) {
-  const manifest = await http.request('source/manifest', undefined, signal, 5000)
-  if (typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256))
-    throw new Error('Invalid Harness source manifest')
-  const directory = join(cache, manifest.sha256)
-  const exists = await lstat(directory).catch(error => {
+const buildDigest = /^[a-f0-9]{64}$/
+const marker = '.jagent-source-sha256'
+
+async function sourceVersion(path: string) {
+  const entry = await lstat(path).catch(error => {
     if (!missing(error)) throw error
   })
-  if (!exists) {
-    await mkdir(cache, { recursive: true, mode: 0o700 })
+  if (!entry) return
+  if (!entry.isDirectory()) throw new Error('Invalid source cache directory')
+  const version = await readFile(join(path, marker), 'utf8')
+  if (!buildDigest.test(version)) throw new Error('Invalid source cache marker')
+  return version
+}
+
+// The Runner holds the journal lease. Publish only a fully verified tree and
+// recover the last good copy if interrupted between the two renames.
+export async function syncSource(http: SourceClient, cache: string, signal: AbortSignal) {
+  await mkdir(cache, { recursive: true, mode: 0o700 })
+  if (!(await lstat(cache)).isDirectory()) throw new Error('Invalid source cache directory')
+  const directory = join(cache, 'current')
+  const previous = join(cache, '.previous')
+  let installed = await sourceVersion(directory)
+  const backup = await sourceVersion(previous)
+  if (backup && !installed) {
+    await rename(previous, directory)
+    installed = backup
+  } else if (backup) await rm(previous, { recursive: true })
+
+  const { sha256 } = await http.request('source/manifest', undefined, signal, 5000)
+  if (typeof sha256 !== 'string' || !buildDigest.test(sha256)) throw new Error('Invalid Harness source manifest')
+  if (installed !== sha256) {
     const staging = await mkdtemp(join(cache, '.extract-'))
     try {
       const bytes = await http.download('source/archive', maxArchive, signal)
-      if (digest(bytes) !== manifest.sha256) throw new Error('Harness source checksum mismatch')
+      if (digest(bytes) !== sha256) throw new Error('Harness source checksum mismatch')
       await unpack(bytes, staging, signal)
-      await rename(staging, directory)
+      await writeFile(join(staging, marker), sha256, { flag: 'wx', mode: 0o400 })
+      signal.throwIfAborted()
+      if (installed) await rename(directory, previous)
+      try {
+        await rename(staging, directory)
+      } catch (error) {
+        if (installed) await rename(previous, directory)
+        throw error
+      }
+      // A crash during cleanup can leave a partial extraction, never a partial backup.
+      if (installed) await rename(previous, staging)
     } finally {
       await rm(staging, { recursive: true, force: true })
     }
-  } else if (!exists.isDirectory()) throw new Error('Invalid source cache directory')
-  return { harnessSourceWorkspace: await realpath(directory), harnessSourceSha256: manifest.sha256 }
+  }
+
+  // Older Runners used a separate directory for every build.
+  for (const entry of await readdir(cache, { withFileTypes: true })) {
+    if (entry.isDirectory() && (buildDigest.test(entry.name) || /^\.extract-[a-zA-Z0-9]{6}$/.test(entry.name)))
+      await rm(join(cache, entry.name), { recursive: true })
+  }
+  return { harnessSourceWorkspace: await realpath(directory), harnessSourceSha256: sha256 }
 }
 
 // One private tree per active run. Stage and verify all files before making
