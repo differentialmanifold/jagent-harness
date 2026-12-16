@@ -100,12 +100,12 @@ export class Harness {
   async download(path: string, limit: number, signal: AbortSignal) {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(30000)])
     const res = await this.exchange(path, undefined, 'application/zip', timeout)
-    if (!res.body) throw new Error('Missing source archive body')
+    if (!res.body) throw new Error('Missing archive body')
     const chunks: Buffer[] = []
     let length = 0
     for await (const chunk of Readable.fromWeb(res.body)) {
       length += chunk.length
-      if (length > limit) throw new Error('Source archive is too large')
+      if (length > limit) throw new Error('Archive is too large')
       chunks.push(chunk)
     }
     return Buffer.concat(chunks, length)

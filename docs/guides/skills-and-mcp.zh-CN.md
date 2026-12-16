@@ -10,8 +10,8 @@
 
 进入 **Agents → 选择 Agent → Configuration → Skills & MCP**。
 
-- **Availability** 列出系统、共享和私有资源。关闭开关后，该 Agent 的目录会隐藏对应资源，后续派发和已有授权下的新调用都会受限。依赖缺失、被关闭或存在循环时，上层 Skill 也不可用。两个浏览器 Skill 默认可选，需要在 Project 中启用 **bash**。mainbot 的管理手册仅供其自身查阅。
-- **Skill files** 可创建或编辑私有的 `skills/<name>/SKILL.md`。也可以让 Agent 通过 `skills save` 保存已验证的方法。在 **System Settings → Agent defaults** 中可为多个 Agent 共享 Skill 包和 MCP 服务。
+- **Availability** 列出内置资源和当前 Agent 的资源。关闭开关后，该 Agent 的目录会隐藏对应资源，后续派发和已有授权下的新调用都会受限。依赖缺失、被关闭或存在循环时，上层 Skill 也不可用。两个浏览器 Skill 默认可选，需要在 Project 中启用 **bash**。mainbot 的管理手册仅供其自身查阅。
+- **Skill files** 提供文件树，可创建和编辑 `skills/<name>/SKILL.md` 及配套文件，导入 ZIP，或导出该 Agent 的自定义文件。内置 Skill 只读。也可以让 Agent 通过 `skills save` 保存已验证的方法。
 - **MCP servers** 可添加私有服务、填写简短的 `description`、测试连接并限制可用工具。用户也可以要求 Agent 通过 `mcp add` 注册新地址。凭据和已有服务的变更请在控制台管理，避免把密钥发到聊天中。
 
 Agent 根据名称、说明、依赖和已缓存的工具信息做选择。规划时无需连接 MCP 服务或加载 Skill 正文。Agent 可用 `skills read` 查阅和维护文件，只有 Project 能激活关联工具。
@@ -37,7 +37,21 @@ Agent 打开 Project 会话后，可以在调用 `projects` 时按需填写资�
 
 每次发送都会替换该会话的选择。后续任务仍需要的资源应再次列出，省略全部三个字段会清空 Agent 的授权。选择变化后需要重新加载 Skill。配置变更会影响后续请求和调用，无法抹除历史记录或中止已经开始的操作。
 
-显式的 Project 配置优先。用户直接创建的 Project 还会继承 **Project defaults**。Agent 所属的 Project 使用本次派发选择和项目自身配置。共享的 Project 指令对两类项目都生效。
+Project 保留自己的指令、工具选择和可选的 MCP 配置。同名 MCP 服务优先采用项目配置。Agent 按会话选择 Skill。系统设置中的 Agent 和 Project 默认项只保留共享指令。
+
+## 运行随 Skill 提供的脚本
+
+建议在 `SKILL.md` 中简要列出相对路径、所需工具和运行命令。例如，Skill 中有 `skills/reports/scripts/run.py` 和 `skills/reports/data/template.txt` 时，在 Project 启用 Bash，并在清单中写明以下命令。
+
+```sh
+python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"
+```
+
+Harness 保存原始文件。执行本地工具前，Runner 下载选中的 Skill 及其依赖，校验压缩包，并将目录结构完整保留在本次运行的私有临时目录中。脚本应根据自身位置查找数据，将结果写入项目工作区。运行结束后 Runner 清理临时目录。下载文件不会自动执行脚本或安装依赖，设备上需要有对应的解释器。
+
+- 单个文件支持最多 32 MiB 的 UTF-8 文本。导入的 ZIP 最多包含 2,048 项，解压后总计不超过 32 MiB，同时受服务器请求大小限制。请排除二进制文件、虚拟环境和依赖缓存。
+- Project 可通过 `skill` 阅读文档。16 KiB 以内且未超出项目输出预算的文档直接返回。大文档、`scripts/` 内的文件和代码文件会返回输出引用。需要时用 `tool_output` 按关键词或字节偏移量读取指定片段。默认每页最多 4 KiB，原文件保持完整。
+- 旧的全局和项目 Skill、全局 MCP 配置不再生效。可将原始 ZIP 导入目标 Agent。
 
 ## 关联 Skill 和 MCP
 

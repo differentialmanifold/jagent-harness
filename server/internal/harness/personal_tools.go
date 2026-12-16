@@ -64,7 +64,11 @@ func (s *Server) personalPrompt(ctx context.Context, owner string, j job) ([]mod
 			tools = append(tools, model.Tool{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
 		}
 	}
-	text := fmt.Sprintf("%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nKnowledge revision: %d.\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
+	defaults, err := s.files(ctx, owner, "agent-global")
+	if err != nil {
+		return nil, "", err
+	}
+	text := fmt.Sprintf("%s\n%s\n%s\nPersonal Agent: %s (%s).\n%s\nPurpose: %s\nInstructions:\n%s\nKnowledge revision: %d.\nCurrent conversation: %s. Current time: %s. Tasks: %s", base, instructions, defaults["AGENTS.md"].Content, p.Name, p.ID, binding, p.Description, p.Instructions, p.Revision, j.Request.Session, time.Now().Format(time.RFC3339), jsonString(taskList))
 	catalog, err := s.resourceCatalog(ctx, owner, p.ID)
 	if err != nil {
 		return nil, "", err
@@ -134,7 +138,10 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 			}
 			var content any
 			if f, ok := files[path]; ok {
-				content = f.Content
+				content, err = skillContent(owner, j, f)
+				if err != nil {
+					return nil, err
+				}
 			}
 			return obj{"path": path, "revision": p.Revision, "content": content}, nil
 		}

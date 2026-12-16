@@ -16,26 +16,20 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
-func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[string]file, error) {
-	all, err := s.files(ctx, owner, "agent-global", false)
+func (s *Server) agentFiles(ctx context.Context, owner, agent string, manifestsOnly bool) (map[string]file, error) {
+	all, err := s.readFiles(ctx, owner, "agent/"+agent, manifestsOnly)
 	if err != nil {
 		return nil, err
 	}
-	for name, f := range all {
-		f.Source = "agent-global"
-		all[name] = f
+	maps.Copy(all, codingSkills)
+	if agent == mainbot {
+		maps.Copy(all, personalSkills)
 	}
-	for path, f := range codingSkills {
-		if _, ok := all[path]; !ok {
-			all[path] = f
-		}
+	if manifestsOnly {
+		maps.DeleteFunc(all, func(p string, _ file) bool { return !strings.HasSuffix(p, "/SKILL.md") })
+		return all, nil
 	}
 	if agent == mainbot {
-		for path, f := range personalSkills {
-			if _, ok := all[path]; !ok {
-				all[path] = f
-			}
-		}
 		p := "skills/jagent-help/references/environment.json"
 		e := obj{"harnessVersion": s.Source.Version, "harnessRevision": s.Source.Revision, "repository": "https://github.com/differentialmanifold/jagent-harness"}
 		var id string
@@ -58,13 +52,6 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string) (map[strin
 			return nil, err
 		}
 		all[p] = file{Path: p, Media: "application/json", Content: jsonString(e), Source: "builtin"}
-	}
-	own, err := s.files(ctx, owner, "agent/"+agent, false)
-	if err != nil {
-		return nil, err
-	}
-	for p, f := range own {
-		all[p] = f
 	}
 	return all, nil
 }
@@ -162,8 +149,14 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		afterEntry = next
 	case strings.HasPrefix(action, "skills."):
 		path, err = normalized(str(a, "path"))
-		if err != nil || !strings.HasPrefix(path, "skills/") || !editable(path) {
+		if err != nil || !skillPath(path) || !portableSkillPath(path) {
 			return invalid("Invalid skill path")
+		}
+		manifest := "skills/" + skillName(path) + "/SKILL.md"
+		_, system := codingSkills[manifest]
+		_, handbook := personalSkills[manifest]
+		if system || agent == mainbot && handbook {
+			return invalid("Built-in Skills are read-only")
 		}
 		if origin != "USER" {
 			if err := checkSkillEdit(ctx, tx, owner, agent, path); err != nil {
@@ -184,15 +177,8 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 			}
 			_, err = tx.ExecContext(ctx, "DELETE FROM harness_knowledge WHERE owner=$1 AND scope=$2 AND path=$3", owner, "agent/"+agent, path)
 		case "skills.patch", "skills.save":
-			if origin == "REVIEW" && action == "skills.save" {
-				var inherited bool
-				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_knowledge WHERE owner=$1 AND scope='agent-global' AND path=$2)", owner, path).Scan(&inherited); err != nil {
-					return err
-				}
-				_, handbook := personalSkills[path]
-				if _, system := codingSkills[path]; before != nil || inherited || system || agent == mainbot && handbook {
-					return invalid("Review may only patch a previously read skill or create a new manifest")
-				}
+			if origin == "REVIEW" && action == "skills.save" && before != nil {
+				return invalid("Review may only patch a previously read skill or create a new manifest")
 			}
 			if action == "skills.patch" {
 				search := str(a, "oldText")
@@ -201,8 +187,11 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 				}
 				value = strings.Replace(previous, search, value, 1)
 			}
-			if value == "" || len([]rune(value)) > 40000 {
-				return invalid("Invalid skill content")
+			if len(value) > maxSkillBytes || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+				return invalid("Skill files must be UTF-8 text up to 32 MiB")
+			}
+			if strings.HasSuffix(path, "/SKILL.md") && strings.TrimSpace(value) == "" {
+				return invalid("SKILL.md cannot be empty")
 			}
 			after = &value
 			err = writeFile(ctx, tx, owner, "agent/"+agent, path, value, "")
@@ -248,18 +237,14 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 	return err
 }
 func agentSkillInfo(f file) obj {
-	source := f.Source
-	if source == "custom" {
-		source = "agent"
+	info := f.view(false)
+	if f.Source == "custom" {
+		info["source"] = "agent"
 	}
-	var updated any
-	if f.Updated > 0 {
-		updated = stamp(f.Updated)
-	}
-	return obj{"path": f.Path, "source": source, "readOnly": source != "agent", "updatedAt": updated}
+	return info
 }
 func (s *Server) availableSkills(ctx context.Context, owner, agent string) ([]obj, error) {
-	files, err := s.agentFiles(ctx, owner, agent)
+	files, err := s.agentFiles(ctx, owner, agent, false)
 	if err != nil {
 		return nil, err
 	}
@@ -299,8 +284,12 @@ func (s *Server) agentKnowledgeRoutes() {
 		}
 		return obj{"entries": entries[:min(len(entries), pageSize)], "injectedMemory": insights, "hasMore": len(entries) > pageSize, "revision": p.Revision}, err
 	})
+	s.personalRoute("POST "+base+"/skills", s.saveSkillFiles)
+	s.personalRoute("POST "+base+"/skills/import", s.importSkills)
+	s.personalRoute("GET "+base+"/skills/export", s.exportSkills)
 	s.personalRoute("GET "+base+"/skills", func(c *request, p agentProfile) (any, error) {
-		return s.availableSkills(c.Context(), c.id(), p.ID)
+		files, err := s.availableSkills(c.Context(), c.id(), p.ID)
+		return obj{"revision": p.Revision, "files": files}, err
 	})
 	s.personalRoute("POST "+base+"/knowledge", func(c *request, p agentProfile) (any, error) {
 		var a obj

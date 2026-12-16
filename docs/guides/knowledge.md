@@ -7,7 +7,7 @@ Every Agent in an account shares one searchable wiki. Reviewers, users and Agent
 ## Try it
 
 1. In Agent Chat, say: “Remember that I prefer small Go examples without dependencies.” Open **Knowledge → Wiki** to inspect what was saved.
-2. Complete and verify a task, then say: “Save the verified way you built and tested this example as a reusable Skill.” Open **Knowledge → Skills & learning** to read the method.
+2. Complete and verify a task, then say: “Save the verified way you built and tested this example as a reusable Skill.” Open **Configuration → Skills & MCP → Skill files** to read the method.
 3. Start another conversation and ask for a related task. Inspect the Agent’s `projects send` selection and the Project’s `skill` call to see which instructions were used. See [Skills and MCP](skills-and-mcp.md).
 
 No introductory Skill is required to enable planning or tools. Private Skills add domain methods and verified lessons; they are not automatically published to project or global scopes.
@@ -19,12 +19,12 @@ To organize a file, choose **New file** or **Edit**, enter a relative path such 
 | View | Use it to… |
 | --- | --- |
 | Knowledge → Wiki | Browse the directory tree, open a file, search by keyword, or edit a file and its path. Expand Injected memory to see shared insights |
-| Knowledge → Skills & learning | Browse private Skills and their supporting resources |
+| Configuration → Skills & MCP → Skill files | Browse private Skills and their supporting resources |
 | Learning history → View change | Compare edits, follow source conversations, or undo the latest edit to a resource |
 | Search history | Find a phrase in this Agent's own conversations and projects and read nearby evidence |
 | Review latest answered problem | Review the most recently answered problem in the selected conversation |
 
-Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. A wiki edit appears in the learning history of the Agent that made it, because that history is paged by the Agent's own revision and also lists its private Skills. Undoing it changes the shared wiki, and it is refused when any Agent has a newer edit of that same entry. Reload before saving if another edit changed the revision. Each wiki entry holds up to 24,000 characters and 16 keywords of up to 64 characters each. Each Skill file holds up to 40,000 characters.
+Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. A wiki edit appears in the learning history of the Agent that made it, because that history is paged by the Agent's own revision and also lists its private Skills. Undoing it changes the shared wiki, and it is refused when any Agent has a newer edit of that same entry. Reload before saving if another edit changed the revision. Each wiki entry holds up to 24,000 characters and 16 keywords of up to 64 characters each. See [Skill file and import limits](skills-and-mcp.md#run-a-bundled-script).
 
 History search matches literal phrases, including Chinese substrings, without an embedding service. It is useful when the relevant evidence is in another conversation or no longer in active model context. Other Agents' private history is excluded.
 

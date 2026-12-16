@@ -31,7 +31,8 @@ This document and its OpenAPI cover the application/Runner protocol. To delegate
 
 - `GET /api/v1/personal/agents/{agent}/resources` returns the user-facing Skill and MCP catalog with `enabled` and effective `available` flags. Send `PUT` to the same route with `{"kind":"skill","name":"browser-research","enabled":false}` to toggle a Skill. Use `"kind":"mcp"` for a server.
 - `GET`, `PUT` and `DELETE /api/v1/mcp/config?scope=agent&agentId={agent}` manage private configuration. The PUT body carries the serialized MCP document in `content`. Use `scope=agent-global` for shared Agent defaults.
-- The Agent’s `projects` tool accepts optional string arrays `skills`, `mcpTools` (each `server/tool`) and `mcpServers` on `action: "send"`. Each accepted send replaces only that Project session’s selection. These fields belong to the Agent tool. Runner chat and registration payloads are unchanged.
+- The Agent’s `projects` tool accepts optional string arrays `skills`, `mcpTools` (each `server/tool`) and `mcpServers` on `action: "send"`. Each accepted send replaces only that Project session’s selection.
+- When a `REQUIRES_ACTION` response includes `skillArchiveSha256`, the assigned device downloads `GET /api/v1/device/runs/{run}/skills` and verifies the ZIP digest before running tools. The server checks the current selection and active claim. Reject a mismatch. Reuse only the same digest within this run. Replace the files when the digest changes and remove them when it disappears or the run ends. Expose the temporary `skills` directory as `JAGENT_SKILLS_DIR` in Bash.
 
 See [Skills and MCP](../docs/guides/skills-and-mcp.md) for a linked workflow.
 
@@ -150,7 +151,7 @@ Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Subscribe to future SSE e
 
 CLAIMED jobs remain assigned across disconnects. Receiving the same runId is not permission to execute it again: a runner must retain its local acceptance and result journal. Completion reports can be retried. An interrupted dispatch with pending tool results can be explicitly reopened at `POST /api/v1/device/runs/{runId}/recover`; only after inspecting local effects should the runner submit saved results through the normal chat API. This reopens dispatch ownership, not the Agent Harness loop.
 
-Tools are built into each runner. The Harness has no tool download or installation API. Node.js tools implement `ToolDefinition` and the client SDK's `AgentRunner` handles dispatch; another runtime implements equivalent native interfaces and the same wire messages without MCP. Skills and other server tools execute on the Harness.
+Tools are built into each runner. The Harness has no tool download or installation API. Node.js tools implement `ToolDefinition` and the client SDK's `AgentRunner` handles dispatch; another runtime implements equivalent native interfaces and the same wire messages without MCP. The Harness handles Skill reads and MCP activation. Local scripts run through enabled Runner tools.
 
 ## Model selection and image results
 

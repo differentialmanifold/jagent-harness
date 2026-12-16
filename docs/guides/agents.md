@@ -117,7 +117,7 @@ Replies from other Agents and background project events appear as expandable pro
 
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
 - Open **Configuration → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
-- Open **Configuration → Skills & MCP** to browse built-in, shared and private Skills, with Preview and Code views for read-only files. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills; they are not shared Agent defaults. Browsing a Skill does not load it into a conversation.
+- Open **Configuration → Skills & MCP → Skill files** to browse built-in and custom Skills. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills. Browsing a file does not load it into a conversation.
 - **Configuration → Tools** selects this Agent's own server-side operations. The **Bound device** selected at creation controls where projects execute; it does not give the Agent chat direct access to every Runner tool. Configure those tools in the project's **Configuration → Tools**.
 - **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
@@ -143,7 +143,7 @@ Core planning rules are always present; no Skill must be read to enable these to
 ## Explore when ready
 
 - **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Wiki**; every Agent in the account can use it in later chats.
-- **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Knowledge → Skills & learning**.
+- **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Configuration → Skills & MCP → Skill files**.
 - **Feishu:** connect later from the Agent's **Configuration → Channels** using the [connection guide](feishu.md).
 
 See [Memory and learning](knowledge.md) for reviews and undo, or [External Agent access](external-agents.md) to submit goals from another assistant.

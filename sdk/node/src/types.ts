@@ -16,6 +16,7 @@ export interface ToolContext {
   toolCallId?: string
   toolName?: string
   workspace?: string
+  skillsDirectory?: string
 }
 export interface ToolResult {
   /** Runner journal references, never included in chat messages. */
@@ -43,6 +44,7 @@ export interface ChatRequest {
   clientInstructions?: string
 }
 export interface ChatResponse {
+  skillArchiveSha256?: string
   sessionId: string
   runId: string
   status: string

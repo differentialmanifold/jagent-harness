@@ -506,7 +506,7 @@
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. list: List available Skill descriptions. read: Read a private file and shared profile revision before editing. New files have null content. Required: path. save: Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first. Required: path, content, reason, revision. remove: Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo. Required: path, reason, revision.",
+          "description": "Choose an operation. list: List available Skill descriptions. read: Read a Skill file and profile revision before editing. Scripts and large files return tool_output references. Let Projects execute bundled scripts directly. New files have null content. Required: path. save: Create or replace a verified method or resource, as UTF-8 text. SKILL.md needs YAML name matching its directory and description. Read first. Required: path, content, reason, revision. remove: Remove a private Skill from discovery by deleting its SKILL.md. Resources and change history remain for undo. Required: path, reason, revision.",
           "enum": [
             "list",
             "read",
@@ -516,7 +516,7 @@
         },
         "path": {
           "type": "string",
-          "description": "skills/<name>/SKILL.md."
+          "description": "skills/<name>/SKILL.md or a supporting file."
         },
         "content": {
           "type": "string",
@@ -551,7 +551,7 @@
       },
       {
         "name": "read",
-        "description": "Read a private file and shared profile revision before editing. New files have null content.",
+        "description": "Read a Skill file and profile revision before editing. Scripts and large files return tool_output references. Let Projects execute bundled scripts directly. New files have null content.",
         "enabled": true,
         "disabledKeys": [
           "skills_read"
@@ -559,7 +559,7 @@
       },
       {
         "name": "save",
-        "description": "Create or replace a verified method or resource, up to 40,000 characters. SKILL.md needs YAML name matching its directory and description. Read first.",
+        "description": "Create or replace a verified method or resource, as UTF-8 text. SKILL.md needs YAML name matching its directory and description. Read first.",
         "enabled": true,
         "disabledKeys": [
           "skills_save"

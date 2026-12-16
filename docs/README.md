@@ -18,7 +18,7 @@ Your personal **mainbot** is ready when your first Runner connects. Start in its
 | Chat about code or files on a terminal | [Projects and conversations](guides/projects.md) | Projects → Chat |
 | Search the web with a browser and verify original sources | [Browser research](guides/browser-research.md) · [中文](guides/browser-research.zh-CN.md) | Agent → Configuration → Skills & MCP |
 | Browse shared Markdown files, search by keyword or inspect injected memory | [Account wiki and Dream](guides/knowledge.md#retrieval-and-dreaming) | Agents → Knowledge → Wiki |
-| Inspect reviews, undo a change or manage private Skills | [Learning history](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Skills & learning |
+| Inspect reviews or undo a change | [Learning history](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Learning history |
 | Schedule recurring work or change when Dream runs | [Cron schedules](guides/knowledge.md#scheduled-tasks) | Agents → Schedules |
 | Configure instructions, virtual files, Skills and tools | [Configuration and Skills](guides/configuration.md) | Project or Agent → Configuration; System Settings |
 | Ask mainbot to configure models or manage Console resources | [mainbot management](guides/configuration.md#ask-mainbot-to-configure-jagentharness) | mainbot → Chat |

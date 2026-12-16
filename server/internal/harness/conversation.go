@@ -148,6 +148,14 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		result.Status = "CANCELLED"
 		return result, nil
 	}
+	if err == nil && result.Status == "REQUIRES_ACTION" {
+		resources, err := s.projectResources(ctx, owner, j.Request.Session)
+		if err != nil {
+			return result, err
+		}
+		result.SkillSHA, err = skillArchiveDigest(resources.files)
+		return result, err
+	}
 	if err != nil || result.Status != "RUNNING" {
 		return result, err
 	}
@@ -372,6 +380,10 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		if len(local) > 0 {
 			result.Status = "REQUIRES_ACTION"
 			result.Tools = local
+			result.SkillSHA, err = skillArchiveDigest(resources.files)
+			if err != nil {
+				return result, err
+			}
 			err = s.event(ctx, owner, j, turn, "agent_requires_action", obj{"toolCalls": local})
 			return result, err
 		}

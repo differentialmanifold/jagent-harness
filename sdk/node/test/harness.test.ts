@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, writeFile, rm, access, realpath } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, readdir, rm, access, realpath } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,11 +37,13 @@ test(
     let contextRejections = 0
     let delegatedReviews = 0
     let delegatedSkillsSeen = false
+    let executedScript = false
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
       const { messages, tools = [] }: { messages: WireRow[]; tools?: { function: { name: string } }[] } =
         JSON.parse(Buffer.concat(chunks).toString())
+      assert.doesNotMatch(JSON.stringify(messages), /SCRIPT-BODY-ONLY/)
       const last = messages.at(-1)!,
         slow = JSON.stringify(last.content).includes('slow run')
       const device = messages.some((m) => m.role === 'user' && m.content === 'device clock')
@@ -77,6 +79,16 @@ test(
               ],
             }
       let reply: WireRow = message
+      if (last.content === 'read the delegated file with browser research available') {
+        assert.match(messages[0].content, /JAGENT_SKILLS_DIR/)
+        reply = toolCall('load_bundle', 'skill', { path: 'skills/check/SKILL.md' })
+      } else if (last.tool_call_id === 'load_bundle') {
+        assert.match(last.content, /scripts\/verify.sh/)
+        reply = toolCall('run_bundle', 'bash', { command: 'bash "$JAGENT_SKILLS_DIR/check/scripts/verify.sh"' })
+      } else if (last.tool_call_id === 'run_bundle') {
+        assert.match(last.content, /verified local tool/)
+        executedScript = true
+      }
       if (tools.some(t => t.function.name === 'projects') && messages.some(m => m.content === 'verify delegated file')) {
         const call = (id: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [
           { id, type: 'function', function: { name: 'projects', arguments: JSON.stringify(args) } }
@@ -92,7 +104,7 @@ test(
           assert.ok(!tools.some(t => t.function.name === 'skill'))
           reply = call('send_workspace', {
             action: 'send', sessionId, text: 'read the delegated file with browser research available',
-            skills: ['browser-research'],
+            skills: ['browser-research', 'check'],
           })
         } else reply = toolCall('progress', 'reply_to_user', { state: 'open', reply: 'The Runner is checking the file.' })
       }
@@ -436,6 +448,15 @@ test(
     assert.equal(repaired.answer, 'resumed original project')
     assert.equal(fullReads, 1)
     assert.equal(contextRejections, 1)
+    const skillApi = 'personal/agents/agent_mainbot/skills'
+    let { revision } = await api(skillApi)
+    for (const [file, content] of [
+      ['SKILL.md', '# Verify a file\nRun scripts/verify.sh with bash.'],
+      ['data/value.txt', 'verified local tool'],
+      ['scripts/verify.sh', '# SCRIPT-BODY-ONLY' + 'x'.repeat(160000) + '\ncat "$(dirname "$0")/../data/value.txt"\n'],
+    ]) {
+      revision = (await api(skillApi, { revision, path: 'skills/check/' + file, content })).revision
+    }
     const chats = await api('personal/agents/agent_mainbot/conversations')
     const thread =
       'personal/agents/agent_mainbot/conversations/' +
@@ -446,6 +467,9 @@ test(
       for (const row of inbox.messages) assert.notEqual(row.status, 'FAILED', row.error)
       return inbox.messages.some((row: WireRow) => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
     })
+    assert.ok(executedScript, 'the Runner executed a large Skill script with its relative data file')
+    const journal = resolve(environment.sourceWorkspace, '../..')
+    assert.deepEqual((await readdir(journal)).filter(name => name.startsWith('.skills-')), [])
     assert.ok(delegatedSkillsSeen, 'the delegated Project received the requested Skills')
     await until(() => delegatedReviews === 1)
     const reviewRows = await api('personal/agents/agent_mainbot/reviews')

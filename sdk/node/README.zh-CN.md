@@ -2,7 +2,9 @@
 
 [English](README.md) · 简体中文
 
-在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Go Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Coding 项目也能发现内置浏览器 Skills。Windows 上使用 `bash` 需要安装 Git for Windows。安装了 ripgrep 时，`find` 和 `grep` 会调用它，控制台会显示当前搜索引擎。
+在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Go Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Windows 上使用 `bash` 需要安装 Git for Windows。安装了 ripgrep 时，`find` 和 `grep` 会调用它，控制台会显示当前搜索引擎。
+
+对于 [Agent 选中的 Skill](../../docs/guides/skills-and-mcp.zh-CN.md)，`AgentRunner` 会在本次运行期间校验并准备文件。本地工具通过 `context.skillsDirectory` 访问目录。Bash 可执行 `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`。设备需要安装解释器和依赖，结果应写入工作区，Skill 临时目录会在运行结束后清理。
 
 Coding Runner 启动和重连时会校验当前 Harness 的源码，并缓存在本机身份目录下，其中包含配套的 Console 源码。npm 安装包的 `src/` 保留当前 Runner 自身的 TypeScript。mainbot 能查到这两个本地路径。Harness 升级时会选择新快照，原 Project 的目录仍可访问。Runner 通过 npm 独立升级。
 

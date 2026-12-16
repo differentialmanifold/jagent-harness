@@ -43,6 +43,7 @@ type call struct {
 	Arguments map[string]any `json:"arguments"`
 }
 type response struct {
+	SkillSHA    string        `json:"skillArchiveSha256,omitempty"`
 	Problem     *problemReply `json:"-"`
 	Session     string        `json:"sessionId"`
 	Run         string        `json:"runId"`
@@ -89,6 +90,7 @@ func initial(j job, status string) response {
 	return response{Session: j.Request.Session, Run: j.Request.Run, Status: status, Tools: []call{}}
 }
 func (s *Server) runRoutes() {
+	s.route("GET /device/runs/{run}/skills", deviceOnly, s.runnerSkills)
 	s.route("POST /device/runs/{run}/outputs/{digest}", deviceOnly, s.uploadOutput)
 	s.route("POST /chat", business, s.submit)
 	s.route("POST /device/chat", deviceOnly, s.runnerChat)

@@ -46,7 +46,7 @@
           <span class="mcp-status-dot" :class="server.status" aria-hidden="true"></span>
           <span class="mcp-server-row-text">
             <strong>{{ server.name }}</strong>
-            <small>{{ server.source }} · {{ statusLabel(server.status) }}</small>
+            <small>{{ statusLabel(server.status) }}</small>
           </span>
           <span class="mcp-tool-count">{{ server.tools.length }}</span>
         </button>
@@ -62,9 +62,8 @@
                 <el-tag size="small" :type="statusType(selectedServer.status)">
                   {{ statusLabel(selectedServer.status) }}
                 </el-tag>
-                <el-tag size="small">{{ selectedServer.source }}</el-tag>
               </div>
-              <p v-if="!scope.startsWith('agent') && selectedServer.config.description">{{ selectedServer.config.description }}</p>
+              <p v-if="scope === 'project' && selectedServer.config.description">{{ selectedServer.config.description }}</p>
               <p>{{ selectedServer.config.url }}</p>
             </div>
             <div class="mcp-detail-actions">
@@ -84,14 +83,11 @@
             </div>
           </header>
 
-          <section v-if="scope.startsWith('agent')" class="mcp-detail-section">
+          <section v-if="scope === 'agent'" class="mcp-detail-section">
             <h4>Agent catalog description</h4>
             <el-input v-model="serverDescriptionDraft" aria-label="Agent catalog description"
               type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" maxlength="1024"
               placeholder="Describe when a Project should use this server. Leave out credentials." />
-            <p v-if="scope === 'agent' && selectedServer.source === 'agent-global'">
-              Saving these settings creates a private override for this Agent.
-            </p>
           </section>
           <dl class="mcp-properties">
             <div><dt>Transport</dt><dd>{{ selectedServer.config.transport }}</dd></div>
@@ -100,17 +96,12 @@
             <div><dt>Request idle timeout</dt><dd>{{ selectedServer.config.requestTimeoutSeconds }}s</dd></div>
             <div><dt>Tool loading</dt><dd>
               <el-select v-model="serverExposureDraft" aria-label="MCP tool loading mode">
-                <el-option :label="scope.startsWith('agent') ? 'On dispatch' : 'Always available'" value="eager" />
+                <el-option :label="scope === 'agent' ? 'On dispatch' : 'Always available'" value="eager" />
                 <el-option label="Load with skill" value="on_skill" />
               </el-select>
             </dd></div>
             <div><dt>Enabled</dt><dd>{{ serverEnabledDraft ? 'Yes' : 'No' }}</dd></div>
           </dl>
-
-          <section v-if="selectedServer.overriddenSources.length" class="mcp-detail-section">
-            <h4>Overrides</h4>
-            <p>{{ selectedServer.overriddenSources.join(', ') }}</p>
-          </section>
 
           <section v-if="selectedServer.error" class="mcp-detail-section mcp-server-error">
             <h4>Connection error</h4>
@@ -251,8 +242,8 @@ const props = defineProps({
   sessionId: { type: String, default: '' },
   scope: {
     type: String,
-    default: 'global',
-    validator: (value) => typeof value === 'string' && ['global', 'agent-global', 'agent', 'project'].includes(value)
+    required: true,
+    validator: (value) => typeof value === 'string' && ['agent', 'project'].includes(value)
   }
 })
 
@@ -300,7 +291,7 @@ const jsonPlaceholder = JSON.stringify({
 const selectedServer = computed(() => servers.value.find((server) => server.name === selectedName.value) || null)
 const availableCount = computed(() => servers.value.filter((server) => server.status === 'available').length)
 const hasDatabaseConfig = computed(() => databaseConfig.value !== null)
-const scopeLabel = computed(() => props.scope === 'agent' ? 'Agent' : props.scope === 'project' ? 'project' : props.scope === 'agent-global' ? 'Agent defaults' : 'Project defaults')
+const scopeLabel = computed(() => props.scope === 'agent' ? 'Agent' : 'project')
 const availableToolDetails = computed(() => {
   const details = new Map<string, Metadata>()
   for (const tool of selectedServer.value?.toolDetails || []) {

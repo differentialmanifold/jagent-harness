@@ -135,15 +135,15 @@
             <SchedulesPanel v-if="tab === 'schedules'" :key="selectedId" :agent-id="selectedId" />
           </el-tab-pane>
           <el-tab-pane label="Knowledge" name="learning">
-            <el-tabs v-model="knowledgeTab" :before-leave="beforeKnowledgeTabLeave">
+            <el-tabs v-model="knowledgeTab">
               <el-tab-pane label="Wiki" name="wiki">
                 <WikiPanel v-if="tab === 'learning' && knowledgeTab === 'wiki'" :key="selectedId"
                   :agent-id="selectedId" @saved="knowledgeSaved" />
               </el-tab-pane>
-              <el-tab-pane label="Skills & learning" name="skills">
+              <el-tab-pane v-for="item in historyTabs" :key="item.name" :label="item.label" :name="item.name">
                 <AgentLearningPanel
-                  ref="learningPanelRef"
-                  v-if="tab === 'learning' && knowledgeTab === 'skills'"
+                  v-if="tab === 'learning' && knowledgeTab === item.name"
+                  :mode="item.name"
                   :key="selectedId"
                   :agent-id="selectedId"
                   :conversation-id="sessionId"
@@ -224,7 +224,6 @@
                   ref="configurationSkillsRef"
                   :key="selectedId"
                   :agent-id="selectedId"
-                  :revision="selected.revision"
                   @saved="knowledgeSaved"
                 />
               </el-tab-pane>
@@ -298,14 +297,13 @@ import { errorText, request } from "../api/http.ts";
 
 const internalLabels: Record<string, string> = { dream: "Dreaming", review: "Learning review", recovery: "Context recovery" };
 const emit = defineEmits(["open-project"]);
-const learningPanelRef = ref<EditorPanel | null>(null);
+const historyTabs = [
+  { name: "changes", label: "Learning history" },
+  { name: "search", label: "Search history" },
+];
 const configurationSkillsRef = ref<EditorPanel | null>(null);
 async function beforeTabLeave(_next: string | number, previous: string | number) {
-  const panel = previous === "learning" ? learningPanelRef : configurationSkillsRef;
-  return (await panel.value?.beforeLeave?.()) !== false;
-}
-async function beforeKnowledgeTabLeave(_next: string | number, previous: string | number) {
-  return previous !== "skills" || (await learningPanelRef.value?.beforeLeave?.()) !== false;
+  return previous !== "settings" || (await configurationSkillsRef.value?.beforeLeave?.()) !== false;
 }
 async function beforeConfigTabLeave(_next: string | number, previous: string | number) {
   return previous !== "skills" || (await configurationSkillsRef.value?.beforeLeave?.()) !== false;
@@ -362,7 +360,6 @@ async function chooseAgent(id: string) {
   if (agent) await selectAgent(agent);
 }
 async function beforeLeave() {
-  if ((await learningPanelRef.value?.beforeLeave?.()) === false) return false;
   if ((await configurationSkillsRef.value?.beforeLeave?.()) === false) return false;
   if (!profile.value || JSON.stringify(profile.value) === lastProfile)
     return true;

@@ -18,7 +18,7 @@
 | 在终端的代码和文件上开展工作 | [项目与会话](guides/projects.md) | Projects → Chat |
 | 用浏览器检索并核实原文 | [浏览器检索](guides/browser-research.zh-CN.md) | Agent → Configuration → Skills & MCP |
 | 浏览共享 Markdown 文件、搜索关键词或查看注入记忆 | [账户 Wiki 与 Dream](guides/knowledge.md#retrieval-and-dreaming) | Agents → Knowledge → Wiki |
-| 查看评审、撤销修改或管理私有 Skill | [学习历史](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Skills & learning |
+| 查看评审或撤销修改 | [学习历史](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Learning history |
 | 创建定时任务或调整 Dream 执行时间 | [Cron 计划](guides/knowledge.md#scheduled-tasks) | Agents → Schedules |
 | 配置指引、虚拟文件、Skills 和工具 | [配置与 Skills](guides/configuration.md) | Project / Agent → Configuration；System Settings |
 | 让 mainbot 配置模型、管理 Console 资源 | [mainbot 管理能力（英文）](guides/configuration.md#ask-mainbot-to-configure-jagentharness) | mainbot → Chat |

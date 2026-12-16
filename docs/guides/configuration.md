@@ -8,14 +8,14 @@ Configure the Project or Agent where the behavior is needed. Use System Settings
 
 | Scope | What belongs here | Console entry |
 | --- | --- | --- |
-| Project defaults | Shared instructions and default Skills and MCP servers for user-created Projects | System Settings → Project defaults |
-| One Project | That project's instructions, Skills, MCP configuration and enabled tools | Project → Configuration |
-| Agent defaults | Shared instructions and resources for Agent catalogs | System Settings → Agent defaults |
+| Project defaults | Shared Project instructions | System Settings → Project defaults |
+| One Project | Its instructions, MCP servers and enabled tools | Project → Configuration |
+| Agent defaults | Shared Agent instructions | System Settings → Agent defaults |
 | One Agent | Its instructions, tool operations, bound Runner and channels | Agent → Configuration |
-| One Agent | Select system, shared and private resources for dispatch | Agent → Configuration → Skills & MCP |
-| Agent knowledge | The account wiki, this Agent's private Skills and learned changes | Agent → Knowledge |
+| One Agent | Manage Skill files, MCP servers and availability | Agent → Configuration → Skills & MCP |
+| Agent knowledge | The account wiki, learning history and search | Agent → Knowledge |
 
-Project and Agent defaults are separate. An Agent's private knowledge does not automatically become configuration for the Projects it creates; it passes requirements to those Projects through their conversations.
+The Agent selects Skills and MCP tools when sending work to a Project. Each Project chat has its own selection.
 
 ## Models and execution environments
 
@@ -39,7 +39,7 @@ You can ask mainbot to make supported Console changes directly. For example:
 
 > Add model `<provider-model-name>` as “Image reader”, using the same provider, endpoint and stored key as `<existing-model-name>`. Enable image input, keep my current default, and test the connection.
 
-Use actual model names and declare image support only for a model that supports it. mainbot can also update an Agent's instructions, rename a conversation, change a project's selected Runner tools, or install a text Skill in project or Agent defaults.
+Use actual model names and declare image support only for a model that supports it. mainbot can also update an Agent's instructions, rename a conversation, change a project's selected Runner tools, or save a Skill for an Agent.
 
 mainbot's `harness` tool discovers operation schemas on demand and calls the same business services as Console. Available resources are:
 
@@ -49,7 +49,7 @@ mainbot's `harness` tool discovers operation schemas on demand and calls the sam
 | Agents | Profiles, tools, task viewing, conversations, private knowledge and undo |
 | Projects | List/inspect sessions, create/rename/delete sessions, select Runner tools |
 | Devices | Discover terminals, inspect one machine, browse directories, remove or restore an unused Runner |
-| Knowledge | Read/write/remove Instructions and text Skill files in project/default scopes |
+| Knowledge | Read, write or remove shared and Project-specific instructions |
 
 Changes stay inside the current user's space and appear through the existing Console interfaces. Other Agents and project conversations do not receive `harness`; they can delegate support requests to mainbot. It is listed under mainbot's **Configuration → Tools** and can be disabled there.
 
@@ -59,9 +59,9 @@ The supported operations are explicit, not a general HTTP proxy. Existing MCP co
 
 ## Instructions and virtual files
 
-Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions are appended to the shared project rules; same-name project Skills and MCP servers override their defaults. Agent-owned Projects receive the resources selected on each `projects send` plus explicit Project settings. Only user-created Projects inherit default Project Skills and MCP servers. An Agent's own **Configuration → General → Instructions** adds guidance for that Agent.
+Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions follow the shared Project rules. **Configuration → General & instructions** adds guidance for a specific Agent.
 
-Instructions, Skills and supporting resources in the Console belong to the server's scoped virtual file storage. In the SQLite demo they are persisted by the server; they are not files in the Runner's workspace. Editing a Skill here does not write to a checked-out repository. The Runner's `read`, `write` and shell tools operate on its real local files.
+The Harness stores instructions and Skill bundles. At execution time the Runner stages the selected folders outside the repository. See [Run a bundled script](skills-and-mcp.md#run-a-bundled-script) for the directory layout and file limits.
 
 ## Understand tools and Skills
 
@@ -69,7 +69,7 @@ Instructions, Skills and supporting resources in the Console belong to the serve
 
 **Skills describe reusable methods.** Their names and descriptions allow discovery; the Agent selects relevant Skills on dispatch and the Project reads the full instructions when useful. A Skill does not install tools or grant execution permissions. Core Agent planning rules and tool schemas do not depend on loading a Skill first.
 
-To add a Skill to a Project or a defaults scope, open its **Skills** page and import a ZIP. Supported layouts include:
+Open **Agents → Configuration → Skills & MCP → Skill files → Import zip**. The importer accepts these layouts.
 
 ```text
 skills/my-skill/SKILL.md     A bundle with a skills directory
@@ -77,7 +77,7 @@ my-skill/SKILL.md            A single skill directory
 SKILL.md                    A skill at the archive root
 ```
 
-Include YAML `name` and `description` in `SKILL.md`. Resources keep their paths relative to that file. For a root-level archive, the declared name (or archive name if absent) determines the destination directory. For Agent-private methods, use **Configuration → Skills & MCP → Skill files** or ask the Agent to save a verified method; see [Memory and learning](knowledge.md).
+Include YAML `name` and `description` in `SKILL.md`. Resources keep their paths relative to that file. For a root-level archive, the declared name (or archive name if absent) determines the destination directory.
 
 MCP servers can provide business tools eagerly or after a Skill declares and loads them. See [Skills and MCP](skills-and-mcp.md) for configuration, `tool_dependencies` and a complete example.
 

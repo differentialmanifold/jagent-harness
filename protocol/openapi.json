@@ -612,6 +612,46 @@
         ]
       }
     },
+    "/device/runs/{run}/skills": {
+      "get": {
+        "operationId": "downloadRunnerSkills",
+        "summary": "Download Skill folders selected for this active Project run",
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "device": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selected files under skills/",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid device credential"
+          },
+          "403": {
+            "description": "This device has no active claim on the run"
+          }
+        }
+      }
+    },
     "/runs/{run}/events": {
       "get": {
         "operationId": "watchRunnerJob",
