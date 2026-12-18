@@ -73,3 +73,31 @@ test('a switched or stopped stream cannot update the current chat or report it m
   sources[1].emit('event', { ...start, sessionId: 'b' })
   assert.equal(b.running, false)
 })
+
+test('response recovery discards the partial draft and replays only the accepted answer', t => {
+  const sources = mockStreams(t)
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  const state = createSessionRuntimeState('a')
+  observer.observe(state)
+  const turn = { ...start, turnId: 't' }
+  const events = [
+    start,
+    { ...turn, type: 'turn_start' },
+    { ...turn, type: 'message_start' },
+    { ...turn, type: 'model_retry', payload: { code: 'MODEL_OUTPUT_TRUNCATED', resetOutput: true, nextAttempt: 2, maxAttempts: 3 } },
+    { ...turn, type: 'message_start' },
+    { ...turn, type: 'message_end', payload: { message: { messageId: 'reply', runId: 'job', turnId: 't', role: 'assistant', content: 'Done' } } },
+    { ...turn, type: 'agent_end' },
+  ].map((event, i) => ({ ...event, eventId: String(i) }))
+  events.slice(0, 3).forEach(event => sources[0].emit('event', event))
+  state.messages[0].content = 'unfinished answer'
+  state.pendingReasoningDelta = 'pending reasoning'
+  events.slice(3).forEach(event => sources[0].emit('event', event))
+  assert.equal(state.pendingReasoningDelta, '')
+  assert.equal(state.running, false)
+  const expected = ['The model reached its output limit. Requesting a shorter response. Attempt 2 of 3.', 'Done']
+  assert.deepEqual(state.messages.map(m => m.content), expected)
+  sources[0].emit('snapshot', { events })
+  assert.deepEqual(state.messages.map(m => m.content), expected)
+  observer.stop()
+})

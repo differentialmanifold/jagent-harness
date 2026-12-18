@@ -122,6 +122,13 @@ func providerConfig() (model.Client, error) {
 		cfg.Attempts = 1
 	}
 	cfg.Window = settings["JAGENT_CONTEXT_WINDOW_TOKENS"]
+	if raw := os.Getenv("JAGENT_MODEL_MAX_COMPLETION_TOKENS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n >= cfg.Window {
+			return model.Client{}, errors.New("JAGENT_MODEL_MAX_COMPLETION_TOKENS must be positive and smaller than the context window")
+		}
+		cfg.MaxCompletionTokens = n
+	}
 	cfg.InitialDelay = time.Duration(settings["JAGENT_MODEL_RETRY_INITIAL_DELAY_MILLIS"]) * time.Millisecond
 	cfg.MaxDelay = time.Duration(settings["JAGENT_MODEL_RETRY_MAX_DELAY_MILLIS"]) * time.Millisecond
 	if v := os.Getenv("JAGENT_TEMPERATURE"); v != "" {

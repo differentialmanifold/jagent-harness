@@ -33,6 +33,7 @@ test(
     const dir = await mkdtemp(join(tmpdir(), 'jagent-node-e2e-'))
     const firstChat = deferred<void>()
     const personalCalls: string[] = []
+    let corrections = 0
     let fullReads = 0
     let contextRejections = 0
     let delegatedReviews = 0
@@ -79,6 +80,16 @@ test(
               ],
             }
       let reply: WireRow = message
+      if (messages.some(m => m.content === 'recover a tool batch')) {
+        if (last.role === 'user') {
+          reply = toolCall('rejected', 'write', { path: 'rejected.txt', content: 'must not run' })
+          reply.tool_calls.push({ id: 'broken', type: 'function', function: { name: 'read', arguments: '{"path":' } })
+        } else if (last.role === 'system') {
+          corrections++
+          assert.match(last.content, /JSON object/)
+          reply = toolCall('corrected', 'read', { path: 'example.txt' })
+        }
+      }
       if (last.content === 'read the delegated file with browser research available') {
         assert.match(messages[0].content, /JAGENT_SKILLS_DIR/)
         reply = toolCall('load_bundle', 'skill', { path: 'skills/check/SKILL.md' })
@@ -425,6 +436,14 @@ test(
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
     assert.deepEqual(ctx.skills, [], 'ordinary coding sessions have no implicit browser Skills')
     await writeFile(join(dir, 'example.txt'), 'verified local tool')
+    const correctionSession = await api('sessions', { title: 'Correction', deviceId: runner.deviceId, workspacePath: dir })
+    const corrected = await api('chat', {
+      sessionId: correctionSession.sessionId,
+      messages: [{ role: 'user', content: 'recover a tool batch' }],
+    })
+    assert.match(corrected.answer, /verified local tool/)
+    assert.equal(corrections, 1)
+    await assert.rejects(access(join(dir, 'rejected.txt')), { code: 'ENOENT' })
     const snapshotSession = await api('sessions', {
       title: 'Snapshot',
       projectName: 'Snapshot',

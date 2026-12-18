@@ -91,6 +91,15 @@
                 :min="1024"
                 :max="10000000"
             /></el-form-item>
+            <el-form-item label="Output token limit"
+              ><el-input-number
+                v-model="model.maxCompletionTokens"
+                :min="1"
+                :max="model.contextWindowTokens - 1"
+                :precision="0"
+                :value-on-clear="null"
+                placeholder="Provider default"
+            /></el-form-item>
             <el-form-item label="Idle timeout (seconds)"
               ><el-input-number
                 v-model="model.timeoutSeconds"

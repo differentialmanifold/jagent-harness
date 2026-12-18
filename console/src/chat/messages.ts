@@ -97,32 +97,20 @@ export function appendLocalErrorMessage(state: SessionState, message: string, ru
 }
 
 export function appendModelRetryMessage(event: AgentEvent, payload: Metadata, state: SessionState) {
-  const attempt = payload.nextAttempt || payload.attempt || '?'
-  const maxAttempts = payload.maxAttempts || '?'
-  const delay = typeof payload.delayMillis === 'number' && payload.delayMillis > 0
-    ? ` in ${formatDelay(payload.delayMillis)}`
-    : ''
-  const lines = [
-    `Model request failed. Retrying attempt ${attempt} of ${maxAttempts}${delay}.`
-  ]
-  if (payload.error) {
-    lines.push(`Original error: ${payload.error}`)
-  }
+  const reason = payload.code === 'MODEL_OUTPUT_TRUNCATED'
+    ? 'The model reached its output limit. Requesting a shorter response.'
+    : 'The model sent invalid tool arguments. Requesting a correction.'
   state.messages.push({
     messageId: `model-retry:${event.eventId || Date.now()}`,
     sessionId: event.sessionId,
     createdAt: event.createdAt,
     role: 'status',
-    content: lines.join('\n'),
+    runId: event.runId,
+    turnId: event.turnId,
+    content: `${reason} Attempt ${payload.nextAttempt} of ${payload.maxAttempts}.`,
     kind: 'model-retry'
   })
   markMessagesChanged(state)
-}
-
-function formatDelay(delayMillis: number) {
-  if (delayMillis < 1000) return `${delayMillis}ms`
-  const seconds = delayMillis / 1000
-  return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`
 }
 
 export function appendStreamingText(event: AgentEvent, payload: Metadata, state: SessionState) {

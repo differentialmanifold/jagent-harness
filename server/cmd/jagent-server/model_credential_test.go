@@ -82,3 +82,26 @@ func TestModelCredentialPath(t *testing.T) {
 	t.Setenv("JAGENT_MODEL_AUTH_EXEC", "")
 	check("")
 }
+
+func TestOutputTokenLimit(t *testing.T) {
+	t.Setenv("JAGENT_MODEL_AUTH_EXEC", "")
+	t.Setenv("JAGENT_CONTEXT_WINDOW_TOKENS", "4096")
+	for _, raw := range []string{"", "1024", "0", "-1", "invalid", "4096"} {
+		t.Setenv("JAGENT_MODEL_MAX_COMPLETION_TOKENS", raw)
+		c, err := providerConfig()
+		switch raw {
+		case "":
+			if err != nil || c.Config.MaxCompletionTokens != 0 {
+				t.Fatal(raw, err)
+			}
+		case "1024":
+			if err != nil || c.Config.AvailableInputTokens() != 3072 {
+				t.Fatal(raw, err)
+			}
+		default:
+			if err == nil {
+				t.Fatalf("accepted output limit %s", raw)
+			}
+		}
+	}
+}

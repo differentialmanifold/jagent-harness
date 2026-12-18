@@ -187,6 +187,7 @@ export interface Model {
   capabilities: string[]
   description: string
   contextWindowTokens: number
+  maxCompletionTokens?: number | null
   temperature: number | null
   timeoutSeconds: number
   streamEnabled: boolean

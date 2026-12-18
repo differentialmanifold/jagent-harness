@@ -93,7 +93,7 @@
             "description": "Capacity exhausted"
           }
         },
-        "description": "Public user message submission. Accepts exactly one user message, sessionId, optional runId and stream. The server selects execution from project configuration. Runner-bound projects dispatch to their assigned Runner; server-only projects execute on the server. Tool results, clientTools and clientInstructions are rejected here. JSON waits for the terminal result; SSE streams progress. No automatic replay or idempotency is provided.",
+        "description": "A model_retry event before completion replaces the current draft without replaying previous tools. See the model-retry fixture in the protocol guide.",
         "tags": [
           "Public conversation API"
         ]
@@ -467,6 +467,9 @@
           },
           "503": {
             "description": "Capacity exhausted"
+          },
+          "502": {
+            "description": "Model failure. After two corrective attempts the error code identifies truncation, invalid tool JSON or an invalid argument type."
           }
         },
         "requestBody": {
@@ -479,7 +482,7 @@
             }
           }
         },
-        "description": "Only the authenticated device holding this job can submit tool results. Each request uses the frozen tool catalog.",
+        "description": "A model_retry event before completion replaces the current draft without replaying previous tools. See the model-retry fixture in the protocol guide.",
         "tags": [
           "Internal Runner protocol"
         ],

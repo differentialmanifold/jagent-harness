@@ -227,7 +227,7 @@ func submitDream(ctx context.Context, client model.Client, insights string, docs
 }
 func synthesize(ctx context.Context, client model.Client, insights string, docs []wiki.Entry, instruction string) ([]wiki.Entry, dreamResult, error) {
 	fits := func(batch []wiki.Entry) bool {
-		return model.CheckBudget(dreamMessages(insights, batch, instruction), []model.Tool{dreamTool}, client.Config.Window) == nil
+		return client.Config.CheckBudget(dreamMessages(insights, batch, instruction), []model.Tool{dreamTool}) == nil
 	}
 	for len(docs) > 1 && !fits(docs) {
 		docs = docs[:(len(docs)+1)/2]

@@ -93,7 +93,7 @@ func TestCompactionCountsReasoningBeforePreflight(t *testing.T) {
 	if err != nil || len(ms) != 21 || calls != 1 {
 		t.Fatalf("compaction: %d messages, %d summaries, %v", len(ms), calls, err)
 	}
-	if err := model.CheckBudget(ms, nil, client.Config.Window); err != nil {
+	if err := client.Config.CheckBudget(ms, nil); err != nil {
 		t.Fatal(err)
 	}
 }

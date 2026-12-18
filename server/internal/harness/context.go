@@ -124,7 +124,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 	}
 	p := s.compaction
 	messages := contextMessages(system, summary, recent, client.Config.Images)
-	threshold := min(int(float64(client.Config.Window)*p.threshold), model.AvailableInputTokens(client.Config.Window))
+	threshold := min(int(float64(client.Config.Window)*p.threshold), client.Config.AvailableInputTokens())
 	cut := len(recent) - p.recent
 	// Retain the assistant call batch whenever the retained suffix begins with a tool result.
 	for cut > 0 && recent[cut].message.Role == "tool" {
@@ -281,12 +281,36 @@ func (s *Server) failureStreak(ctx context.Context, owner, session string) (int,
 	}
 	return streak, rows.Err()
 }
-func (s *Server) recordFailure(ctx context.Context, owner string, j job, turn, message string) error {
+
+func responseDetails(issue *model.ResponseError) obj {
+	details := obj{"code": issue.Code, "error": issue.Error(), "finishReason": issue.FinishReason}
+	if issue.ToolName != "" {
+		details["toolName"], details["argumentBytes"] = issue.ToolName, issue.ArgumentBytes
+	}
+	if issue.Offset > 0 {
+		details["jsonOffset"] = issue.Offset
+	}
+	if issue.Usage != nil {
+		details["outputTokens"] = issue.Usage.Completion
+	}
+	return details
+}
+
+func (s *Server) recordFailure(ctx context.Context, owner string, j job, turn string, cause error) error {
+	metadata := obj{}
+	var issue *model.ResponseError
+	if errors.As(cause, &issue) {
+		metadata = responseDetails(issue)
+	}
+	metadata["kind"] = "model_failure"
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE harness_message_meta SET visible=false WHERE owner=$1 AND turn=$2 AND role='user' AND NOT EXISTS(SELECT 1 FROM harness_message_meta WHERE owner=$1 AND turn=$2 AND role='assistant')`, owner, turn)
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, owner, j, turn, model.Message{Role: "assistant", Content: message}, obj{"stopReason": "failed", "metadata": obj{"kind": "model_failure"}})
+		if err := record(ctx, tx, owner, j, turn, model.Message{Role: "assistant", Content: cause.Error()}, obj{"stopReason": "failed", "metadata": metadata}); err != nil {
+			return err
+		}
+		return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "turn_end", obj{"status": "failed"})
 	})
 }

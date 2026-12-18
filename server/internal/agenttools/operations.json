@@ -60,6 +60,10 @@
               "type" : "integer",
               "description" : "Context window size."
             },
+            "maxCompletionTokens" : {
+              "type" : "integer",
+              "description" : "Optional provider output limit below contextWindowTokens. Set to 0 to restore the provider default."
+            },
             "temperature" : {
               "type" : "number",
               "description" : "Sampling temperature; null uses the provider default.",
@@ -153,6 +157,10 @@
             "contextWindowTokens" : {
               "type" : "integer",
               "description" : "Context window size."
+            },
+            "maxCompletionTokens" : {
+              "type" : "integer",
+              "description" : "Optional provider output limit below contextWindowTokens. Set to 0 to restore the provider default."
             },
             "temperature" : {
               "type" : "number",
