@@ -56,16 +56,20 @@ func (e *InputLimitError) Error() string {
 
 func (e *InputLimitError) Unwrap() error { return ErrContextLimit }
 
-func AvailableInputTokens(window int) int {
-	return window - min(8192, max(1, window/8))
+func (c Config) AvailableInputTokens() int {
+	reserve := c.MaxCompletionTokens
+	if reserve == 0 {
+		reserve = min(8192, max(1, c.Window/8))
+	}
+	return c.Window - reserve
 }
 
-func CheckBudget(messages []Message, tools []Tool, window int) error {
-	if window <= 0 {
+func (c Config) CheckBudget(messages []Message, tools []Tool) error {
+	if c.Window <= 0 {
 		return nil
 	}
 	size := inputBytes(messages, tools)
-	available := AvailableInputTokens(window)
+	available := c.AvailableInputTokens()
 	if tokens := (size + 2) / 3; tokens > available {
 		return &InputLimitError{Estimated: tokens, Available: available, BytesToFree: size - available*3}
 	}

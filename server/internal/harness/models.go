@@ -14,22 +14,23 @@ import (
 )
 
 type profile struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Model        string   `json:"model"`
-	Description  string   `json:"description"`
-	Provider     string   `json:"provider"`
-	BaseURL      string   `json:"baseUrl"`
-	APIKey       string   `json:"apiKey"`
-	Window       int      `json:"contextWindowTokens"`
-	Temperature  *float64 `json:"temperature"`
-	Timeout      int      `json:"timeoutSeconds"`
-	Stream       bool     `json:"streamEnabled"`
-	Usage        bool     `json:"includeUsage"`
-	Enabled      bool     `json:"enabled"`
-	Configured   bool     `json:"credentialsConfigured"`
-	Inputs       []string `json:"inputTypes"`
-	Capabilities []string `json:"capabilities"`
+	ID                  string   `json:"id"`
+	Name                string   `json:"name"`
+	Model               string   `json:"model"`
+	Description         string   `json:"description"`
+	Provider            string   `json:"provider"`
+	BaseURL             string   `json:"baseUrl"`
+	APIKey              string   `json:"apiKey"`
+	Window              int      `json:"contextWindowTokens"`
+	MaxCompletionTokens int      `json:"maxCompletionTokens,omitempty"`
+	Temperature         *float64 `json:"temperature"`
+	Timeout             int      `json:"timeoutSeconds"`
+	Stream              bool     `json:"streamEnabled"`
+	Usage               bool     `json:"includeUsage"`
+	Enabled             bool     `json:"enabled"`
+	Configured          bool     `json:"credentialsConfigured"`
+	Inputs              []string `json:"inputTypes"`
+	Capabilities        []string `json:"capabilities"`
 }
 type catalog struct {
 	Revision int       `json:"revision"`
@@ -44,7 +45,14 @@ func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 	err := s.db.QueryRowContext(ctx, "SELECT content FROM harness_models WHERE owner=$1", owner).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		cfg := s.model.Config
-		return catalog{Source: "bootstrap", Default: "default", Models: []profile{{ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible", BaseURL: cfg.BaseURL, APIKey: cfg.Key, Window: cfg.Window, Temperature: cfg.Temperature, Timeout: int(model.ConfiguredTimeout(s.model.HTTP).Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage, Enabled: true, Configured: cfg.Key != "" || cfg.UseExecCredential, Inputs: []string{"text"}, Capabilities: []string{}}}}, nil
+		p := profile{
+			ID: "default", Name: cfg.Model, Model: cfg.Model, Provider: "openai-compatible",
+			BaseURL: cfg.BaseURL, APIKey: cfg.Key, Configured: cfg.Key != "" || cfg.UseExecCredential,
+			Window: cfg.Window, MaxCompletionTokens: cfg.MaxCompletionTokens, Temperature: cfg.Temperature,
+			Timeout: int(model.ConfiguredTimeout(s.model.HTTP).Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage,
+			Enabled: true, Inputs: []string{"text"}, Capabilities: []string{},
+		}
+		return catalog{Source: "bootstrap", Default: p.ID, Models: []profile{p}}, nil
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &out)
@@ -78,6 +86,7 @@ func (s *Server) selectedModel(ctx context.Context, owner, id string) (model.Cli
 			client.Config.Model = p.Model
 			client.Config.UseExecCredential = s.usesExecCredential(p)
 			client.Config.Window = p.Window
+			client.Config.MaxCompletionTokens = p.MaxCompletionTokens
 			client.Config.Images = slices.Contains(p.Inputs, "image")
 			client.Config.Temperature = p.Temperature
 			client.Config.Stream = p.Stream
@@ -130,6 +139,9 @@ func (s *Server) saveCatalog(ctx context.Context, owner string, cat catalog) (an
 		p := &cat.Models[i]
 		if seen[p.ID] || !toolName.MatchString(p.ID) || p.Provider != "openai-compatible" || strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Model) == "" || p.Window < 1024 || p.Window > 10000000 || p.Timeout < 1 || p.Timeout > 3600 || !slices.Contains(p.Inputs, "text") {
 			return nil, invalid("Invalid model profile")
+		}
+		if p.MaxCompletionTokens < 0 || p.MaxCompletionTokens >= p.Window {
+			return nil, invalid("Output token limit must be smaller than the context window")
 		}
 		seen[p.ID] = true
 		if p.ID == cat.Default && p.Enabled {

@@ -189,11 +189,11 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, err
 		}
 		if repeats >= 4 {
-			message := "NO_PROGRESS: repeated identical failed tool calls"
-			if err := s.recordFailure(ctx, owner, j, turn, message); err != nil {
+			cause := fail(409, "NO_PROGRESS", "NO_PROGRESS: repeated identical failed tool calls")
+			if err := s.recordFailure(ctx, owner, j, turn, cause); err != nil {
 				return result, err
 			}
-			return result, fail(409, "NO_PROGRESS", message)
+			return result, cause
 		}
 		finalRepairReply := j.RepairTarget != "" && step >= maxRepairTurns
 		if finalRepairReply {
@@ -231,8 +231,20 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		if readyToRetry {
 			reply.Message = model.Message{Role: "assistant", Content: "The edits covered the estimated input deficit. Retrying the original request."}
 		} else if err == nil {
-			client.RequireTool = j.Agent != "" && j.RepairTarget == "" && slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
-			reply, err = client.Complete(ctx, messages, tools, func(kind, delta string) {
+			turnClient := client
+			turnClient.RequireTool = j.Agent != "" && j.RepairTarget == "" && slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
+			turnClient.OnRetry = func(next int, issue *model.ResponseError) error {
+				payload := responseDetails(issue)
+				payload["nextAttempt"] = next
+				payload["maxAttempts"] = model.MaxResponseAttempts
+				payload["resetOutput"] = true
+				streamErr = s.event(ctx, owner, j, turn, "model_retry", payload)
+				if streamErr == nil {
+					streamErr = s.event(ctx, owner, j, turn, "message_start", obj{"role": "assistant"})
+				}
+				return streamErr
+			}
+			reply, err = turnClient.Complete(ctx, messages, tools, func(kind, delta string) {
 				if streamErr == nil {
 					streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
 					if streamErr != nil {
@@ -257,8 +269,12 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 					}
 				}
 			}
-			if saved := s.recordFailure(ctx, owner, j, turn, err.Error()); saved != nil {
+			if saved := s.recordFailure(ctx, owner, j, turn, err); saved != nil {
 				return result, saved
+			}
+			var issue *model.ResponseError
+			if errors.As(err, &issue) {
+				return result, fail(502, issue.Code, issue.Error())
 			}
 			return result, fail(502, "MODEL_ERROR", err.Error())
 		}
@@ -288,10 +304,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			if !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == raw.Function.Name }) {
 				return result, fail(502, "MODEL_ERROR", "Model requested an unavailable tool")
 			}
-			item := call{ID: raw.ID, Turn: turn, Name: raw.Function.Name}
-			if err := json.Unmarshal([]byte(raw.Function.Arguments), &item.Arguments); err != nil || item.Arguments == nil {
-				return result, fail(502, "MODEL_ERROR", "Invalid tool arguments")
-			}
+			item := call{ID: raw.ID, Turn: turn, Name: raw.Function.Name, Arguments: raw.ParsedArguments}
 			switch {
 			case slices.ContainsFunc(j.Request.Tools, func(t model.Tool) bool { return t.Name == item.Name }):
 				local = append(local, item)

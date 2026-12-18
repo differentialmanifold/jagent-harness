@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func (f *Function) UnmarshalJSON(data []byte) error {
 	if len(wire.Arguments) == 0 {
 		return nil
 	}
-	if wire.Arguments[0] == '{' {
+	if wire.Arguments[0] != '"' {
 		f.Arguments = string(wire.Arguments)
 		return nil
 	}
@@ -50,6 +51,8 @@ type Call struct {
 	ID       string   `json:"id"`
 	Type     string   `json:"type"`
 	Function Function `json:"function"`
+	// Populated only after all streamed fragments have been assembled.
+	ParsedArguments map[string]any `json:"-"`
 }
 type Message struct {
 	Role      string `json:"role"`
@@ -64,6 +67,7 @@ type Config struct {
 	Stream, IncludeUsage, Images bool
 	Temperature                  *float64
 	Window                       int
+	MaxCompletionTokens          int
 	Attempts                     int
 	InitialDelay, MaxDelay       time.Duration
 }
@@ -72,6 +76,7 @@ type Client struct {
 	HTTP        *http.Client
 	ExecAuth    *ExecCredentialSource
 	RequireTool bool
+	OnRetry     func(nextAttempt int, issue *ResponseError) error
 }
 type Usage struct {
 	Prompt     int `json:"prompt_tokens"`
@@ -79,8 +84,9 @@ type Usage struct {
 	Total      int `json:"total_tokens"`
 }
 type Reply struct {
-	Message Message
-	Usage   *Usage
+	Message      Message
+	Usage        *Usage
+	FinishReason string
 }
 type wireTool struct {
 	Type     string `json:"type"`
@@ -88,11 +94,29 @@ type wireTool struct {
 }
 
 func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, emit func(string, string)) (Reply, error) {
-	resp, _, err := c.request(ctx, messages, tools)
-	if err != nil {
-		return Reply{}, err
+	// Retry a rejected generation only. Every attempt sees the same accepted
+	// history plus at most one correction, never a partial assistant message.
+	base := slices.Clip(messages)
+	for attempt := 1; ; attempt++ {
+		resp, _, err := c.request(ctx, messages, tools)
+		if err != nil {
+			return Reply{}, err
+		}
+		reply, err := readReply(resp, emit)
+		var issue *ResponseError
+		if !errors.As(err, &issue) || attempt == MaxResponseAttempts {
+			return reply, err
+		}
+		if err := ctx.Err(); err != nil {
+			return Reply{}, err
+		}
+		if c.OnRetry != nil {
+			if err := c.OnRetry(attempt+1, issue); err != nil {
+				return Reply{}, err
+			}
+		}
+		messages = append(base, Message{Role: "system", Content: issue.correction(attempt + 1)})
 	}
-	return readReply(resp, emit)
 }
 
 // TestConnection returns the provider's text with the credential used for the successful attempt masked.
@@ -130,10 +154,13 @@ func (e HTTPError) Retryable() bool { return e == 429 || e == 408 || e >= 500 }
 
 func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (*http.Response, string, error) {
 	cfg := c.Config
-	if err := CheckBudget(messages, tools, cfg.Window); err != nil {
+	if err := cfg.CheckBudget(messages, tools); err != nil {
 		return nil, "", err
 	}
 	request := map[string]any{"model": cfg.Model, "messages": messages, "stream": cfg.Stream}
+	if cfg.MaxCompletionTokens > 0 {
+		request["max_completion_tokens"] = cfg.MaxCompletionTokens
+	}
 	if cfg.Temperature != nil {
 		request["temperature"] = *cfg.Temperature
 	}
@@ -223,6 +250,7 @@ func readReply(resp *http.Response, emit func(string, string)) (Reply, error) {
 		Error   json.RawMessage `json:"error"`
 		Choices []struct {
 			Message Message `json:"message"`
+			Finish  string  `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *Usage `json:"usage"`
 	}
@@ -235,14 +263,19 @@ func readReply(resp *http.Response, emit func(string, string)) (Reply, error) {
 	if len(result.Choices) == 0 {
 		return Reply{}, errors.New("model returned no choices")
 	}
-	msg := result.Choices[0].Message
+	choice := result.Choices[0]
+	msg := choice.Message
+	reply, err := (Reply{Message: msg, Usage: result.Usage, FinishReason: choice.Finish}).checked()
+	if err != nil {
+		return reply, err
+	}
 	if msg.Reasoning != "" {
 		emit("message_reasoning_update", msg.Reasoning)
 	}
 	if s, ok := msg.Content.(string); ok && s != "" {
 		emit("message_update", s)
 	}
-	return Reply{msg, result.Usage}, nil
+	return reply, nil
 }
 
 func providerError(raw json.RawMessage) error {
@@ -349,17 +382,18 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 	var content, reason strings.Builder
 	var calls []*streamCall
 	var reply Reply
-	complete := false
 	for {
 		data, err := streamData(scanner)
 		if err == io.EOF {
+			if reply.FinishReason == "" {
+				return reply, io.ErrUnexpectedEOF
+			}
 			break
 		}
 		if err != nil {
 			return reply, err
 		}
 		if data == "[DONE]" {
-			complete = true
 			break
 		}
 		var chunk struct {
@@ -389,7 +423,10 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 		choice := chunk.Choices[0]
 		delta := choice.Delta
 		if choice.Finish != "" {
-			complete = true
+			if reply.FinishReason != "" && choice.Finish != reply.FinishReason {
+				return Reply{}, errors.New("conflicting model finish reasons")
+			}
+			reply.FinishReason = choice.Finish
 		}
 		if delta.Content != "" {
 			content.WriteString(delta.Content)
@@ -406,9 +443,6 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 			}
 		}
 	}
-	if !complete {
-		return reply, io.ErrUnexpectedEOF
-	}
 	reply.Message = Message{Role: "assistant", Content: content.String(), Reasoning: reason.String()}
 	sort.SliceStable(calls, func(i, j int) bool {
 		a, b := calls[i].Index, calls[j].Index
@@ -420,5 +454,5 @@ func readStream(reader io.Reader, emit func(string, string)) (Reply, error) {
 		}
 		reply.Message.Calls = append(reply.Message.Calls, call.Call)
 	}
-	return reply, nil
+	return reply.checked()
 }

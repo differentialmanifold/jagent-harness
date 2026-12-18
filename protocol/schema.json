@@ -290,7 +290,70 @@
         "type",
         "createdAt",
         "payload"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "type": {
+            "const": "model_retry"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "enum": [
+                  "MODEL_OUTPUT_TRUNCATED",
+                  "INVALID_TOOL_JSON",
+                  "INVALID_TOOL_ARGUMENT_TYPE"
+                ]
+              },
+              "error": {
+                "type": "string"
+              },
+              "finishReason": {
+                "type": "string"
+              },
+              "nextAttempt": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 3
+              },
+              "maxAttempts": {
+                "const": 3
+              },
+              "resetOutput": {
+                "const": true
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "argumentBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "jsonOffset": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "code",
+              "error",
+              "finishReason",
+              "nextAttempt",
+              "maxAttempts",
+              "resetOutput"
+            ]
+          }
+        }
+      }
     },
     "ToolDescriptor": {
       "type": "object",
@@ -749,6 +812,14 @@
         "includeUsage": {
           "type": "boolean",
           "default": true
+        },
+        "maxCompletionTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Optional provider output limit below contextWindowTokens. Zero or null uses the provider default."
         }
       },
       "required": [

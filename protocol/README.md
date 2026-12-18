@@ -121,6 +121,16 @@ Tool result status is `SUCCEEDED`, `FAILED`, or `UNKNOWN`, with string or JSON c
 
 Send `Accept: text/event-stream` for streaming. Events contain a JSON-object `payload`; the final `event: response` carries the complete chat response. Public callers display the result; only Runners act on `REQUIRES_ACTION` from the internal endpoint. A final event marks completion of that HTTP exchange.
 
+A [`model_retry` event](fixtures/model-retry.json) keeps the same run and turn. When `resetOutput` is true, discard the pending assistant text and reasoning for this turn. Show `nextAttempt` of `maxAttempts` and wait for `message_start`. The Harness requests at most two corrections. No tools from a rejected batch execute. Never resubmit the user message in response to this event.
+
+| Code | Reason |
+| --- | --- |
+| `MODEL_OUTPUT_TRUNCATED` | The provider reported `finish_reason: "length"`, even if the response parses. |
+| `INVALID_TOOL_JSON` | Tool arguments were empty, malformed or undecodable. |
+| `INVALID_TOOL_ARGUMENT_TYPE` | The arguments decoded to a non-object value such as an array or `null`. |
+
+Retry payloads and final failed message metadata include `code`, `error` and `finishReason`. When available they include `toolName`, `argumentBytes`, `jsonOffset` and `outputTokens`. These diagnostics omit argument contents. After exhaustion the run ends with `INTERRUPTED`.
+
 | Status | Meaning |
 | --- | --- |
 | `COMPLETED` | The answer is ready. |
@@ -140,6 +150,7 @@ Inspect an operation with `GET /api/v1/sessions/{id}/state`. Request cancellatio
 | 403 | The credential lacks access to this operation or job |
 | 409 | Another request is modifying the same session |
 | 413 | Request body exceeds the configured limit |
+| 502 | A non-streaming device exchange failed to obtain a usable model response |
 | 503 | Service capacity is unavailable |
 
 Repeated user messages start new turns; repeated tool results are rejected. A dropped response does not prove that a request or tool failed. Check session history and business effects before retrying. Automatic request replay and exactly-once execution are not part of this protocol.
@@ -190,6 +201,8 @@ A job advertising `outputLimitBytes` accepts raw tool output at `POST /api/v1/de
 ## Model selection and image results
 
 `GET /api/v1/models` returns model configuration with credentials masked; `POST /api/v1/models` saves it using its `revision`. `POST /api/v1/models/{id}/test` checks a saved connection. Connection fields match `harness.model.*`, including temperature, timeout and streaming options. The catalog includes `defaultModelId` and read-only `source` (`environment` or `saved`). Saved configuration takes priority over the environment. Capability metadata describes accepted inputs, strengths and limitations; see [schema.json](schema.json).
+
+A model’s optional `maxCompletionTokens` maps to the provider field `max_completion_tokens`. Omit it or send `null` or `0` to use the provider default. An explicit limit must be a positive integer below `contextWindowTokens`. The Harness reserves this space when budgeting input.
 
 A public chat can set `modelId`; omitting it selects the current default. Neither Project nor personal Agent conversations have a model-selection tool. The caller selects a model before submission; personal Agents can pass along a user-requested model when delegating work. The selected configuration stays fixed for the run. Runners preserve the assigned request and cannot override it. Tool messages may contain an `images` array in the same format as user attachments. Preserve it when journaling and returning results. The server retains originals and adapts unsupported input types for the selected provider.
 

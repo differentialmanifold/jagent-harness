@@ -9,7 +9,7 @@ function validator(path: string) {
  assert.ok(check, 'Missing schema ' + path)
  return check
 }
-const cases={'user-request':'ChatSubmission','runner-request':'ChatRequest','tool-results':'ChatRequest','requires-action':'ChatResponse','completed':'ChatResponse','stream-event':'StreamEvent','runner-registration':'RunnerInfo','runner-poll':'RunnerPoll','runner-workspace-listing':'WorkspaceListing','runner-project':'RunnerProject'}
+const cases={'user-request':'ChatSubmission','runner-request':'ChatRequest','tool-results':'ChatRequest','requires-action':'ChatResponse','completed':'ChatResponse','stream-event':'StreamEvent','model-retry':'StreamEvent','runner-registration':'RunnerInfo','runner-poll':'RunnerPoll','runner-workspace-listing':'WorkspaceListing','runner-project':'RunnerProject'}
 for(const [file,type] of Object.entries(cases)) test(file,()=>{
  const validate=validator(`protocol#/definitions/${type}`)
  assert.ok(validate(JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`,import.meta.url),'utf8'))),JSON.stringify(validate.errors))
