@@ -247,7 +247,7 @@ func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return claimDecision(ctx, tx, owner, dream)
+				return f.s.claimDecision(ctx, tx, owner, dream)
 			})
 			if err != nil {
 				t.Fatal(err)

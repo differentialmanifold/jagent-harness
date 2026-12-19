@@ -16,7 +16,7 @@ import (
 
 var errDecisionUnavailable = errors.New("decision is no longer ready")
 
-func claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
+func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 	// Order a claim against a concurrent Agent pause. The lock ends before model execution.
 	res, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2 AND enabled", owner, r.Agent)
 	if err != nil {
@@ -29,7 +29,7 @@ func claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) err
 	if n == 0 {
 		return errDecisionUnavailable
 	}
-	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, r.ID)
+	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, r.ID, s.worker)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) err
 func (s *Server) startPersonal() error {
 	ctx := s.ctx
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_inbox i WHERE status='RUNNING' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=i.owner AND c.run=i.run)")
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_inbox i WHERE status='RUNNING' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=i.owner AND c.run=i.run) AND i.worker_id=$1", s.worker)
 		if err != nil {
 			return err
 		}
@@ -95,33 +95,49 @@ func (s *Server) startPersonal() error {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
+		cleanup := time.NewTicker(time.Minute)
+		defer cleanup.Stop()
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
+		checkDue := true
 		for {
 			wake := s.listen("personal-work")
-			if err := s.personalTick(ctx); err != nil && ctx.Err() == nil {
+			if err := s.personalTick(ctx, checkDue); err != nil && ctx.Err() == nil {
 				log.Printf("personal worker: %v", err)
 			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-wake:
+				checkDue = false
+			case <-cleanup.C:
+				checkDue = false
+				for _, table := range []string{"harness_device_requests", "harness_login_attempts"} {
+					if _, err := s.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE expires<=$1", now()); err != nil && ctx.Err() == nil {
+						log.Print(err)
+					}
+				}
 			case <-timer.C:
+				checkDue = true
 			}
 		}
 	}()
 	return nil
 }
-func (s *Server) personalTick(ctx context.Context) error {
-	scheduleErr := schedule.DispatchDue(ctx, s.db, time.Now(), learningEnabled(), s.dispatchSchedule)
-	if err := s.dueTasks(ctx); err != nil {
-		return err
+func (s *Server) personalTick(ctx context.Context, checkDue bool) error {
+	var scheduleErr error
+	if checkDue {
+		// A burst of chat completions should not repeatedly scan the schedules.
+		scheduleErr = errors.Join(schedule.DispatchDue(ctx, s.db, time.Now(), learningEnabled(), s.dispatchSchedule), s.dueTasks(ctx))
+	}
+	if err := s.dispatchProjects(ctx); err != nil {
+		return errors.Join(scheduleErr, err)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT i.owner,i.id FROM harness_inbox i JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND a.enabled JOIN harness_users u ON u.id=i.owner AND u.active
  WHERE i.status='PENDING'
  AND NOT EXISTS (SELECT 1 FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status IN ('RUNNING','WAITING_REPAIR'))
  AND i.id=(SELECT x.id FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING' ORDER BY x.created,x.id LIMIT 1)
- ORDER BY CASE WHEN i.source IN ('LEARNING','KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 1 ELSE 0 END,i.created,i.id`)
+ ORDER BY CASE WHEN i.source IN ('LEARNING','KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 1 ELSE 0 END,i.created,i.id LIMIT 32`)
 	if err != nil {
 		return err
 	}
@@ -168,7 +184,7 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 		msg = "[" + r.Source + "] " + msg
 	}
 	j, err := s.enqueueRun(ctx, owner, submission{OriginDevice: r.OriginDevice, Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
-		return claimDecision(ctx, tx, owner, r)
+		return s.claimDecision(ctx, tx, owner, r)
 	})
 	if err != nil {
 		return err
@@ -243,7 +259,7 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 }
 func (s *Server) dueTasks(ctx context.Context) error {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id,body FROM harness_tasks WHERE due>0 AND due<=$1", now())
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id,body FROM harness_tasks WHERE due>0 AND due<=$1 ORDER BY due,owner,id LIMIT 32", now())
 		if err != nil {
 			return err
 		}

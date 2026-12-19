@@ -8,8 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { digest, Journal, lease, load, save, type Identity } from './files.js'
-import { Capture, defaultOutputLimit, inlineNativeResult, outputDirectory } from './capture.js'
-import { MAX_RESULT_BYTES, preview } from './output.js'
+import { Capture, defaultOutputLimit, inlineNativeResult, readSnapshot } from './capture.js'
 import { ChatRejected, Harness, HttpError, origin } from './http.js'
 import {
   errorText,
@@ -217,25 +216,8 @@ export class AgentRunner {
       this.options.onStatus?.('Event listener failed: ' + errorText(e))
     }
   }
-  private async toolMessage(job: Job, call: ToolCall, result: ToolResult) {
-    const { outputFiles, ...message } = result
-    const { runId, sessionId } = job.request
-    for (const id of new Set(outputFiles)) {
-      if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid output reference in Runner journal')
-      const dir = outputDirectory({ sessionId, outputDirectory: join(this.journal.dir, 'outputs') })
-      await this.http.upload(
-        'device/runs/' + runId + '/outputs/' + id,
-        join(dir, id),
-        this.stopped.signal,
-      )
-    }
-    if (!job.outputLimitBytes) {
-      const text =
-        typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
-      if (text && Buffer.byteLength(text) > MAX_RESULT_BYTES)
-        message.content = preview(text, MAX_RESULT_BYTES)
-    }
-    return { role: 'tool', toolCallId: call.toolCallId, ...message }
+  private toolMessage(call: ToolCall, result: ToolResult) {
+    return { role: 'tool', toolCallId: call.toolCallId, ...result }
   }
   private async converse(job: Job, request: ChatRequest, signal: AbortSignal): Promise<ChatResponse> {
     const { runId, sessionId } = request
@@ -251,7 +233,6 @@ export class AgentRunner {
           .chat(request, this.stopped.signal, (e) => this.notify(e))
           .catch((error) => {
             if (
-              job.outputLimitBytes &&
               !signal.aborted &&
               (!(error instanceof ChatRejected || error instanceof HttpError) ||
                 (job.resumeContext && error instanceof ChatRejected && error.code === 'RUN_ACTIVE'))
@@ -305,7 +286,6 @@ export class AgentRunner {
             const context = {
               outputDirectory: join(this.journal.dir, 'outputs'),
               outputLimitBytes: job.outputLimitBytes ?? defaultOutputLimit,
-              legacyPreview: !job.outputLimitBytes,
               savedOutput: (id: string) => outputFiles.push(id),
               sessionId,
               runId,
@@ -317,7 +297,6 @@ export class AgentRunner {
               toolName: call.name,
             }
             const value = await allowed.get(call.name)!.execute(call.arguments, context)
-            if (!job.outputLimitBytes) return value
             const text =
               typeof value.content === 'string' ? value.content : JSON.stringify(value.content)
             if (
@@ -333,9 +312,9 @@ export class AgentRunner {
                 capture.close()
               }
             }
-            return { ...value, outputFiles }
+            return outputFiles.length ? { ...value, outputFiles } : value
           })
-          messages.push(await this.toolMessage(job, call, result))
+          messages.push(this.toolMessage(call, result))
         }
         request = { ...request, messages }
       }
@@ -378,18 +357,21 @@ export class AgentRunner {
       }
     await this.complete(response)
   }
-  private async browseWorkspace(
-    { path, requestId }: NonNullable<Poll['workspaceRequest']>,
-    signal: AbortSignal,
-  ) {
-    let listing
+  private async answerRequest(poll: Poll, signal: AbortSignal) {
+    const request = poll.outputRequest ?? poll.workspaceRequest
+    if (!request) return
+    let result
     try {
-      if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
-      listing = await this.options.workspaces.browse(path)
+      if ('outputId' in request) {
+        result = await readSnapshot(join(this.journal.dir, 'outputs'), request, signal)
+      } else {
+        if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
+        result = await this.options.workspaces.browse(request.path)
+      }
     } catch (e) {
-      listing = { error: errorText(e) }
+      result = { error: errorText(e) }
     }
-    await this.http.request('device/workspaces/result', { ...listing, requestId }, signal)
+    await this.http.request('device/requests/result', { ...result, requestId: request.requestId }, signal)
   }
   async serve() {
     if (this.closed || this.running) throw new Error('Runner is closed or already active')
@@ -432,7 +414,7 @@ export class AgentRunner {
               })
             this.active.set(job.request.runId, { abort, done })
           }
-          if (poll.workspaceRequest) await this.browseWorkspace(poll.workspaceRequest, signal)
+          await this.answerRequest(poll, signal)
           if (poll.cancelledRuns?.length) await sleep(200, undefined, { signal })
         } catch (e) {
           if (signal.aborted) break
@@ -457,6 +439,15 @@ export class AgentRunner {
       await this.close()
     }
   }
+  // Recovery must still answer tool_output reads, without accepting another job.
+  private async pollRecovery(run: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ activeRun: run, availableSlots: '0' })
+    while (!signal.aborted) {
+      const poll = await this.http.request<Poll>('device/poll?' + query, undefined, signal)
+      if (poll.cancelledRuns?.includes(run)) return this.stop()
+      await this.answerRequest(poll, signal)
+    }
+  }
   async recover(session: string) {
     if (this.running || this.closed) throw new Error('Stop the serving Runner before recovery')
     if (!this.identity.secret) throw new Error('Pair this device before starting it. Use jagent runner --enroll.')
@@ -479,8 +470,7 @@ export class AgentRunner {
       const messages = []
       for (const call of pending.toolCalls)
         messages.push(
-          await this.toolMessage(
-            job,
+          this.toolMessage(
             call,
             (await this.journal.recorded(session, call)) ??
               unknown('No saved result; inspect the actual effects'),
@@ -488,9 +478,18 @@ export class AgentRunner {
         )
       await this.http.request('device/runs/' + pending.runId + '/recover', {})
       await save(this.journal.jobFile(pending.runId), { started: true })
-      const response = await this.converse(job, { ...job.request, messages }, this.stopped.signal)
-      await this.complete(response)
-      return response
+      const signal = this.stopped.signal
+      const polling = this.pollRecovery(pending.runId, signal).catch((error) => {
+        if (!signal.aborted) this.options.onStatus?.('Recovery poll failed: ' + errorText(error))
+      })
+      try {
+        const response = await this.converse(job, { ...job.request, messages }, signal)
+        await this.complete(response)
+        return response
+      } finally {
+        this.stop()
+        await polling
+      }
     } finally {
       this.running = false
       await this.close()

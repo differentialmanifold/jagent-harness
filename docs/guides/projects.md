@@ -24,7 +24,7 @@ Use **Projects** when you want to direct the work yourself. For planning and fol
 
 ### Large tool results
 
-By default, each tool can return up to 128 KiB of text inline. For larger results, the Harness keeps an immutable snapshot and returns an output ID, byte count and retrieval instructions. The snapshot remains available if the device goes offline or the original file changes.
+By default, each tool can return up to 128 KiB of text inline. Larger results include a snapshot ID, byte count and retrieval instructions. Device tools save the snapshot on the originating device. Reconnect that Runner to search or read it. The Harness saves its own snapshots, including MCP results, in the database.
 
 | To inspect | Use |
 | --- | --- |

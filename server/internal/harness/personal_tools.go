@@ -138,7 +138,7 @@ func (s *Server) personalTool(ctx context.Context, owner string, j job, sc call)
 			}
 			var content any
 			if f, ok := files[path]; ok {
-				content, err = skillContent(owner, j, f)
+				content, err = s.skillContent(ctx, owner, j, f)
 				if err != nil {
 					return nil, err
 				}

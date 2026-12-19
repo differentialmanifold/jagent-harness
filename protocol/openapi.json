@@ -49,6 +49,9 @@
     "/chat": {
       "post": {
         "operationId": "chat",
+        "parameters": [
+          {"name": "Prefer", "in": "header", "schema": {"type": "string", "const": "respond-async"}}
+        ],
         "summary": "Send a message to a project; the server selects its configured execution target",
         "requestBody": {
           "required": true,
@@ -76,6 +79,10 @@
                 "example": "event: response\ndata: {\"sessionId\":\"sess_example\",\"runId\":\"run_example\",\"status\":\"COMPLETED\",\"toolCalls\":[]}\n\n"
               }
             }
+          },
+          "202": {
+            "description": "Durably queued with Prefer: respond-async. Use GET /runs/{run}/events to observe.",
+            "content": {"application/json": {"schema": {"$ref": "schema.json#/definitions/RunReceipt"}}}
           },
           "400": {
             "description": "Invalid user message or unsupported submission fields, including tool results and client tool metadata"
@@ -385,7 +392,7 @@
     "/device/poll": {
       "get": {
         "operationId": "pollRunner",
-        "summary": "Wait up to 25 seconds for an assigned conversation, cancellation or directory lookup",
+        "summary": "Wait up to 25 seconds for an assigned conversation, cancellation or read-only device request",
         "responses": {
           "200": {
             "description": "Success",
@@ -689,51 +696,6 @@
         ]
       }
     },
-    "/device/runs/{run}/outputs/{digest}": {
-      "post": {
-        "operationId": "uploadRunnerOutput",
-        "summary": "Store an immutable tool result for the claimed session, verified by SHA-256",
-        "parameters": [
-          {
-            "name": "run",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "digest",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Stored output reference, byte size and retrieval hint"
-          }
-        },
-        "security": [
-          {
-            "device": []
-          }
-        ]
-      }
-    },
     "/device/runs/{run}/recover": {
       "post": {
         "operationId": "recoverRunnerDispatch",
@@ -891,22 +853,26 @@
         }
       }
     },
-    "/device/workspaces/result": {
+    "/device/requests/result": {
       "post": {
-        "operationId": "reportRunnerWorkspace",
+        "operationId": "reportDeviceResult",
+        "summary": "Return a directory listing, output page or read error for a pending device request",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "schema.json#/definitions/WorkspaceListing"
+                "anyOf": [
+                  {"$ref": "schema.json#/definitions/WorkspaceListing"},
+                  {"$ref": "schema.json#/definitions/OutputPage"}
+                ]
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Lookup result accepted"
+            "description": "Returns accepted=true only for the first matching reply before expiration"
           }
         },
         "security": [

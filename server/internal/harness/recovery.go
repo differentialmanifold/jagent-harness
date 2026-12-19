@@ -219,7 +219,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		if !ok || original == "" || seq <= cursor || (msg.Role != "tool" && msg.Role != "assistant" && msg.Role != "user") {
 			return invalid("Choose an uncompacted message with text")
 		}
-		ref, err := writeOutput(owner, session, strings.NewReader(original), "")
+		ref, err := writeOutput(ctx, tx, owner, session, original)
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 // Only checkpoints waiting to retry a model call are restarted. Other in-flight
 // runs keep the normal interrupted-run semantics.
 func (s *Server) restartContextWaits(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT c.owner,c.run FROM harness_context_recoveries c JOIN harness_runs r ON r.owner=c.owner AND r.id=c.run WHERE r.device_id='' AND r.phase='RUNNING'")
+	rows, err := s.db.QueryContext(ctx, "SELECT c.owner,c.run FROM harness_context_recoveries c JOIN harness_runs r ON r.owner=c.owner AND r.id=c.run WHERE r.device_id='' AND r.phase='RUNNING' AND r.worker_id=$1", s.worker)
 	if err != nil {
 		return err
 	}

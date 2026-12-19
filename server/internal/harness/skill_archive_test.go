@@ -54,7 +54,7 @@ func TestAgentSkillFiles(t *testing.T) {
 }
 
 func TestRunnerSkillFiles(t *testing.T) {
-	t.Setenv("JAGENT_OUTPUT_DIR", t.TempDir())
+
 	f, ss := resourceFixture(t)
 	d := deviceTest{f, t}
 	user := d.browser("local")
@@ -114,7 +114,7 @@ func TestRunnerSkillFiles(t *testing.T) {
 			t.Fatal("expected a file reference")
 		}
 		if path == doc {
-			page, err := readOutput(t.Context(), "local", j, obj{"outputId": ref["outputId"], "offset": 45000, "limit": 64})
+			page, err := f.s.readOutput(t.Context(), "local", j, obj{"outputId": ref["outputId"], "offset": 45000, "limit": 64})
 			if err != nil || page.(obj)["content"] != long[45000:45064] {
 				t.Fatal("could not page through the original file", err)
 			}

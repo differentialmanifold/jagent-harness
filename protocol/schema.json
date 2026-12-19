@@ -120,6 +120,11 @@
             "boolean"
           ]
         },
+        "outputFiles": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
         "images": {
           "type": "array",
           "maxItems": 4,
@@ -628,6 +633,7 @@
             "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
+        "outputRequest": {"$ref": "#/definitions/OutputRequest"},
         "workspaceRequest": {
           "anyOf": [
             {
@@ -638,10 +644,47 @@
             }
           ]
         }
-      },
-      "required": [
-        "cancelledRuns"
-      ]
+      }
+    },
+    "RunReceipt": {
+      "type": "object",
+      "required": ["sessionId", "runId", "status"],
+      "properties": {
+        "sessionId": {"type": "string"},
+        "runId": {"type": "string"},
+        "status": {"const": "QUEUED"}
+      }
+    },
+    "OutputRequest": {
+      "type": "object",
+      "required": ["requestId", "sessionId", "outputId", "offset", "limit", "query"],
+      "properties": {
+        "requestId": {"type": "string"},
+        "sessionId": {"type": "string"},
+        "outputId": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 16, "maximum": 32768},
+        "query": {"type": "string", "description": "Literal to search for, up to 4096 UTF-8 bytes. Empty selects a range."}
+      }
+    },
+    "OutputPage": {
+      "type": "object",
+      "required": ["requestId", "sessionId", "outputId", "bytes"],
+      "oneOf": [
+        {"required": ["offset", "content", "nextOffset"]},
+        {"required": ["found"]}
+      ],
+      "properties": {
+        "requestId": {"type": "string"},
+        "sessionId": {"type": "string"},
+        "outputId": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "matchOffset": {"type": "integer"},
+        "found": {"const": false},
+        "offset": {"type": "integer"},
+        "content": {"type": "string", "maxLength": 32768},
+        "nextOffset": {"type": "integer"}
+      }
     },
     "WorkspaceRequest": {
       "type": "object",
@@ -663,6 +706,10 @@
     },
     "WorkspaceListing": {
       "type": "object",
+      "anyOf": [
+        {"required": ["directories"]},
+        {"required": ["error"], "properties": {"error": {"type": "string"}}}
+      ],
       "properties": {
         "requestId": {
           "type": "string"

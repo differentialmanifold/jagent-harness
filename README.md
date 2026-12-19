@@ -61,6 +61,8 @@ flowchart TB
 
 **Where does a command run?** You can ask JAgent from your MacBook to test a repository on Linux. The Harness runs JAgent and manages conversations. JAgent opens a Project on the Linux device. Its Runner connects to the Harness, executes the selected tools there and returns the results. The MacBook can stay in chat-only mode.
 
+For multiple Harness replicas behind a load balancer, see [Horizontal scaling](server/README.md#horizontal-scaling).
+
 ## Explore
 
 | Goal | Start here |

@@ -20,11 +20,12 @@ type imageRef struct {
 	URL    string `json:"url"`
 }
 type input struct {
-	Role    string     `json:"role"`
-	Content any        `json:"content"`
-	CallID  string     `json:"toolCallId,omitempty"`
-	Status  string     `json:"status,omitempty"`
-	Images  []imageRef `json:"images,omitempty"`
+	Role        string     `json:"role"`
+	Content     any        `json:"content"`
+	CallID      string     `json:"toolCallId,omitempty"`
+	Status      string     `json:"status,omitempty"`
+	OutputFiles []string   `json:"outputFiles,omitempty"`
+	Images      []imageRef `json:"images,omitempty"`
 }
 type submission struct {
 	OriginDevice string       `json:"-"`
@@ -91,7 +92,6 @@ func initial(j job, status string) response {
 }
 func (s *Server) runRoutes() {
 	s.route("GET /device/runs/{run}/skills", deviceOnly, s.runnerSkills)
-	s.route("POST /device/runs/{run}/outputs/{digest}", deviceOnly, s.uploadOutput)
 	s.route("POST /chat", business, s.submit)
 	s.route("POST /device/chat", deviceOnly, s.runnerChat)
 	s.route("POST /device/events", deviceOnly, s.runnerEvent)
@@ -146,6 +146,11 @@ func (s *Server) submit(c *request) (any, error) {
 		return nil, err
 	}
 	s.startJob(c.id(), j)
+	if c.Header.Get("Prefer") == "respond-async" {
+		c.w.Header().Set("Content-Type", "application/json")
+		c.w.WriteHeader(202)
+		return obj{"runId": j.Request.Run, "sessionId": j.Request.Session, "status": j.Status}, nil
+	}
 	return s.observe(c, j, strings.Contains(c.Header.Get("Accept"), "text/event-stream"))
 }
 func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, agent string, linked func(*sql.Tx) error) (job, error) {
@@ -197,7 +202,6 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			if r.Hidden || !r.Online {
 				return fail(409, "RUNNER_OFFLINE", "Device unavailable")
 			}
-			j.Status = "QUEUED"
 			j.Request.Stream = true
 			j.Request.Instructions = r.Instructions
 			for _, t := range r.Tools {
@@ -213,7 +217,12 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		if pending {
 			return fail(409, "PENDING_TOOLS", "Resolve pending tool results first")
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,$4,$5,false,$6,'','[]',$7) ON CONFLICT DO NOTHING`, owner, req.Run, req.Session, p.Device, j.Status, jsonString(j), now())
+		worker := s.worker
+		if agent == "" || j.Device != "" {
+			j.Status = "QUEUED"
+			worker = ""
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id) VALUES($1,$2,$3,$4,$5,false,$6,'','[]',$7,$8) ON CONFLICT DO NOTHING`, owner, req.Run, req.Session, p.Device, j.Status, jsonString(j), now(), worker)
 		if err != nil {
 			return err
 		}
@@ -222,6 +231,9 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 			return err
 		}
 		if n == 0 {
+			if agent != "" {
+				return errDecisionUnavailable
+			}
 			return fail(409, "RUN_ACTIVE", "Run ID or session is already active")
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, req.Run, jsonString(chosen.Config), int64(model.ConfiguredTimeout(chosen.HTTP))); err != nil {
@@ -234,7 +246,48 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 	})
 	return j, err
 }
+
+// Direct Project submissions join the durable queue. Any replica may win the claim.
+func (s *Server) dispatchProjects(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `UPDATE harness_runs SET phase='RUNNING',worker_id=$1
+ WHERE phase='QUEUED' AND NOT cancelled AND device_id='' AND (owner,id) IN (
+ SELECT owner,id FROM harness_runs WHERE phase='QUEUED' AND NOT cancelled AND device_id=''
+ ORDER BY started_at,owner,id LIMIT 32) RETURNING owner,job`, s.worker)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type pending struct {
+		owner string
+		j     job
+	}
+	var jobs []pending
+	for rows.Next() {
+		var owner, raw string
+		if err := rows.Scan(&owner, &raw); err != nil {
+			return err
+		}
+		var j job
+		if err := json.Unmarshal([]byte(raw), &j); err != nil {
+			return err
+		}
+		j.Status = "RUNNING"
+		jobs = append(jobs, pending{owner, j})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, item := range jobs {
+		s.startJob(item.owner, item.j)
+	}
+	return nil
+}
+
 func (s *Server) startJob(owner string, j job) {
+	if j.Status == "QUEUED" && j.Device == "" {
+		s.signal("personal-work")
+		return
+	}
 	if j.Device == "" {
 		s.wg.Add(1)
 		go func() {
@@ -262,6 +315,11 @@ func (s *Server) startJob(owner string, j job) {
 
 func (s *Server) finish(ctx context.Context, owner string, j job, res response) error {
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		// Serialize completion, cancellation and duplicate device receipts.
+		var worker string
+		if err := tx.QueryRowContext(ctx, "UPDATE harness_runs SET phase=phase WHERE owner=$1 AND id=$2 RETURNING worker_id", owner, j.Request.Run).Scan(&worker); err != nil {
+			return err
+		}
 		current, err := getJob(ctx, tx, owner, j.Request.Run)
 		if err != nil {
 			return err
@@ -269,36 +327,44 @@ func (s *Server) finish(ctx context.Context, owner string, j job, res response) 
 		if current.Response != nil && current.Status != "CLAIMED" && current.Status != "RUNNING" {
 			return nil
 		}
-		if current.Cancelled {
-			res.Status = "CANCELLED"
+		if current.Status == "CLAIMED" && worker != "" && !current.Cancelled {
+			return fail(409, "RUN_ACTIVE", "An exchange is still active")
 		}
-		if res.Tools == nil {
-			res.Tools = []call{}
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE harness_runs SET phase=$1,response=$2 WHERE owner=$3 AND id=$4", res.Status, jsonString(res), owner, res.Run)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Originating run stopped before recovery' WHERE owner=$1 AND status='PENDING' AND id IN (SELECT receipt FROM harness_context_recoveries WHERE owner=$1 AND run=$2)", owner, j.Request.Run); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2", owner, j.Request.Run); err != nil {
-			return err
-		}
-		event := "agent_end"
-		if res.Status == "CANCELLED" {
-			event = "agent_stopped"
-		} else if res.Status == "INTERRUPTED" {
-			event = "agent_error"
-		}
-		if err := addEvent(ctx, tx, owner, j.Request.Session, res.Run, "", event, obj{"status": res.Status, "message": res.Answer}); err != nil {
-			return err
-		}
-		return s.onFinished(ctx, tx, owner, j, res)
+		return s.finishTx(ctx, tx, owner, current, res)
 	})
 	s.signal(key(owner, "session", j.Request.Session))
 	s.signal("personal-work")
 	return err
+}
+
+// The caller holds the run row until its terminal event and receipt commit.
+func (s *Server) finishTx(ctx context.Context, tx *sql.Tx, owner string, j job, res response) error {
+	if j.Cancelled {
+		res.Status = "CANCELLED"
+	}
+	if res.Tools == nil {
+		res.Tools = []call{}
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase=$1,response=$2,worker_id='' WHERE owner=$3 AND id=$4", res.Status, jsonString(res), owner, res.Run)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Originating run stopped before recovery' WHERE owner=$1 AND status='PENDING' AND id IN (SELECT receipt FROM harness_context_recoveries WHERE owner=$1 AND run=$2)", owner, j.Request.Run); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2", owner, j.Request.Run); err != nil {
+		return err
+	}
+	event := "agent_end"
+	if res.Status == "CANCELLED" {
+		event = "agent_stopped"
+	} else if res.Status == "INTERRUPTED" {
+		event = "agent_error"
+	}
+	if err := addEvent(ctx, tx, owner, j.Request.Session, res.Run, "", event, obj{"status": res.Status, "message": res.Answer}); err != nil {
+		return err
+	}
+	return s.onFinished(ctx, tx, owner, j, res)
 }
 
 func (s *Server) state(c *request) (any, error) {
@@ -331,25 +397,42 @@ func (s *Server) stop(c *request) (any, error) {
 	return obj{"accepted": true}, s.stopRun(c.Context(), c.id(), c.PathValue("id"))
 }
 func (s *Server) stopRun(ctx context.Context, owner, run string) error {
-	j, err := getJob(ctx, s.db, owner, run)
+	var j job
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		// A queued run has no worker to finish it. Commit cancellation and
+		// its receipt together so a disconnect cannot strand the session.
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET cancelled=true WHERE owner=$1 AND id=$2 AND phase IN ('QUEUED','CLAIMED','RUNNING')", owner, run); err != nil {
+			return err
+		}
+		var err error
+		j, err = getJob(ctx, tx, owner, run)
+		if err != nil {
+			return err
+		}
+		if j.Status == "QUEUED" {
+			return s.finishTx(ctx, tx, owner, j, initial(j, "CANCELLED"))
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE harness_runs SET cancelled=true WHERE owner=$1 AND id=$2 AND phase IN ('QUEUED','CLAIMED','RUNNING')", owner, run)
-	if err != nil {
-		return err
+	s.cancelRun(owner, run)
+	if j.Status == "QUEUED" {
+		s.signal(key(owner, "session", j.Request.Session))
+		s.signal("personal-work")
 	}
+	s.signal(key(owner, "device", j.Device))
+	return nil
+}
+
+func (s *Server) cancelRun(owner, run string) {
 	s.mu.Lock()
 	cancel := s.running[key(owner, "run", run)]
+	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	s.mu.Unlock()
-	if j.Status == "QUEUED" {
-		err = s.finish(ctx, owner, j, initial(j, "CANCELLED"))
-	}
-	s.signal(key(owner, "device", j.Device))
-	return err
 }
 func (s *Server) steer(c *request) (any, error) {
 	var b struct {
@@ -411,7 +494,11 @@ func (s *Server) addInput(ctx context.Context, owner, run, id, content string, i
 
 func (s *Server) interruptAbandoned(ctx context.Context) error {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE phase='RUNNING' AND device_id='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)")
+		// Runner owns the job and its journal. Only release this worker's unfinished exchange.
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET worker_id='' WHERE worker_id=$1 AND phase='CLAIMED'", s.worker); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE worker_id=$1 AND phase='RUNNING' AND device_id='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)", s.worker)
 		if err != nil {
 			return err
 		}

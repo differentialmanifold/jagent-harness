@@ -20,7 +20,7 @@ Direct startup creates `jagent-go.db` and writes the initial user credential to 
 
 By default, anyone who can reach the Harness can register from the Console or Desktop and use the configured model and server-side tools. Limit access to trusted users. For a private installation, set `JAGENT_REGISTRATION_ENABLED=false` before startup to disable new signups. Existing accounts, operator-created accounts and [developer sign-in for `local`](../QUICK_START.md#developer-sign-in) remain available.
 
-Run `jagent-server status` to identify the running server. The CLI uses HTTP and the operator credential in `~/.jagent/admin/<port>.token`. Set `JAGENT_ADMIN_TOKEN_FILE` for a custom path. [Access guide](../docs/guides/access.md)
+Run `jagent-server status` on each host to verify its `instanceId`, PID and build. The CLI uses HTTP and the operator credential in `~/.jagent/admin/<port>.token`. Set `JAGENT_ADMIN_TOKEN_FILE` for a custom path. [Access guide](../docs/guides/access.md)
 
 ## Runtime settings
 
@@ -28,12 +28,24 @@ The first model configuration uses the service environment. The Console stores l
 
 - Set `JAGENT_MODEL_MAX_COMPLETION_TOKENS` to a positive integer below `JAGENT_CONTEXT_WINDOW_TOKENS` to set the initial output limit. By default the Harness omits `max_completion_tokens`. Saved profiles use their own [model options](../docs/guides/configuration.md#models-and-execution-environments).
 - [Response recovery](../docs/guides/projects.md#conversation-recovery) allows two additional generations per rejected response, even when HTTP retries are disabled. Each generation can consume provider tokens. Cancellation, content filtering and broken streams do not trigger these corrections.
-- Tool output snapshots are stored in `data/tool-outputs` under the state directory. Set `JAGENT_OUTPUT_DIR` to choose a persistent volume. Back up this volume together with the database.
+- Large device tool results stay in the originating Runner’s journal. Back up that journal to retain them. The database holds references and any retrieved excerpts, plus snapshots produced by the Harness itself (including MCP and context repair). No shared output directory is required.
 - Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
 - Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable background knowledge reviews and dreaming. Configure JAgent’s built-in Dream schedule in **Tasks → Schedules**. It defaults to `0 3 * * *` (03:00) in the server timezone, configurable with `TZ`. Custom schedules continue to run with learning disabled. Background reviews and Dream use the selected model’s idle timeout, just like chats.
 - For MCP, `connectTimeoutSeconds` limits connection setup and `requestTimeoutSeconds` limits stalled writes, response headers and reads. Active event streams can run longer.
 - `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
-- Run one host per application namespace. Optional `JAGENT_APPLICATION_ID` isolates deployments using a separate PostgreSQL schema or a namespaced SQLite filename. Use a distinct local credential output for each deployment. `JAGENT_DATASOURCE_MAX_POOL_SIZE` defaults to five PostgreSQL connections.
+- `JAGENT_APPLICATION_ID` isolates deployments in separate PostgreSQL schemas or SQLite filenames.
+
+## Horizontal scaling
+
+Use SQLite for a single process. To run multiple replicas, start with a fresh PostgreSQL schema. This release changes the run and inbox tables and does not migrate older schemas.
+
+1. Give every replica the same database, `JAGENT_APPLICATION_ID`, timezone, model credentials and registration settings. Keep operator credentials local to each host.
+2. Give each replica a unique, stable `JAGENT_INSTANCE_ID`, for example `east` and `west`. The default is `local`. Each replica holds a PostgreSQL session lock on its ID. Use direct connections or session pooling and budget one extra connection beyond `JAGENT_DATASOURCE_MAX_POOL_SIZE` (default five) per replica.
+3. Send client and Runner requests to either replica. If you use Feishu, set `JAGENT_FEISHU_INSTANCE_ID=east` on all replicas and route `/api/v1/personal/agents/{agent}/feishu` and its subpaths to `east`. Only that instance manages Feishu connections and delivery. The default is `local`.
+
+Any replica can claim queued work. Workers check for cancellation and new events across replicas every half second. Scheduled work is processed in batches of up to 32 per queue. After a crash, restart the failed replica with **the same ID** to reconcile its interrupted work. A different ID will leave that work alone. Replace replicas one at a time and stop an instance before reusing its ID.
+
+To exercise two independent connection pools, set `JAGENT_TEST_POSTGRES_URL` to a test database and run `go test -race -run TestReplicas ./internal/harness` from `server/`. The test creates and drops its own schema.
 
 ## Model credential plugin
 
@@ -78,7 +90,8 @@ See the [get-only demo](../examples/credential-plugin/README.md) to exercise the
 | --- | --- |
 | Conversation lifecycle | [run.go](internal/harness/run.go) enqueues, stops and finishes runs. [conversation.go](internal/harness/conversation.go) advances model and tool turns |
 | Device enrollment | [pairings.go](internal/harness/pairings.go) handles login and device pairing. [devices.go](internal/harness/devices.go) authenticates and revokes devices. [Access guide](../docs/guides/access.md) |
-| Runner transport | [runner.go](internal/harness/runner.go) handles registration, availability and workspace requests. [runner_jobs.go](internal/harness/runner_jobs.go) handles claims, cancellations, chat exchanges, completion and recovery |
+| Replicas | [coordination.go](internal/harness/coordination.go) checks the worker lock and wakes local streams, device polls and cancellation handlers |
+| Runner transport | [runner.go](internal/harness/runner.go) handles registration and availability. [device_requests.go](internal/harness/device_requests.go) carries directory listings and output excerpts. [runner_jobs.go](internal/harness/runner_jobs.go) handles claims, cancellations, chat exchanges, completion and recovery |
 | Agent tools | [agenttools](internal/agenttools) embeds the action and management schemas. One policy controls what the model sees and what dispatch accepts. [personal_tools.go](internal/harness/personal_tools.go) routes calls to the project, task, delegation and history handlers |
 | Skill selection and files | [project_resources.go](internal/harness/project_resources.go) resolves the Agent’s selection for each chat. [skill_archive.go](internal/harness/skill_archive.go) handles ZIP import, export and device downloads |
 | Knowledge and schedules | [wiki](internal/wiki) indexes Markdown and ranks matches. [schedule](internal/schedule) calculates cron occurrences and reserves jobs. [learning.go](internal/harness/learning.go) and [dream.go](internal/harness/dream.go) coordinate reviews and curation |

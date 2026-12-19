@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
@@ -241,4 +242,36 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 			return served, err
 		}
 	}
+}
+
+// Flush the first fragment immediately. Merge consecutive fragments of the
+// same kind until the next interval, retry, kind change or end of response.
+type deltaBatch struct {
+	send func(string, string) error
+	kind string
+	text strings.Builder
+	last time.Time
+}
+
+func (b *deltaBatch) add(kind, delta string) error {
+	if kind != b.kind {
+		if err := b.flush(); err != nil {
+			return err
+		}
+		b.kind = kind
+	}
+	b.text.WriteString(delta)
+	if time.Since(b.last) >= 50*time.Millisecond || b.text.Len() >= 16<<10 {
+		return b.flush()
+	}
+	return nil
+}
+func (b *deltaBatch) flush() error {
+	if b.text.Len() == 0 {
+		return nil
+	}
+	err := b.send(b.kind, b.text.String())
+	b.text.Reset()
+	b.last = time.Now()
+	return err
 }

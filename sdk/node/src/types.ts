@@ -5,7 +5,6 @@ export interface ToolDescriptor {
   parameters: object
 }
 export interface ToolContext {
-  legacyPreview?: boolean
   savedOutput?: (id: string) => void
   outputDirectory?: string
   outputLimitBytes?: number
@@ -19,7 +18,7 @@ export interface ToolContext {
   skillsDirectory?: string
 }
 export interface ToolResult {
-  /** Runner journal references, never included in chat messages. */
+  /** Snapshot IDs registered for the current device and session. */
   outputFiles?: string[]
   status: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN'
   content: unknown
@@ -75,7 +74,16 @@ export interface Workspaces {
     truncated: boolean
   }>
 }
+export interface OutputRequest {
+  requestId: string
+  sessionId: string
+  outputId: string
+  offset: number
+  limit: number
+  query: string
+}
 export interface Poll {
+  outputRequest?: OutputRequest
   job?: Job
   cancelledRuns?: string[]
   workspaceRequest?: WorkspaceRequest

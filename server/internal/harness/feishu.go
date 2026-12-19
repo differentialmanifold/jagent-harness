@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -293,7 +294,7 @@ func inheritReply(ctx context.Context, tx *sql.Tx, owner, parent, id string) err
 	return err
 }
 func (f *feishuService) deliver(ctx context.Context) error {
-	rows, err := f.s.db.QueryContext(ctx, `SELECT t.owner,i.agent,t.id,t.app,t.recipient,t.attempts,i.answer,i.error FROM harness_reply_target t JOIN harness_inbox i ON i.owner=t.owner AND i.run=t.id JOIN harness_users u ON u.id=t.owner AND u.active WHERE i.status IN ('DONE','FAILED') AND i.source NOT IN ('AGENT','LEARNING') AND NOT t.delivered AND t.attempts<5 AND t.next_at<=$1`, now())
+	rows, err := f.s.db.QueryContext(ctx, `SELECT t.owner,i.agent,t.id,t.app,t.recipient,t.attempts,i.answer,i.error FROM harness_reply_target t JOIN harness_inbox i ON i.owner=t.owner AND i.run=t.id JOIN harness_users u ON u.id=t.owner AND u.active WHERE i.status IN ('DONE','FAILED') AND i.source NOT IN ('AGENT','LEARNING') AND NOT t.delivered AND t.attempts<5 AND t.next_at<=$1 ORDER BY t.next_at,t.owner,t.id LIMIT 32`, now())
 	if err != nil {
 		return err
 	}
@@ -322,6 +323,10 @@ func (f *feishuService) deliver(ctx context.Context) error {
 		c := f.active[i.k]
 		if c == nil || c.status != "CONNECTED" {
 			f.mu.Unlock()
+			// An offline account must not occupy the head of every batch.
+			if _, err := f.s.db.ExecContext(ctx, "UPDATE harness_reply_target SET next_at=$1 WHERE owner=$2 AND id=$3", now()+5000, i.k.owner, i.id); err != nil {
+				return err
+			}
 			continue
 		}
 		match := c.config.AppID == i.app && c.config.Recipient == i.recipient
@@ -356,6 +361,13 @@ func (f *feishuService) deliver(ctx context.Context) error {
 	return nil
 }
 func (s *Server) startFeishu() error {
+	instance := os.Getenv("JAGENT_FEISHU_INSTANCE_ID")
+	if instance == "" {
+		instance = "local"
+	}
+	if instance != s.worker {
+		return nil
+	}
 	f := &feishuService{s: s, active: map[channelKey]*feishuConnection{}}
 	const base = "/personal/agents/{agent}/feishu"
 	for _, action := range []string{"", "register", "connect", "reconnect", "disconnect", "retry"} {

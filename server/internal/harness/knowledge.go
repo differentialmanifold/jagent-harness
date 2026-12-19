@@ -194,7 +194,7 @@ func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (
 		return nil, invalid("Call reply_to_user alone with state, a non-empty reply, and the problemId from its schema when required")
 	}
 	if sc.Name == outputTool.Name {
-		return readOutput(ctx, owner, j, sc.Arguments)
+		return s.readOutput(ctx, owner, j, sc.Arguments)
 	}
 	if j.Agent != "" {
 		return s.personalTool(ctx, owner, j, sc)
@@ -216,21 +216,21 @@ func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (
 		if err := s.activateSkill(ctx, owner, j.Request.Session, resources, f); err != nil {
 			return nil, err
 		}
-		return skillContent(owner, j, f)
+		return s.skillContent(ctx, owner, j, f)
 	}
 	return nil, fmt.Errorf("skill file %s not found", p)
 }
 
 // Keep code and large documents outside model messages. The existing
 // tool_output reader can still inspect a specific range when requested.
-func skillContent(owner string, j job, f file) (any, error) {
+func (s *Server) skillContent(ctx context.Context, owner string, j job, f file) (any, error) {
 	switch strings.ToLower(path.Ext(f.Path)) {
 	case ".md", ".markdown", ".txt", ".rst", ".json", ".yaml", ".yml":
 		if !strings.Contains(f.Path, "/scripts/") && len(f.Content) <= min(j.outputLimit(), 16<<10) {
 			return f.Content, nil
 		}
 	}
-	ref, err := writeOutput(owner, j.Request.Session, strings.NewReader(f.Content), "")
+	ref, err := writeOutput(ctx, s.db, owner, j.Request.Session, f.Content)
 	if err != nil {
 		return nil, err
 	}

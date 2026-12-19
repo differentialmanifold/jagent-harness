@@ -9,6 +9,18 @@
       "content": {
         "text": "Project readme"
       }
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_large",
+      "status": "SUCCEEDED",
+      "content": {
+        "outputId": "abababababababababababababababababababababababababababababababab",
+        "bytes": 129545
+      },
+      "outputFiles": [
+        "abababababababababababababababababababababababababababababababab"
+      ]
     }
   ]
 }

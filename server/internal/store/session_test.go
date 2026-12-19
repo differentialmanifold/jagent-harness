@@ -14,7 +14,7 @@ func TestUpgradeDecisionIndexToSessions(t *testing.T) {
 	}
 	_, err = db.Exec(`DROP INDEX harness_session_decision;
 		CREATE UNIQUE INDEX harness_agent_decision ON harness_inbox(owner,agent) WHERE status='RUNNING';
-		INSERT INTO harness_inbox VALUES ('owner','one','agent','first','USER','{}','RUNNING','','',1,'a')`)
+		INSERT INTO harness_inbox VALUES ('owner','one','agent','first','USER','{}','RUNNING','','',1,'a','')`)
 	db.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func TestUpgradeDecisionIndexToSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	const insert = "INSERT INTO harness_inbox VALUES ('owner',$1,'agent',$2,'USER','{}','RUNNING','','',2,$1)"
+	const insert = "INSERT INTO harness_inbox VALUES ('owner',$1,'agent',$2,'USER','{}','RUNNING','','',2,$1,'')"
 	if _, err = db.Exec(insert, "two", "second"); err != nil {
 		t.Fatalf("a different conversation should run after upgrade: %v", err)
 	}

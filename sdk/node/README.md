@@ -52,7 +52,9 @@ Use `--home` for another identity, `--name` and `--description` for its Console 
 
 Open **Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed and revoked** to restore it.
 
-The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
+The Runner polls for cancellations, new work and read requests while Projects run. It journals tool results before delivery. Large results stay in the journal’s `outputs` directory. The Harness receives an ID and can request a search or byte range while this device is online. Keep the journal when restarting the Runner. Removing a local snapshot makes it unavailable to JAgent.
+
+For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 
 ## Embed your own tools
 

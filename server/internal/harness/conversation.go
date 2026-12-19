@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 
@@ -73,6 +74,21 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 	s.running[runKey] = cancel
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); delete(s.running, runKey); s.mu.Unlock(); cancel() }()
+	// Keep the device claim across tool calls, but allow only one model exchange.
+	if j.Device != "" {
+		claim, err := s.db.ExecContext(ctx, `UPDATE harness_runs SET worker_id=$1 WHERE owner=$2 AND id=$3 AND device_id=$4 AND phase='CLAIMED' AND worker_id=''`, s.worker, owner, j.Request.Run, j.Device)
+		if err != nil {
+			return result, err
+		}
+		if n, _ := claim.RowsAffected(); n != 1 {
+			return result, fail(409, "RUN_ACTIVE", "Another exchange is advancing this run")
+		}
+		defer func() {
+			if _, err := s.db.ExecContext(s.ctx, "UPDATE harness_runs SET worker_id='' WHERE owner=$1 AND id=$2 AND worker_id=$3", owner, j.Request.Run, s.worker); err != nil && s.ctx.Err() == nil {
+				log.Printf("release exchange: %v", err)
+			}
+		}()
+	}
 	var pending []call
 	turn := store.Secret("turn_")
 	err := store.Transaction(s.ctx, s.db, func(tx *sql.Tx) error {
@@ -115,7 +131,10 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 					return invalid("Invalid or duplicate tool result")
 				}
 				used := pending[i]
-				content, err := boundedOutput(owner, j, used.Name, m.Content)
+				if err := registerOutputs(s.ctx, tx, owner, j, m.OutputFiles); err != nil {
+					return err
+				}
+				content, err := boundedOutput(s.ctx, tx, owner, j, used.Name, m.Content)
 				if err != nil {
 					return err
 				}
@@ -233,7 +252,13 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		} else if err == nil {
 			turnClient := client
 			turnClient.RequireTool = j.Agent != "" && j.RepairTarget == "" && slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
+			deltas := deltaBatch{send: func(kind, text string) error {
+				return s.event(ctx, owner, j, turn, kind, obj{"delta": text})
+			}}
 			turnClient.OnRetry = func(next int, issue *model.ResponseError) error {
+				if err := deltas.flush(); err != nil {
+					return err
+				}
 				payload := responseDetails(issue)
 				payload["nextAttempt"] = next
 				payload["maxAttempts"] = model.MaxResponseAttempts
@@ -246,12 +271,15 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 			reply, err = turnClient.Complete(ctx, messages, tools, func(kind, delta string) {
 				if streamErr == nil {
-					streamErr = s.event(ctx, owner, j, turn, kind, obj{"delta": delta})
+					streamErr = deltas.add(kind, delta)
 					if streamErr != nil {
 						cancel()
 					}
 				}
 			})
+			if streamErr == nil {
+				streamErr = deltas.flush()
+			}
 		}
 		if streamErr != nil && !errors.Is(streamErr, context.Canceled) {
 			return result, streamErr
@@ -350,6 +378,15 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, err
 		}
 		for _, sc := range serverCalls {
+			// Check the durable stop flag before each side effect, including remote MCP.
+			var cancelled bool
+			if err = s.db.QueryRowContext(ctx, "SELECT cancelled FROM harness_runs WHERE owner=$1 AND id=$2", owner, j.Request.Run).Scan(&cancelled); err != nil {
+				return result, err
+			}
+			if cancelled {
+				result.Status = "CANCELLED"
+				return result, nil
+			}
 			if err = s.event(ctx, owner, j, turn, "tool_execution_start", obj{"toolName": sc.Name, "toolCallId": sc.ID}); err != nil {
 				return result, err
 			}
@@ -369,7 +406,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				status = "FAILED"
 				value = toolErr.Error()
 			}
-			value, err = boundedOutput(owner, j, sc.Name, value)
+			value, err = boundedOutput(ctx, s.db, owner, j, sc.Name, value)
 			if err != nil {
 				return result, err
 			}

@@ -57,6 +57,8 @@ Harness 保存原始文件。执行本地工具前，Runner 下载选中的 Skil
 
 ## 关联 Skill 和 MCP
 
+请使用支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) 的 Streamable HTTP 端点。Harness 的每次 `tools/list` 和 `tools/call` 请求都携带协议版本和客户端信息，不支持要求初始化握手或会话 ID 的服务器。
+
 在 **MCP servers** 中将服务设为 **Load with skill**。替换示例 URL。只有内置账号 `local` 可以在请求头中使用 `${MERCHANT_MCP_TOKEN}` 等 Harness 环境变量。其他账号请在控制台直接填写令牌。无需认证时可以省略 `headers`。
 
 ```json

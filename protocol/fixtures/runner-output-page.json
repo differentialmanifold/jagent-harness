@@ -1,0 +1,10 @@
+{
+  "requestId": "req_123",
+  "sessionId": "sess_example",
+  "outputId": "abababababababababababababababababababababababababababababababab",
+  "bytes": 129545,
+  "matchOffset": 129536,
+  "offset": 129532,
+  "nextOffset": 129545,
+  "content": "....marker..."
+}
