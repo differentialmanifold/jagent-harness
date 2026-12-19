@@ -24,7 +24,7 @@ From a source checkout, use the Go version in [server/go.mod](server/go.mod) and
    | Desktop | `node scripts/start.mts desktop` | Harness and Desktop with optional local tools |
 
 3. **Choose an account.** On the web or Desktop, **Create account** signs you in immediately with a new username and password. No operator approval is needed. To use the device the web launcher started for the built-in `local` account, follow [developer sign-in](#developer-sign-in) instead.
-4. Open **Agents → mainbot → Chat**. For the file example, enable local tools in Desktop or [pair a computer](docs/guides/access.md#remote-harness-and-frontend-local-runner) with your account. Verify that **System Settings → My Devices** shows it as **Online**.
+4. Open **Chat**. For the file example, enable local tools in Desktop or [pair a computer](docs/guides/access.md#remote-harness-and-frontend-local-runner) with your account. Verify that **Settings → My Devices** shows it as **Online**.
 
 Stop the local stack with Ctrl+C or quit the combined Desktop app. Both launchers use the same local device state. Stop one before starting the other. [Double-click shortcuts](scripts/README.md) · [Login and pairing help](docs/guides/access.md)
 
@@ -38,11 +38,11 @@ jagent-server users approve H974-HAMK
 
 Use the launcher’s printed command for a custom port or token file. From a checkout the executable is `./server/bin/jagent-server`. From an extracted release use `./jagent-server`. Check the account and request type, type `yes` and choose **Confirm sign-in** on the client. Add a password for future logins or select **Skip for now**.
 
-## Give mainbot its first job
+## Give JAgent its first job
 
 > Make a release checklist in a new workspace. Write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read it back and tell me its path and which item is still open.
 
-Expect a file path and one open item, “Write release notes”. Check the tool calls under **mainbot → Projects**. Follow up in the same chat with “Mark the release notes complete.” For longer work, see the [Agent walkthrough](docs/guides/agents.md).
+Expect a file path and one open item, “Write release notes”. Check the tool calls under **Projects**. Follow up in the same chat with “Mark the release notes complete.” For longer work, see the [Agent walkthrough](docs/guides/agents.md).
 
 ## Use a remote Harness
 
@@ -55,7 +55,7 @@ Expect a file path and one open item, “Write release notes”. Check the tool 
    jagent runner --server https://harness.example.com
    ```
 
-   In **System Settings → My Devices → Add device**, enter the terminal code, review the tools and approve. Confirm the account in the terminal. Run `jagent runner` to reconnect later.
+   In **Settings → My Devices → Add device**, enter the terminal code, review the tools and approve. Confirm the account in the terminal. Run `jagent runner` to reconnect later.
 
 Use the Console origin for `--server` if it proxies `/api/`. For a separate Console, add `--console <browser-facing-url>`. [SSH connections](sdk/node/README.md#connect-through-ssh) · [Offline installation](scripts/README.md#install-the-global-runner-from-source)
 

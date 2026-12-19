@@ -10,21 +10,21 @@ A login gives you access to an account. A [device](../../README.md#architecture)
 2. Choose a username of 3–48 letters (a–z), digits, dots, hyphens or underscores. Start with a letter or digit. Names are case-insensitive. `local` and the prefix `user_` are reserved.
 3. Enter and confirm a password of 15–256 characters. Choose **Create account** to sign in immediately. No approval code or access to the server host is required.
 
-A new account has its own mainbot and no devices. Desktop can [enable local tools](../../desktop/README.md#sign-in-and-choose-local-tools) after sign-in. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
+A new account has its own JAgent and no devices. Desktop can [enable local tools](../../desktop/README.md#sign-in-and-choose-local-tools) after sign-in. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
 
 ### When to use pairing
 
 | Goal | Where to get a code | Where to approve it |
 | --- | --- | --- |
 | Use the built-in `local` account or an operator-created account without a password | **Sign in with pairing** in the web Console or Desktop | [Developer sign-in](../../QUICK_START.md#developer-sign-in) on the Harness host. Add `--user alice` for a named account |
-| Sign in on another client without entering a password | **Sign in with pairing** on the new client | Signed-in client, **System Settings → Login Sessions → Pair another client** |
-| Run tools from the CLI | Terminal running `jagent runner` | Signed-in client, **System Settings → My Devices → Add device** |
+| Sign in on another client without entering a password | **Sign in with pairing** on the new client | Signed-in client, **Settings → Login Sessions → Pair another client** |
+| Run tools from the CLI | Terminal running `jagent runner` | Signed-in client, **Settings → My Devices → Add device** |
 
-A server-approved session can add a password later in **System Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
+A server-approved session can add a password later in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
 
 ## Sign in on another client
 
-Enter your username and password, or choose **Sign in with pairing**. On a signed-in client, open **System Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
+Enter your username and password, or choose **Sign in with pairing**. On a signed-in client, open **Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
 
 Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions.
 
@@ -60,7 +60,7 @@ On the new computer, [install the matching CLI](../../QUICK_START.md#use-a-remot
 jagent runner --server https://harness.example.com
 ```
 
-1. Sign in to the Console. Open **System Settings → My Devices → Add device** and enter the code shown in the terminal. It expires in five minutes. The operator can also use `jagent-server users approve CODE --user alice` on the Harness host.
+1. Sign in to the Console. Open **Settings → My Devices → Add device** and enter the code shown in the terminal. It expires in five minutes. The operator can also use `jagent-server users approve CODE --user alice` on the Harness host.
 2. Check the device name, platform, Runner type and tools. Approve only a connection you initiated.
 3. Check the account name, user ID and server in the terminal. Type `yes` to allow that account to read files, edit them and run commands with your OS permissions.
 

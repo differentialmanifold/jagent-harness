@@ -8,9 +8,9 @@
 
 ## 配置 Agent
 
-进入 **Agents → 选择 Agent → Configuration → Skills & MCP**。
+进入 **Settings → Skills & MCP**。
 
-- **Availability** 列出内置资源和当前 Agent 的资源。关闭开关后，该 Agent 的目录会隐藏对应资源，后续派发和已有授权下的新调用都会受限。依赖缺失、被关闭或存在循环时，上层 Skill 也不可用。两个浏览器 Skill 默认可选，需要在 Project 中启用 **bash**。mainbot 的管理手册仅供其自身查阅。
+- **Availability** 列出内置资源和当前 Agent 的资源。关闭开关后，该 Agent 的目录会隐藏对应资源，后续派发和已有授权下的新调用都会受限。依赖缺失、被关闭或存在循环时，上层 Skill 也不可用。两个浏览器 Skill 默认可选，需要在 Project 中启用 **bash**。JAgent 的管理手册仅供其自身查阅。
 - **Skill files** 提供文件树，可创建和编辑 `skills/<name>/SKILL.md` 及配套文件，导入 ZIP，或导出该 Agent 的自定义文件。内置 Skill 只读。也可以让 Agent 通过 `skills save` 保存已验证的方法。
 - **MCP servers** 可添加私有服务、填写简短的 `description`、测试连接并限制可用工具。用户也可以要求 Agent 通过 `mcp add` 注册新地址。凭据和已有服务的变更请在控制台管理，避免把密钥发到聊天中。
 

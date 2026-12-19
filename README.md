@@ -2,18 +2,18 @@
 
 **English** | [简体中文](README.zh-CN.md) · [Quick start](QUICK_START.md) · [Documentation](docs/README.md)
 
-Give **mainbot** a goal in the web Console, JAgent Desktop or [Feishu](docs/guides/feishu.md). This personal Agent can remember earlier work, open a Project on the computer with your files, check the result and report back in the same chat.
+Give **JAgent** a goal in the web Console, JAgent Desktop or [Feishu](docs/guides/feishu.md). This personal Agent can remember earlier work, open a Project on the computer with your files, check the result and report back in the same chat.
 
 ## Try it locally
 
 1. From a source checkout, [install the prerequisites and configure your model](QUICK_START.md#install-and-start).
 2. Run `node scripts/start.mts local` for the web Console or `node scripts/start.mts desktop` for [Desktop](desktop/README.md).
 3. Choose **Create account** and enable local tools in Desktop. For the web launcher’s built-in device, [sign in as `local`](QUICK_START.md#developer-sign-in). Other web accounts can [pair their own computer](docs/guides/access.md#remote-harness-and-frontend-local-runner).
-4. Open **Agents → mainbot → Chat** and try this request.
+4. Open **Chat** and try this request.
 
    > In a new workspace, write “Run tests” and “Write release notes” to CHECKLIST.md. Mark the first item complete, read the file back and tell me its path and what remains.
 
-Check the file operations in **mainbot → Projects**. Then ask in the same chat, “Mark the release notes complete and check the file again.”
+Check the file operations in **Projects**. Then ask in the same chat, “Mark the release notes complete and check the file again.”
 
 [Connect to an existing Harness](QUICK_START.md#use-a-remote-harness) · [Run the Go server](server/README.md) · [Pair another computer](docs/guides/access.md#remote-harness-and-frontend-local-runner)
 
@@ -30,9 +30,12 @@ flowchart TB
     end
     subgraph Harness
         User["User account"]
-        Bot["mainbot"]
+        Bot["JAgent"]
         Registry["Device registry"]
         User --> Bot
+        Bot -->|Delegates work| Team["Other Agents"]
+        Bot --> Internal["Recovery · Review · Dream"]
+        Bot <-->|Mutual contacts| Peer["Another account's JAgent"]
         User --> Registry
     end
     subgraph Devices
@@ -52,9 +55,11 @@ flowchart TB
     IOS -. embeds .-> Phone
 ```
 
+**One personal point of contact.** Chat opens with JAgent. It can create and reuse other Agents in your account, adjust its own settings and review results. [Contacts](docs/guides/agents.md#contacts) lets two accounts exchange text by mutual consent.
+
 **Desktop has two roles.** You can use it as a chat client alone. Enabling local tools also starts its embedded Desktop Runner. The Linux CLI runs the same Runner without a graphical interface. Mobile and robot Runners are planned.
 
-**Where does a command run?** You can ask mainbot from your MacBook to test a repository on Linux. The Harness runs mainbot and manages conversations. mainbot opens a Project on the Linux device. Its Runner connects to the Harness, executes the selected tools there and returns the results. The MacBook can stay in chat-only mode.
+**Where does a command run?** You can ask JAgent from your MacBook to test a repository on Linux. The Harness runs JAgent and manages conversations. JAgent opens a Project on the Linux device. Its Runner connects to the Harness, executes the selected tools there and returns the results. The MacBook can stay in chat-only mode.
 
 ## Explore
 
@@ -63,8 +68,8 @@ flowchart TB
 | Follow a task across conversations | [Agents, Tasks and Projects](docs/guides/agents.md) |
 | Work directly in a repository | [Project workspaces and tools](docs/guides/projects.md) |
 | Remember a preference or schedule a check | [Wiki, Dream and schedules](docs/guides/knowledge.md) |
-| Give mainbot a reusable script or service | [Skills and MCP](docs/guides/skills-and-mcp.md) |
-| Ask mainbot to explain or configure this installation | [Configuration](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness) |
+| Give JAgent a reusable script or service | [Skills and MCP](docs/guides/skills-and-mcp.md) |
+| Ask JAgent to explain or configure this installation | [Configuration](docs/guides/configuration.md#ask-jagent-to-configure-jagentharness) |
 | Delegate from another assistant | [External Agent access](docs/guides/external-agents.md) |
 
 <details>

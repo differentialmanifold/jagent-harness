@@ -12,7 +12,7 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-const mainbot = "agent_mainbot"
+const primaryAgentID = "agent_primary"
 
 type agentProfile struct {
 	ID           string   `json:"id"`
@@ -25,6 +25,7 @@ type agentProfile struct {
 	Version      string   `json:"sourceVersion,omitempty"`
 	RevisionID   string   `json:"sourceRevision,omitempty"`
 	Enabled      bool     `json:"enabled"`
+	Retired      bool     `json:"retired,omitempty"`
 	Disabled     []string `json:"disabledTools"`
 	Revision     int      `json:"revision"`
 }
@@ -73,9 +74,9 @@ type receipt struct {
 	RepairBytesRemaining *int `json:"repairBytesRemaining,omitempty"`
 }
 
-func (s *Server) ensureMain(ctx context.Context, owner string) error {
+func (s *Server) ensurePrimaryAgent(ctx context.Context, owner string) error {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		p := agentProfile{ID: mainbot, Name: "mainbot", Description: "Your primary assistant for everyday work and JAgentHarness support.", Disabled: []string{}, Revision: 1, Enabled: true}
+		p := agentProfile{ID: primaryAgentID, Name: "JAgent", Description: "Your primary assistant for everyday work and JAgentHarness support.", Disabled: []string{}, Revision: 1, Enabled: true}
 		res, err := tx.ExecContext(ctx, "INSERT INTO harness_agents(owner,id,revision,profile,enabled) VALUES($1,$2,1,$3,true) ON CONFLICT DO NOTHING", owner, p.ID, jsonString(p))
 		if err != nil {
 			return err
@@ -93,7 +94,7 @@ func (s *Server) ensureMain(ctx context.Context, owner string) error {
 }
 
 const profilesSQL = `SELECT a.profile,m.device_id FROM harness_agents a
-	LEFT JOIN harness_mainbot m ON m.owner=a.owner AND a.id='agent_mainbot'
+	LEFT JOIN harness_default_device m ON m.owner=a.owner AND a.id='` + primaryAgentID + `'
 	WHERE a.owner=$1`
 
 func getProfile(ctx context.Context, db reader, owner, id string) (agentProfile, error) {
@@ -115,6 +116,12 @@ func scanProfile(row rowScanner) (agentProfile, error) {
 	return p, err
 }
 func saveAgent(ctx context.Context, tx *sql.Tx, owner string, p *agentProfile) error {
+	if p.Retired {
+		if p.ID == primaryAgentID {
+			return invalid("JAgent cannot be retired")
+		}
+		p.Enabled = false
+	}
 	if strings.TrimSpace(p.Name) == "" || len(p.Name) > 128 || len(p.Description) > 4000 {
 		return invalid("Invalid Agent profile")
 	}
@@ -285,13 +292,13 @@ func enqueue(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (any, error)) {
 	s.route(pattern, business, func(c *request) (any, error) {
 		id := c.PathValue("agent")
-		if id == "" || id == "mainbot" {
-			id = mainbot
+		if id == "" {
+			id = primaryAgentID
 		}
-		if c.bearer != "" && (id != mainbot || pattern == "POST /personal/agents") {
-			return nil, fail(403, "MAINBOT_ONLY", "Send the request to mainbot")
+		if c.bearer != "" && (id != primaryAgentID || pattern == "POST /personal/agents") {
+			return nil, fail(403, "PRIMARY_AGENT_ONLY", "Send the request to JAgent")
 		}
-		if err := s.ensureMain(c.Context(), c.id()); err != nil {
+		if err := s.ensurePrimaryAgent(c.Context(), c.id()); err != nil {
 			return nil, err
 		}
 		p, err := getProfile(c.Context(), s.db, c.id(), id)
@@ -314,7 +321,7 @@ func (s *Server) personalRoutes() {
 	const base = "/personal/agents/{agent}"
 	const thread = base + "/conversations/{session}"
 	s.personalRoute("GET /personal/defaults", func(c *request, p agentProfile) (any, error) {
-		return obj{"mainbotAgentId": mainbot, "mainbotDeviceId": nullableString(p.Device)}, nil
+		return obj{"primaryAgentId": primaryAgentID, "defaultDeviceId": nullableString(p.Device)}, nil
 	})
 	s.personalRoute("GET /personal/agents", func(c *request, p agentProfile) (any, error) {
 		return s.agents(c.Context(), c.id())
@@ -325,7 +332,7 @@ func (s *Server) personalRoutes() {
 			return nil, err
 		}
 		if p.ID == "" {
-			return nil, invalid("Ask mainbot to create an Agent")
+			return nil, invalid("Ask JAgent to create an Agent")
 		}
 		old, err := getProfile(c.Context(), s.db, c.id(), p.ID)
 		if err != nil {
@@ -348,13 +355,13 @@ func (s *Server) personalRoutes() {
 		err = s.updateAgent(c.Context(), c.id(), &p)
 		return p, err
 	})
-	s.personalRoute("POST /personal/mainbot/setup", func(c *request, p agentProfile) (any, error) {
+	s.personalRoute("POST /personal/primary/setup", func(c *request, p agentProfile) (any, error) {
 		var b struct{ DeviceID, SourceWorkspace, SourceVersion, SourceRevision string }
 		if err := c.body(&b); err != nil {
 			return nil, err
 		}
 		if p.Device != "" && p.Device != b.DeviceID {
-			return nil, fail(409, "MAINBOT_ALREADY_BOUND", "mainbot already has an assigned device")
+			return nil, fail(409, "PRIMARY_AGENT_ALREADY_BOUND", "JAgent already has an assigned device")
 		}
 		r, err := getDevice(c.Context(), s.db, c.id(), b.DeviceID)
 		if err != nil {
@@ -368,7 +375,7 @@ func (s *Server) personalRoutes() {
 		p.Version = b.SourceVersion
 		p.RevisionID = b.SourceRevision
 		err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(c.Context(), "INSERT INTO harness_mainbot(owner,device_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), p.Device); err != nil {
+			if _, err := tx.ExecContext(c.Context(), "INSERT INTO harness_default_device(owner,device_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), p.Device); err != nil {
 				return err
 			}
 			return saveAgent(c.Context(), tx, c.id(), &p)

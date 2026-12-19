@@ -72,8 +72,8 @@ func validateSchema(v any, schema obj) error {
 	return nil
 }
 func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (any, error) {
-	if j.Agent != mainbot {
-		return nil, invalid("Management requires mainbot")
+	if j.Agent != primaryAgentID {
+		return nil, invalid("Management requires JAgent")
 	}
 	if str(action, "action") == "describe" {
 		resource := str(action, "resource")
@@ -159,6 +159,12 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 	agent := str(args, "agentId")
 	id := str(args, "sessionId")
 	switch name {
+	case "contacts.list":
+		return s.contacts(ctx, owner, true)
+	case "contacts.read":
+		return s.contactMessages(ctx, owner, str(args, "userId"))
+	case "contacts.send":
+		return s.sendContactMessage(ctx, owner, str(args, "userId"), str(args, "text"))
 	case "agents.changes":
 		changes, err := s.changes(ctx, owner, agent, asInt(args["beforeRevision"]))
 		if err != nil {
@@ -182,11 +188,11 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return s.visibility(ctx, owner, str(args, "deviceId"), hidden)
 	case "agents.list":
 		agents, err := s.agents(ctx, owner)
-		return obj{"agents": agents, "mainbotAgentId": mainbot}, err
+		return obj{"agents": agents, "primaryAgentId": primaryAgentID}, err
 	case "agents.create":
 		a := maps.Clone(args)
 		a["action"] = "create"
-		return s.agentAction(ctx, owner, j, a)
+		return s.personalTool(ctx, owner, j, call{Name: "agents", Arguments: a})
 	case "agents.read":
 		return getProfile(ctx, s.db, owner, agent)
 	case "agents.tasks":

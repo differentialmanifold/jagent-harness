@@ -48,7 +48,7 @@ func TestDeviceEnrollmentAndScope(t *testing.T) {
 	}
 	alice, local := d.browser("alice"), d.browser("local")
 	// No online device is required to sign in, chat or approve the first one.
-	d.request("GET", "personal/agents/mainbot/conversations", alice, nil, 200)
+	d.request("GET", "personal/agents/agent_primary/conversations", alice, nil, 200)
 	d.request("GET", "devices", alice, nil, 200)
 	preview := obj{"purpose": "DEVICE", "name": "Desk", "platform": "linux", "runnerType": "desktop", "tools": []string{"read"}}
 	start := d.request("POST", "pairings/start", nil, preview, 200)
@@ -179,11 +179,11 @@ func TestDeviceTargetAndProjectBinding(t *testing.T) {
 		d.request("POST", "device/register", map[string]string{"Authorization": "Device " + cookie["X-Device-Secret"]}, testDescriptor(id), 200)
 	}
 	d.request("GET", "personal/agents", cookie, nil, 200)
-	p, err := getProfile(ctx, d.db, "local", mainbot)
+	p, err := getProfile(ctx, d.db, "local", primaryAgentID)
 	if err != nil || p.Device != "first" {
 		t.Fatal(p, err)
 	}
-	j := job{Agent: mainbot, OriginDevice: "second"}
+	j := job{Agent: primaryAgentID, OriginDevice: "second"}
 	discovery, err := d.s.agentAction(ctx, "local", j, obj{"action": "discover"})
 	if err != nil || discovery.(obj)["currentDeviceId"] != "first" || len(discovery.(obj)["devices"].([]deviceSummary)) != 2 {
 		t.Fatal(discovery, err)

@@ -21,16 +21,16 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 	if j.RepairTarget != "" {
 		return fmt.Errorf("recovery conversation needs more context: %w", cause)
 	}
-	if err := s.ensureMain(ctx, owner); err != nil {
+	if err := s.ensurePrimaryAgent(ctx, owner); err != nil {
 		return err
 	}
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		p, err := getProfile(ctx, tx, owner, mainbot)
+		p, err := getProfile(ctx, tx, owner, primaryAgentID)
 		if err != nil {
 			return err
 		}
 		if !p.Enabled {
-			return errors.New("mainbot is paused; context recovery cannot start")
+			return errors.New("JAgent is paused; context recovery cannot start")
 		}
 		// Lock the run before creating the single recovery receipt for this breakpoint.
 		if _, err = tx.ExecContext(ctx, "UPDATE harness_runs SET phase=phase WHERE owner=$1 AND id=$2", owner, j.Request.Run); err != nil {
@@ -41,9 +41,9 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 			return err
 		}
 		if existing {
-			return fail(409, "CONTEXT_RECOVERY_FAILED", "Context still cannot fit after mainbot recovery: "+cause.Error())
+			return fail(409, "CONTEXT_RECOVERY_FAILED", "Context still cannot fit after JAgent recovery: "+cause.Error())
 		}
-		conv, err := newConversation(ctx, tx, owner, mainbot, "Context recovery · "+j.Request.Session)
+		conv, err := newConversation(ctx, tx, owner, primaryAgentID, "Context recovery · "+j.Request.Session)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 		if j.Agent != "" {
 			op = "agents.repairConversation"
 		}
-		r := receipt{ID: store.Secret("repair_"), Session: conv.ID, Agent: mainbot, Source: repairSource, Sender: j.Request.Session, Text: fmt.Sprintf("Recover session %s, run %s. %s. Use %s with the target sessionId. Inspect candidate messages by messageId and search their snapshots with tool_output using the same sessionId. List other messages if needed. Shorten the minimum necessary text using messageId, content and reason. Prefer repetitive tool output. Preserve user instructions, decisions, exact evidence and file references. Finish when ready to retry.", j.Request.Session, j.Request.Run, cause, op)}
+		r := receipt{ID: store.Secret("repair_"), Session: conv.ID, Agent: primaryAgentID, Source: repairSource, Sender: j.Request.Session, Text: fmt.Sprintf("Recover session %s, run %s. %s. Use %s with the target sessionId. Inspect candidate messages by messageId and search their snapshots with tool_output using the same sessionId. List other messages if needed. Shorten the minimum necessary text using messageId, content and reason. Prefer repetitive tool output. Preserve user instructions, decisions, exact evidence and file references. Finish when ready to retry.", j.Request.Session, j.Request.Run, cause, op)}
 		var limit *model.InputLimitError
 		if !errors.Is(cause, errCompaction) && errors.As(cause, &limit) {
 			r.RepairBytesRemaining = &limit.BytesToFree
@@ -117,10 +117,10 @@ func (s *Server) waitRepair(ctx context.Context, owner string, j job) error {
 			_, err = s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND run=$2 AND status='WAITING_REPAIR'", owner, j.Request.Run)
 			return err
 		case "FAILED":
-			return fail(409, "CONTEXT_RECOVERY_FAILED", "mainbot recovery failed: "+problem)
+			return fail(409, "CONTEXT_RECOVERY_FAILED", "JAgent recovery failed: "+problem)
 		case "PENDING":
 			if !enabled {
-				return fail(409, "CONTEXT_RECOVERY_FAILED", "mainbot was paused before recovery could start")
+				return fail(409, "CONTEXT_RECOVERY_FAILED", "JAgent was paused before recovery could start")
 			}
 		}
 		select {
@@ -148,7 +148,7 @@ func repairReceipt(ctx context.Context, db reader, owner string, j job) (receipt
 	return r, err
 }
 
-// An automatic recovery is restricted to the assigned session. A manual mainbot
+// An automatic recovery is restricted to the assigned session. A manual JAgent
 // repair may edit a session of the same user when it has no active run.
 func (s *Server) repairHistory(ctx context.Context, owner string, j job, name string, a obj) (any, error) {
 	session := str(a, "sessionId")

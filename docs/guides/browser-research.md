@@ -2,11 +2,11 @@
 
 [Documentation](../README.md) · [简体中文](browser-research.zh-CN.md)
 
-Ask mainbot a question that needs current sources. It sends the investigation to a Project, whose Desktop Runner searches and reads pages in a real browser. The answer comes back to the original web or Feishu conversation with links. This uses the Runner's network access and requires no search API key.
+Ask JAgent a question that needs current sources. It sends the investigation to a Project, whose Desktop Runner searches and reads pages in a real browser. The answer comes back to the original web or Feishu conversation with links. This uses the Runner's network access and requires no search API key.
 
 ## Try it through an Agent
 
-In **Agent → Configuration → Skills & MCP**, allow **browser-research** and **playwright-cli**. Enable **bash** in the Project. When the Agent selects browser research for a task, the Project also receives Playwright. Ordinary coding tasks start without either Skill. See [Skills and MCP](skills-and-mcp.md).
+In **Settings → Skills & MCP**, allow **browser-research** and **playwright-cli**. Enable **bash** in the Project. When the Agent selects browser research for a task, the Project also receives Playwright. Ordinary coding tasks start without either Skill. See [Skills and MCP](skills-and-mcp.md).
 
 > Look up the most recent stable SQLite release. Verify its date on the official website and link the release notes.
 

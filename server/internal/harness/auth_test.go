@@ -87,13 +87,13 @@ func errorCode(t *testing.T, body []byte) string {
 	return p.Code
 }
 
-func TestPersonalTokenMainbotOnly(t *testing.T) {
+func TestPersonalTokenPrimaryAgentOnly(t *testing.T) {
 	f := newAuthFixture(t)
-	// A second user proves that listing and alias resolution stay owner-scoped.
+	// A second user proves that listings stay owner-scoped.
 	if _, err := f.db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('other','Other',true,$1,0)", store.Hash("other-user-token")); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.ensureMain(t.Context(), "other"); err != nil {
+	if err := f.s.ensurePrimaryAgent(t.Context(), "other"); err != nil {
 		t.Fatal(err)
 	}
 	other := agentProfile{ID: "agent_other", Name: "Other", Disabled: []string{}, Enabled: true}
@@ -101,7 +101,7 @@ func TestPersonalTokenMainbotOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.Transaction(t.Context(), f.db, func(tx *sql.Tx) error {
-		_, err := newConversation(t.Context(), tx, "other", mainbot, "Other private chat")
+		_, err := newConversation(t.Context(), tx, "other", primaryAgentID, "Other private chat")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -120,8 +120,8 @@ func TestPersonalTokenMainbotOnly(t *testing.T) {
 	for _, a := range agents {
 		ids[a.ID] = true
 	}
-	if !ids[mainbot] {
-		t.Fatalf("listing missing %s: %s", mainbot, body)
+	if !ids[primaryAgentID] {
+		t.Fatalf("listing missing %s: %s", primaryAgentID, body)
 	}
 	if ids["agent_other"] {
 		t.Fatalf("listing leaked another user's agent: %s", body)
@@ -130,30 +130,19 @@ func TestPersonalTokenMainbotOnly(t *testing.T) {
 		t.Fatalf("HEAD listing: %d", status)
 	}
 
-	// The canonical path and the mainbot alias behave identically.
-	status, canonical := f.bearer(t, "GET", "personal/agents/agent_mainbot/conversations", "")
-	if status != http.StatusOK {
-		t.Fatalf("canonical conversations: %d %s", status, canonical)
+	status, chats := f.bearer(t, "GET", "personal/agents/agent_primary/conversations", "")
+	if status != http.StatusOK || strings.Contains(string(chats), "Other private chat") {
+		t.Fatalf("primary conversations: %d %s", status, chats)
 	}
-	status, alias := f.bearer(t, "GET", "personal/agents/mainbot/conversations", "")
-	if status != http.StatusOK {
-		t.Fatalf("alias conversations: %d %s", status, alias)
-	}
-	if string(canonical) != string(alias) {
-		t.Fatalf("alias differs from canonical path: %s vs %s", alias, canonical)
-	}
-	if strings.Contains(string(alias), "Other private chat") {
-		t.Fatalf("alias resolved another user's agent: %s", alias)
-	}
-	if status, skill := f.bearer(t, "GET", "personal/agents/mainbot/skill?path=skills/jagent-help/SKILL.md", ""); status != http.StatusOK {
-		t.Fatalf("alias skill route: %d %s", status, skill)
+	if status, skill := f.bearer(t, "GET", "personal/agents/agent_primary/skill?path=skills/jagent-help/SKILL.md", ""); status != http.StatusOK {
+		t.Fatalf("primary skill route: %d %s", status, skill)
 	}
 
-	// Any other agent id, and mutations of the listing, stay mainbot-only.
-	if status, body = f.bearer(t, "GET", "personal/agents/agent_other/conversations", ""); status != http.StatusForbidden || errorCode(t, body) != "MAINBOT_ONLY" {
+	// Any other agent id, and mutations of the listing, stay JAgent-only.
+	if status, body = f.bearer(t, "GET", "personal/agents/agent_other/conversations", ""); status != http.StatusForbidden || errorCode(t, body) != "PRIMARY_AGENT_ONLY" {
 		t.Fatalf("other agent: %d %s", status, body)
 	}
-	if status, body = f.bearer(t, "POST", "personal/agents", `{"id":"agent_mainbot"}`); status != http.StatusForbidden || errorCode(t, body) != "MAINBOT_ONLY" {
+	if status, body = f.bearer(t, "POST", "personal/agents", `{"id":"agent_primary"}`); status != http.StatusForbidden || errorCode(t, body) != "PRIMARY_AGENT_ONLY" {
 		t.Fatalf("mutate listing: %d %s", status, body)
 	}
 
@@ -164,10 +153,10 @@ func TestPersonalTokenMainbotOnly(t *testing.T) {
 }
 
 type accessStatus struct {
-	Authenticated bool        `json:"authenticated"`
-	MainbotOnline bool        `json:"mainbotOnline"`
-	Insecure      bool        `json:"insecure"`
-	User          *store.User `json:"user"`
+	Authenticated       bool        `json:"authenticated"`
+	DefaultDeviceOnline bool        `json:"defaultDeviceOnline"`
+	Insecure            bool        `json:"insecure"`
+	User                *store.User `json:"user"`
 }
 
 func decodeStatus(t *testing.T, body []byte) accessStatus {
@@ -181,11 +170,11 @@ func decodeStatus(t *testing.T, body []byte) accessStatus {
 
 func TestAccessStatusCredentials(t *testing.T) {
 	f := newAuthFixture(t)
-	// A recent Runner heartbeat makes mainbot online.
+	// A recent heartbeat marks the default device online.
 	if _, err := f.db.Exec("INSERT INTO harness_devices(owner,id,secret_hash,descriptor,last_seen,hidden) VALUES('local','runner-1','secret','{}',$1,false)", now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO harness_mainbot(owner,device_id) VALUES('local','runner-1')"); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_default_device(owner,device_id) VALUES('local','runner-1')"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,7 +182,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("bearer status: %d %s", status, body)
 	}
-	if v := decodeStatus(t, body); !v.Authenticated || !v.MainbotOnline || v.User == nil || v.User.ID != "local" || v.User.Name != "Local" {
+	if v := decodeStatus(t, body); !v.Authenticated || !v.DefaultDeviceOnline || v.User == nil || v.User.ID != "local" || v.User.Name != "Local" {
 		t.Fatalf("bearer status: %s", body)
 	}
 
@@ -210,7 +199,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("cookie status: %d %s", status, body)
 	}
-	if v := decodeStatus(t, body); !v.Authenticated || !v.MainbotOnline || v.User == nil || v.User.ID != "local" {
+	if v := decodeStatus(t, body); !v.Authenticated || !v.DefaultDeviceOnline || v.User == nil || v.User.ID != "local" {
 		t.Fatalf("cookie status: %s", body)
 	}
 
@@ -221,7 +210,7 @@ func TestAccessStatusCredentials(t *testing.T) {
 	headers := map[string]string{"Cookie": "jagent_session=" + secret, "Authorization": "Bearer second-token"}
 	status, body = f.call(t, "GET", "access/status", headers, "")
 	v := decodeStatus(t, body)
-	if status != http.StatusOK || v.User == nil || v.User.ID != "second" || v.MainbotOnline {
+	if status != http.StatusOK || v.User == nil || v.User.ID != "second" || v.DefaultDeviceOnline {
 		t.Fatalf("mixed credentials: %d %s", status, body)
 	}
 	headers["Authorization"] = "Bearer invalid-token"

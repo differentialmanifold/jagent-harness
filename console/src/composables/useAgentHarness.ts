@@ -31,7 +31,6 @@ import { createSessionObserver } from '../chat/observer.ts'
 import { useProjectDirectory } from './useProjectDirectory.ts'
 
 export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } = {}) {
-  const projectOwner = ref('')
   const sessions = ref<Session[]>([])
   const currentSession = ref<Session | null>(null)
   const sessionRuntimeStates = reactive(new Map<string, SessionState>())
@@ -64,18 +63,12 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   const messageRevision = computed(() => currentRuntimeState.value.messageRevision)
   const anyRunning = computed(() => Array.from(sessionRuntimeStates.values()).some((state) => state.running))
 
-  const sessionCollectionUrl = () => '/api/v1/sessions' + (projectOwner.value ? '?ownerAgentId=' + encodeURIComponent(projectOwner.value) : '')
   const directory = useProjectDirectory({
     originDeviceId,
-    currentSession, sessions, anyRunning, sessionCollectionUrl, loadSessions,
+    currentSession, sessions, anyRunning, loadSessions,
     selectSession, clearSelection, isRunning: id => runtimeState(id).running, forgetSession: id => sessionRuntimeStates.delete(id),
   })
   const { loadDevices, firstVisibleSession, currentProjectLabel, shouldAutoNameChat, renameChatFromPrompt, ...projectControls } = directory
-
-  const providerLabel = computed(() => {
-    if (!provider.value) return 'Loading runtime'
-    return `${provider.value.model} via ${provider.value.activeProvider}`
-  })
 
   const statusText = computed(() => {
     if (!currentSession.value) return 'Create or select a session to begin'
@@ -136,9 +129,7 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   }
 
   async function loadSessions() {
-    const owner = projectOwner.value
-    const rows = await request<Session[]>(sessionCollectionUrl())
-    if (owner !== projectOwner.value) return
+    const rows = await request<Session[]>('/api/v1/sessions?ownerAgentId=*')
     sessions.value = rows
     if (currentSession.value && !rows.some(row => row.sessionId === currentSession.value?.sessionId)) {
       invalidateSession(currentSession.value.sessionId)
@@ -150,13 +141,6 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     currentSession.value = null
   }
 
-  async function setProjectOwner(owner = '') {
-    clearSelection()
-    projectOwner.value = owner || ''
-    sessions.value = []
-    await loadSessions()
-    if (sessions.value.length) await selectSession(sessions.value[0].sessionId)
-  }
   async function selectSession(id: string) {
     const selectionVersion = ++sessionSelectionVersion
     const state = runtimeState(id)
@@ -437,8 +421,6 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   }
   return {
     ...projectControls,
-    projectOwner,
-    setProjectOwner,
     sessions,
     currentSession,
     messages,
@@ -457,7 +439,6 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     submittingInput,
     messageRevision,
     anyRunning,
-    providerLabel,
     statusText,
     loadProvider,
     loadSessions,

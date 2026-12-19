@@ -1,4 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
+import { primaryAgentId } from '../api/personal.ts'
 import { errorText, request } from '../api/http.ts'
 import { loadJson, saveJson } from '../utils/storage.ts'
 import { projectName, projectPathLabel } from '../utils/workspace.ts'
@@ -11,7 +12,6 @@ interface DirectoryOptions {
   currentSession: Ref<Session | null>
   sessions: Ref<Session[]>
   anyRunning: Ref<boolean>
-  sessionCollectionUrl: () => string
   loadSessions: () => Promise<void>
   clearSelection: () => void
   selectSession: (id: string) => Promise<void>
@@ -20,7 +20,7 @@ interface DirectoryOptions {
 }
 
 export function useProjectDirectory({
-  originDeviceId, currentSession, sessions, anyRunning, sessionCollectionUrl, loadSessions,
+  originDeviceId, currentSession, sessions, anyRunning, loadSessions,
   selectSession, clearSelection, isRunning, forgetSession,
 }: DirectoryOptions) {
   const devices = ref<Device[]>([])
@@ -77,7 +77,8 @@ export function useProjectDirectory({
     projectError.value = ''
     showProject(projectKey(targetProjectName))
     const title = `New Chat - ${projectAliases.value[projectKey(targetProjectName)] || targetProjectName}`
-    const session = await request<Session>(sessionCollectionUrl(), {
+    const owner = project?.projectId ? project.sessions?.[0]?.ownerAgentId : primaryAgentId
+    const session = await request<Session>('/api/v1/sessions?ownerAgentId=' + encodeURIComponent(owner || ''), {
       method: 'POST',
       body: JSON.stringify({
         title,

@@ -353,7 +353,7 @@ func (s *Server) contextInfo(c *request) (any, error) {
 			return nil, err
 		}
 	}
-	if j.Agent == mainbot {
+	if j.Agent == primaryAgentID {
 		chat, err := getConversation(c.Context(), s.db, c.id(), j.Agent, b.SessionID)
 		if err != nil {
 			return nil, err

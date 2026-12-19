@@ -11,7 +11,7 @@ import { createConsoleServer } from '../../console/serve.mts'
 test('offline Console serves only UI files and proxies authenticated streaming requests', async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'jagent-console-'))
   mkdirSync(resolve(dir, 'console'))
-  writeFileSync(resolve(dir, 'console/index.html'), '<h1>mainbot</h1>')
+  writeFileSync(resolve(dir, 'console/index.html'), '<h1>JAgent</h1>')
   writeFileSync(resolve(dir, 'secret'), 'not a UI asset')
   const backend = http.createServer((req, res) => {
     assert.equal(req.headers.authorization, undefined)
@@ -26,7 +26,7 @@ test('offline Console serves only UI files and proxies authenticated streaming r
   await once(ui, 'listening')
   t.after(() => { ui.close(); ui.closeAllConnections(); backend.close(); backend.closeAllConnections(); rmSync(dir, { recursive: true, force: true }) })
   const base = `http://127.0.0.1:${(ui.address() as AddressInfo).port}`
-  assert.equal(await (await fetch(base)).text(), '<h1>mainbot</h1>')
+  assert.equal(await (await fetch(base)).text(), '<h1>JAgent</h1>')
   assert.equal((await fetch(`${base}/..%2fsecret`)).status, 404)
   const result = await fetch(`${base}/api/v1/chat`, { method: 'POST', headers: { Cookie: 'jagent_session=browser-session' }, body: 'hello' })
   assert.equal(result.headers.get('content-type'), 'text/event-stream')

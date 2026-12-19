@@ -1,0 +1,4 @@
+[
+  { "senderId": "user_alice", "text": "The build is ready.", "createdAt": 1780010000000 },
+  { "senderId": "user_bob", "text": "Thanks.", "createdAt": 1780010500000 }
+]

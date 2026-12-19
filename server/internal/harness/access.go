@@ -14,7 +14,7 @@ const browserTTL = 30 * 24 * time.Hour
 func (s *Server) accessRoutes() {
 	s.route("GET /access/identity", bearerOnly, func(c *request) (any, error) { return c.user, nil })
 	s.route("GET /access/status", public, func(c *request) (any, error) {
-		result := obj{"authenticated": false, "registrationEnabled": s.registrationEnabled, "mainbotOnline": false, "insecure": requestScheme(c.Request) != "https"}
+		result := obj{"authenticated": false, "registrationEnabled": s.registrationEnabled, "defaultDeviceOnline": false, "insecure": requestScheme(c.Request) != "https"}
 		user, err := s.requestUser(c, business)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -22,7 +22,7 @@ func (s *Server) accessRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		online, err := s.mainbotOnline(c.Context(), user.ID)
+		online, err := s.defaultDeviceOnline(c.Context(), user.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -31,7 +31,7 @@ func (s *Server) accessRoutes() {
 		}
 		result["user"] = user
 		result["authenticated"] = true
-		result["mainbotOnline"] = online
+		result["defaultDeviceOnline"] = online
 		return result, nil
 	})
 	s.route("POST /access/register", public, s.registerAccount)

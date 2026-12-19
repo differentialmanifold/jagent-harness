@@ -20,7 +20,7 @@ import (
 const defaultOutputLimit = 128 << 10
 const outputHint = "Call tool_output with sessionId, outputId and query for a literal search, or offset for a UTF-8 byte range."
 
-var outputTool = model.Tool{Name: "tool_output", Description: "Read an immutable tool output by UTF-8 byte offset or find a literal and return nearby text. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only mainbot may read another session of this user."}}, "required": []string{"outputId"}}}
+var outputTool = model.Tool{Name: "tool_output", Description: "Read an immutable tool output by UTF-8 byte offset or find a literal and return nearby text. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only JAgent may read another session of this user."}}, "required": []string{"outputId"}}}
 
 func outputDir(owner, session string) string {
 	root := os.Getenv("JAGENT_OUTPUT_DIR")
@@ -136,7 +136,7 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	if j.RepairTarget != "" && session != j.Request.Session && session != j.RepairTarget {
 		return nil, invalid("Unassigned recovery target")
 	}
-	if session != j.Request.Session && j.Agent != mainbot {
+	if session != j.Request.Session && j.Agent != primaryAgentID {
 		return nil, invalid("Output belongs to another session")
 	}
 	id := str(a, "outputId")
@@ -145,7 +145,7 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	}
 	f, err := os.Open(filepath.Join(outputDir(owner, session), id))
 	if errors.Is(err, os.ErrNotExist) {
-		if !sessionSupplied && j.Agent == mainbot {
+		if !sessionSupplied && j.Agent == primaryAgentID {
 			return nil, invalid("Output not found in the current session. For a snapshot from another session, pass its sessionId.")
 		}
 		return nil, invalid("Output snapshot not found in this session")

@@ -86,7 +86,7 @@ func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 	if err := json.Unmarshal([]byte(text), &evidence); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.server.ensureMain(ctx, reviewOwner); err != nil {
+	if err := f.server.ensurePrimaryAgent(ctx, reviewOwner); err != nil {
 		t.Fatal(err)
 	}
 	err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
@@ -94,7 +94,7 @@ func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 		if err != nil {
 			return err
 		}
-		return createReviewChat(ctx, tx, reviewOwner, reviewAgent, chat.ID, receipt{ID: "review_1", Agent: mainbot, Source: reviewSource, Sender: "AFTER_WORK", Review: &evidence})
+		return createReviewChat(ctx, tx, reviewOwner, reviewAgent, chat.ID, receipt{ID: "review_1", Agent: primaryAgentID, Source: reviewSource, Sender: "AFTER_WORK", Review: &evidence})
 	})
 	if err != nil {
 		t.Fatal(err)

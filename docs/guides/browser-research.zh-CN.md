@@ -2,11 +2,11 @@
 
 [文档导航](../README.zh-CN.md) · [English](browser-research.md)
 
-在网页或飞书里问 mainbot 一个需要查证的问题。mainbot 会交给 Project，由 Desktop Runner 使用真实浏览器搜索、阅读原文，再把结论和来源链接带回原对话。检索使用 Runner 所在机器的网络，无需搜索 API Key。
+在网页或飞书里问 JAgent 一个需要查证的问题。JAgent 会交给 Project，由 Desktop Runner 使用真实浏览器搜索、阅读原文，再把结论和来源链接带回原对话。检索使用 Runner 所在机器的网络，无需搜索 API Key。
 
 ## 通过 Agent 试用
 
-打开 **Agent → Configuration → Skills & MCP**，确认已允许 **browser-research** 和 **playwright-cli**，并在 Project 中启用 **bash**。Agent 派发检索任务时选择前者，系统会自动带上后者。日常编码任务默认不加载这两个 Skill。参见[按任务选择资源](skills-and-mcp.zh-CN.md)。
+打开 **Settings → Skills & MCP**，确认已允许 **browser-research** 和 **playwright-cli**，并在 Project 中启用 **bash**。Agent 派发检索任务时选择前者，系统会自动带上后者。日常编码任务默认不加载这两个 Skill。参见[按任务选择资源](skills-and-mcp.zh-CN.md)。
 
 > 帮我查 SQLite 最新稳定版的版本号和发布日期，打开官网核对，附上发布说明链接。
 

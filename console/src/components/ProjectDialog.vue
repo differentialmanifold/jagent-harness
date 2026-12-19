@@ -7,7 +7,7 @@
           <el-option v-for="device in devices" :key="device.deviceId" :value="device.deviceId"
             :label="device.name + (device.online ? ' · Online' : ' · Offline')" :disabled="!device.online" />
         </el-select>
-        <p v-if="!devices.length" class="device-workspace">Add a device in System Settings to run local tools.</p>
+        <p v-if="!devices.length" class="device-workspace">Add a device in Settings to run local tools.</p>
       </el-form-item>
       <el-form-item v-if="selectedDevice?.workspaces" label="Workspace (optional)">
         <p v-if="selectedDevice.workspaceRoot" class="device-workspace">Leave empty to create a new project directory in your default workspace.</p>

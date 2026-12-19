@@ -15,7 +15,7 @@
       <header>
         <el-tag v-if="device.deviceId === originDeviceId" type="primary" effect="plain">This device</el-tag>
         <h3>{{ device.name || device.deviceId }}</h3>
-        <el-tag v-if="device.deviceId === mainbotDeviceId" effect="plain">mainbot default</el-tag>
+        <el-tag v-if="device.deviceId === defaultDeviceId" effect="plain">JAgent default</el-tag>
         <el-tag :type="device.online && !device.hidden ? 'success' : 'info'">{{ device.revoked ? 'Revoked' : device.hidden ? 'Removed' : device.online ? 'Online' : 'Offline' }}</el-tag>
       </header>
       <p class="metadata">
@@ -28,7 +28,7 @@
       </div>
       <footer>
         <el-button size="small" @click="inspect(device)">Details</el-button>
-        <el-button v-if="!device.revoked && (device.hidden || (!device.online && device.deviceId !== mainbotDeviceId))"
+        <el-button v-if="!device.revoked && (device.hidden || (!device.online && device.deviceId !== defaultDeviceId))"
           size="small" :disabled="loading || !!pending" :loading="pending === device.deviceId" @click="setHidden(device, !device.hidden)">
           {{ device.hidden ? 'Restore' : 'Remove from list' }}
         </el-button>
@@ -64,7 +64,7 @@ import { errorText, request } from '../api/http.ts'
 
 const originDeviceId = inject('originDeviceId', ref(''))
 const pairing = ref(false), waiting = ref(false)
-const devices = ref<Device[]>([]), mainbotDeviceId = ref(''), includeHidden = ref(false)
+const devices = ref<Device[]>([]), defaultDeviceId = ref(''), includeHidden = ref(false)
 const loading = ref(false), error = ref(''), pending = ref('')
 const detailOpen = ref(false), detailName = ref(''), detail = ref<DeviceDetail | null>(null), detailError = ref('')
 const query = ref('')
@@ -84,11 +84,11 @@ async function load() {
   try {
     const [rows, defaults] = await Promise.all([
       request<Device[]>('/api/v1/devices' + (includeHidden.value ? '?includeHidden=true' : '')),
-      request<{ mainbotDeviceId?: string }>('/api/v1/personal/defaults').catch(() => null),
+      request<{ defaultDeviceId?: string }>('/api/v1/personal/defaults').catch(() => null),
     ])
     if (version !== loadVersion) return
     devices.value = rows
-    mainbotDeviceId.value = defaults?.mainbotDeviceId || ''
+    defaultDeviceId.value = defaults?.defaultDeviceId || ''
   } catch (e) {
     if (version === loadVersion) error.value = errorText(e)
   } finally {

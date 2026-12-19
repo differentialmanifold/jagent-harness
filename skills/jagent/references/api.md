@@ -1,6 +1,6 @@
 # HTTP client reference
 
-The client talks to the authenticated user's mainbot. Include any request for a specialist or a particular Runner in the goal you send to mainbot.
+The client talks to the authenticated user's JAgent. Include any request for a specialist or a particular Runner in the goal you send to JAgent.
 
 ## SDK
 
@@ -30,7 +30,7 @@ Constructor options: `server`, `token`, and per-request `timeoutMs` (default 15 
 
 Send the User Token as `Authorization: Bearer <token>`. JSON request bodies use `Content-Type: application/json`.
 
-All paths below start with `/api/v1/personal/agents/agent_mainbot`. The user token determines whose mainbot receives the request.
+All paths below start with `/api/v1/personal/agents/agent_primary`. The user token determines whose JAgent receives the request.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ All paths below start with `/api/v1/personal/agents/agent_mainbot`. The user tok
 | `GET /conversations/{session}/history` | Optional `after` cursor and `limit` (1–100; default 40) | `messages`, `nextAfter`, `hasMore` |
 | `GET /cards` | — | Agent-managed tasks; SDK `tasks` filters to the requested conversation |
 
-`agentId` in a receipt identifies mainbot. `sessionId` identifies one conversation with it. `messageId` identifies an accepted input or background event, not a task or a model run. Keep these identifiers distinct.
+`agentId` in a receipt identifies JAgent. `sessionId` identifies one conversation with it. `messageId` identifies an accepted input or background event, not a task or a model run. Keep these identifiers distinct.
 
 Status fields:
 
@@ -62,7 +62,7 @@ Tasks include `status` (`TODO`, `DOING`, `WAITING`, `DONE`, `CANCELLED`), accept
 
 Errors use HTTP status and a JSON error body. Common cases are 401 (token required/invalid), 404 (Agent, conversation or message missing), and 409 (Agent paused or conflicting message ID). Treat a failed turn's `error` as an execution outcome even when the HTTP read itself succeeds.
 
-The SDK does not follow redirects, retry writes, install tools, or start services. A transport failure during a send preserves `messageId` on the thrown `JAgentError`; the CLI includes it in stderr JSON. Inspect the existing message/conversation before retrying. For uncertain chat creation, list mainbot’s conversations first. Titles can repeat. A disconnected observer does not cancel accepted Agent work.
+The SDK does not follow redirects, retry writes, install tools, or start services. A transport failure during a send preserves `messageId` on the thrown `JAgentError`; the CLI includes it in stderr JSON. Inspect the existing message/conversation before retrying. For uncertain chat creation, list JAgent’s conversations first. Titles can repeat. A disconnected observer does not cancel accepted Agent work.
 
 `models()` reads `/api/v1/models` and returns the default ID and enabled models' metadata without connection details. Use it to resolve an explicit user choice, not to select models autonomously. Omit `modelId` on sends to use the system default; an explicit ID applies to that run and its tracked follow-ups. `images` uses the protocol attachment format; image-only input may use an empty `text`. Duplicate message IDs must also have identical model selection and images.
 

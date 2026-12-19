@@ -9,7 +9,7 @@ function validator(path: string) {
  assert.ok(check, 'Missing schema ' + path)
  return check
 }
-const cases={'user-request':'ChatSubmission','runner-request':'ChatRequest','tool-results':'ChatRequest','requires-action':'ChatResponse','completed':'ChatResponse','stream-event':'StreamEvent','model-retry':'StreamEvent','runner-registration':'RunnerInfo','runner-poll':'RunnerPoll','runner-workspace-listing':'WorkspaceListing','runner-project':'RunnerProject'}
+const cases={'contact-directory':'ContactDirectory','contact-messages':'ContactMessages','user-request':'ChatSubmission','runner-request':'ChatRequest','tool-results':'ChatRequest','requires-action':'ChatResponse','completed':'ChatResponse','stream-event':'StreamEvent','model-retry':'StreamEvent','runner-registration':'RunnerInfo','runner-poll':'RunnerPoll','runner-workspace-listing':'WorkspaceListing','runner-project':'RunnerProject'}
 for(const [file,type] of Object.entries(cases)) test(file,()=>{
  const validate=validator(`protocol#/definitions/${type}`)
  assert.ok(validate(JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`,import.meta.url),'utf8'))),JSON.stringify(validate.errors))
@@ -100,14 +100,14 @@ test('Runner skill archives have a SHA-256 digest and a device-only download', (
  assert.equal(get.responses[200].content['application/zip'].schema.format, 'binary')
 })
 
-test('the guide and OpenAPI agree on device and sign-in operations', () => {
+test('the guide and OpenAPI agree on device, contact and sign-in operations', () => {
  const guide = readFileSync(new URL('./README.md', import.meta.url), 'utf8')
  const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
  const documented = new Set<string>()
  const specified = new Set<string>()
  // Path parameter names can differ between examples and schemas.
  function record(operations: Set<string>, method: string, path: string) {
-  if (/^\/(access|device|devices|pairings|source)(\/|$)/.test(path))
+  if (/^\/(access|contacts|device|devices|pairings|source)(\/|$)/.test(path))
    operations.add(method.toUpperCase() + ' ' + path.replace(/\{[^}]+\}/g, '{}'))
  }
  for (const [path, operations] of Object.entries(api.paths))

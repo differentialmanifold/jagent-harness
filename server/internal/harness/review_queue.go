@@ -155,7 +155,7 @@ func queueReview(ctx context.Context, tx *sql.Tx, owner string, p agentProfile, 
 	if len(messages) == 0 && trigger != "USER_REQUEST" {
 		return nil
 	}
-	r := receipt{ID: id, Agent: mainbot, Source: reviewSource, Sender: trigger, Model: modelID, Review: &reviewEvidence{Revision: p.Revision, Messages: messages, RootRun: root}}
+	r := receipt{ID: id, Agent: primaryAgentID, Source: reviewSource, Sender: trigger, Model: modelID, Review: &reviewEvidence{Revision: p.Revision, Messages: messages, RootRun: root}}
 	return createReviewChat(ctx, tx, owner, p.ID, session, r)
 }
 
@@ -175,7 +175,7 @@ func createReviewChat(ctx context.Context, tx *sql.Tx, owner, agent, session str
 		title = str(r.Review.Messages[0], "content")
 		title = boundedText(strings.Join(strings.Fields(title), " "), 100)
 	}
-	chat, err := newConversation(ctx, tx, owner, mainbot, "Learning review · "+title)
+	chat, err := newConversation(ctx, tx, owner, primaryAgentID, "Learning review · "+title)
 	if err != nil {
 		return err
 	}

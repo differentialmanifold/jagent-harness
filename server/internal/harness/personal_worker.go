@@ -223,15 +223,21 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 	if err != nil {
 		return err
 	}
-	r := receipt{Parent: j.Request.Run, ID: "result_" + j.Request.Run, Agent: agent, Session: session, Source: "PROJECT", Model: j.Request.Model, ProjectRun: j.Request.Run, Task: task, Text: fmt.Sprintf("Project session %s, run %s finished with %s. Result: %s", j.Request.Session, j.Request.Run, result.Status, result.Answer)}
+	r := receipt{
+		Parent: j.Request.Run, ID: "result_" + j.Request.Run, Agent: agent, Session: session,
+		Source: "PROJECT", Model: j.Request.Model, ProjectRun: j.Request.Run, Task: task,
+	}
+	origin := "Project session"
+	if j.Agent != "" {
+		r.Source, r.Sender = "AGENT_REPLY", j.Agent
+		origin = "Agent " + j.Agent + ", conversation"
+	}
+	r.Text = fmt.Sprintf("%s %s, run %s finished with %s. Result: %s", origin, j.Request.Session, j.Request.Run, result.Status, result.Answer)
 	if len(result.Attachments) > 0 {
 		r.Images, err = resolveImages(ctx, tx, owner, j.Request.Session, result.Attachments)
 		if err != nil {
 			return err
 		}
-	}
-	if j.Agent != "" {
-		r.Source = "AGENT_REPLY"
 	}
 	return enqueue(ctx, tx, owner, r)
 }

@@ -17,13 +17,13 @@ import (
 func resourceFixture(t *testing.T) (*authFixture, session) {
 	t.Helper()
 	f := newAuthFixture(t)
-	if err := f.s.ensureMain(t.Context(), "local"); err != nil {
+	if err := f.s.ensurePrimaryAgent(t.Context(), "local"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES ('local','project_a',$1,'Project','','','["bash"]')`, mainbot); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO harness_projects(owner,id,agent,name,device_id,workspace,tools) VALUES ('local','project_a',$1,'Project','','','["bash"]')`, primaryAgentID); err != nil {
 		t.Fatal(err)
 	}
-	ss, err := f.s.newProjectSession(t.Context(), "local", mainbot, sessionOptions{ProjectID: "project_a"})
+	ss, err := f.s.newProjectSession(t.Context(), "local", primaryAgentID, sessionOptions{ProjectID: "project_a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func dispatchSelection(t *testing.T, f *authFixture, ss session, args obj) {
 }
 func toggleResource(t *testing.T, f *authFixture, kind, name string, enabled bool) {
 	t.Helper()
-	status, body := f.bearer(t, "PUT", "personal/agents/mainbot/resources", jsonString(obj{"kind": kind, "name": name, "enabled": enabled}))
+	status, body := f.bearer(t, "PUT", "personal/agents/agent_primary/resources", jsonString(obj{"kind": kind, "name": name, "enabled": enabled}))
 	if status != 200 {
 		t.Fatalf("%d %s", status, body)
 	}
@@ -76,7 +76,7 @@ func TestBrowserGrantsAreExplicitAndIsolated(t *testing.T) {
 	if _, err := f.db.Exec(`UPDATE harness_projects SET tools='["bash"]' WHERE id='project_a'`); err != nil {
 		t.Fatal(err)
 	}
-	sibling, err := f.s.newProjectSession(ctx, "local", mainbot, sessionOptions{ProjectID: ss.Project})
+	sibling, err := f.s.newProjectSession(ctx, "local", primaryAgentID, sessionOptions{ProjectID: ss.Project})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestBrowserGrantsAreExplicitAndIsolated(t *testing.T) {
 			t.Errorf("unexpected grant: %s", name)
 		}
 	}
-	tools, prompt, err := f.s.personalPrompt(ctx, "local", job{Agent: mainbot})
+	tools, prompt, err := f.s.personalPrompt(ctx, "local", job{Agent: primaryAgentID})
 	if err != nil || strings.Contains(prompt, "playwright-cli") || strings.Contains(prompt, "browser-research") {
 		t.Fatalf("hidden resource in dispatch catalog: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestBrowserGrantsAreExplicitAndIsolated(t *testing.T) {
 		}
 	}
 	for _, tool := range []string{"skills", "skill"} {
-		value, err := f.s.personalTool(ctx, "local", job{Agent: mainbot}, call{Name: tool, Arguments: obj{"action": "read", "path": "skills/playwright-cli/SKILL.md"}})
+		value, err := f.s.personalTool(ctx, "local", job{Agent: primaryAgentID}, call{Name: tool, Arguments: obj{"action": "read", "path": "skills/playwright-cli/SKILL.md"}})
 		if err == nil && value.(obj)["content"] != nil {
 			t.Fatal("read bypassed user selection")
 		}
@@ -152,19 +152,19 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 	const skill = "skills/shipping/SKILL.md"
 	const manifest = "---\nname: shipping\ndescription: Track a parcel\ntool_dependencies:\n  - server: carrier\n    tools: [find]\n---\nPRIVATE INSTRUCTIONS"
 	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
-		if err := writeFile(ctx, tx, "local", "agent/"+mainbot, skill, manifest, ""); err != nil {
+		if err := writeFile(ctx, tx, "local", "agent/"+primaryAgentID, skill, manifest, ""); err != nil {
 			return err
 		}
-		return writeFile(ctx, tx, "local", "agent/"+mainbot, "skills/shipping/docs.md", "tracking reference", "")
+		return writeFile(ctx, tx, "local", "agent/"+primaryAgentID, "skills/shipping/docs.md", "tracking reference", "")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	config := obj{"mcpServers": obj{"other": obj{"url": service.URL, "exposure": "on_skill"}, "carrier": obj{"url": service.URL, "exposure": "on_skill", "description": "Parcel lookup", "headers": obj{"Authorization": "secret-header"}}}}
-	if _, err := f.db.Exec("INSERT INTO harness_mcp(owner,scope,content) VALUES('local',$1,$2)", "agent/"+mainbot, jsonString(config)); err != nil {
+	if _, err := f.db.Exec("INSERT INTO harness_mcp(owner,scope,content) VALUES('local',$1,$2)", "agent/"+primaryAgentID, jsonString(config)); err != nil {
 		t.Fatal(err)
 	}
 	j := job{Request: submission{Session: ss.ID}}
-	agent := job{Agent: mainbot}
+	agent := job{Agent: primaryAgentID}
 	_, prompt, err := f.s.personalPrompt(ctx, "local", agent)
 	if err != nil || !strings.Contains(prompt, "Parcel lookup") || !strings.Contains(prompt, "Track a parcel") || strings.Contains(prompt, "PRIVATE INSTRUCTIONS") || strings.Contains(prompt, service.URL) || strings.Contains(prompt, "secret-header") {
 		t.Fatalf("invalid planning metadata %v", err)
@@ -303,11 +303,11 @@ func TestAgentSkillRegistrationAndDependencies(t *testing.T) {
 	f, ss := resourceFixture(t)
 	ctx := t.Context()
 	save := func(name, content string) error {
-		p, err := getProfile(ctx, f.db, "local", mainbot)
+		p, err := getProfile(ctx, f.db, "local", primaryAgentID)
 		if err != nil {
 			return err
 		}
-		_, err = f.s.personalTool(ctx, "local", job{Agent: mainbot}, call{Name: "skills", Arguments: obj{
+		_, err = f.s.personalTool(ctx, "local", job{Agent: primaryAgentID}, call{Name: "skills", Arguments: obj{
 			"action": "save", "path": "skills/" + name + "/SKILL.md", "content": content, "reason": "tested workflow", "revision": p.Revision,
 		}})
 		return err
@@ -316,7 +316,7 @@ func TestAgentSkillRegistrationAndDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	dispatchSelection(t, f, ss, obj{"skills": []string{"runbook"}})
-	if _, prompt, err := f.s.personalPrompt(ctx, "local", job{Agent: mainbot}); err != nil || !strings.Contains(prompt, "Inspect logs") || strings.Contains(prompt, "PRIVATE") {
+	if _, prompt, err := f.s.personalPrompt(ctx, "local", job{Agent: primaryAgentID}); err != nil || !strings.Contains(prompt, "Inspect logs") || strings.Contains(prompt, "PRIVATE") {
 		t.Fatal("expected heading metadata only", err)
 	}
 	toggleResource(t, f, "skill", "runbook", false)
@@ -324,10 +324,10 @@ func TestAgentSkillRegistrationAndDependencies(t *testing.T) {
 		t.Fatal("edited hidden Skill")
 	}
 	manage := func(op string, args obj) (any, error) {
-		return f.s.manage(ctx, "local", job{Agent: mainbot}, obj{"action": "execute", "operation": op, "arguments": args})
+		return f.s.manage(ctx, "local", job{Agent: primaryAgentID}, obj{"action": "execute", "operation": op, "arguments": args})
 	}
 	for _, op := range []string{"agents.changes", "agents.skills"} {
-		rows, err := manage(op, obj{"agentId": mainbot})
+		rows, err := manage(op, obj{"agentId": primaryAgentID})
 		if err != nil || strings.Contains(jsonString(rows), "runbook") {
 			t.Fatal("management disclosed hidden Skill", op, err)
 		}

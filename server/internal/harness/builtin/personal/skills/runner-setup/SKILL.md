@@ -52,7 +52,7 @@ For the Coding Runner, the basic command is:
 jagent runner --server <address-reachable-from-target> --name <name>
 ```
 
-The user pairs the device interactively on first launch. Have them enter the terminal code under System Settings → My Devices → Add device, review the tools and approve. The operator confirms the account locally. Never copy an account token or device credential to another machine. Start subsequent services with the same profile and home.
+The user pairs the device interactively on first launch. Have them enter the terminal code under Settings → My Devices → Add device, review the tools and approve. The operator confirms the account locally. Never copy an account token or device credential to another machine. Start subsequent services with the same profile and home.
 
 `--home` selects persistent identity and execution state, not a workspace. Concurrent Runner processes against the same Harness need distinct state directories. Do not copy `config.json` or clone identities. A state lock usually means an existing process should be reused. Workspace conflicts require waiting or a separate checkout; ownership or permission errors require the authorized owner or correct access. Creating another identity does not resolve these conflicts.
 

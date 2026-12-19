@@ -2,11 +2,11 @@
 
 [Documentation](../README.md) · [Personal Agents](agents.md)
 
-Feishu is an optional channel for the same Agent you use in the Console. Try mainbot in the Console first. You can then connect Feishu to continue chatting with it.
+Feishu is an optional channel for the same Agent you use in the Console. Try JAgent in the Console first. You can then connect Feishu to continue chatting with it.
 
 ## Connect
 
-1. Select mainbot and open **Configuration → Channels → Connect with Feishu**.
+1. Open **Settings → Channels → Connect with Feishu**.
 2. Scan the code or open the authorization page, then confirm the app and permissions. Your organization may require administrator approval.
 3. Wait for **CONNECTED**, then send a text direct message to the bot. The authorizing account becomes its owner.
 
@@ -20,7 +20,7 @@ No public webhook URL is required. The server uses the official Go SDK's outboun
 
 ## Messages and background work
 
-When the Agent accepts your message, a typing reaction appears beneath it in Feishu. It stays while the message is queued or being processed and clears when that turn finishes. If replies arrive without the indicator, check **Configuration → Channels**. For a previously connected bot, grant the reaction permission and publish the updated Feishu app.
+When the Agent accepts your message, a typing reaction appears beneath it in Feishu. It stays while the message is queued or being processed and clears when that turn finishes. If replies arrive without the indicator, check **Settings → Channels**. For a previously connected bot, grant the reaction permission and publish the updated Feishu app.
 
 Feishu messages and final replies appear in the same conversation on the web. Detailed tool calls stay in the web Console. Text and rich-text direct messages are supported; images and files are not passed to the model.
 

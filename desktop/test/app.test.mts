@@ -113,18 +113,18 @@ test('Desktop supports pairing, local tools, session management and self-registr
         if (!response.ok) throw new Error(await response.text())
         return response.json()
       }
-      const { mainbotDeviceId } = await request('personal/defaults')
+      const { defaultDeviceId } = await request('personal/defaults')
       const runners = await request('devices')
-      const { runnerSourceWorkspace } = await request('devices/' + mainbotDeviceId)
-      const { sessionId } = await request('sessions', { title: 'Desktop', deviceId: mainbotDeviceId, workspacePath })
+      const { runnerSourceWorkspace } = await request('devices/' + defaultDeviceId)
+      const { sessionId } = await request('sessions', { title: 'Desktop', deviceId: defaultDeviceId, workspacePath })
       const response = await fetch('/api/v1/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ sessionId, stream: true, messages: [{ role: 'user', content: 'read check.txt' }] }),
       })
-      return { mainbotDeviceId, runners, runnerSourceWorkspace, stream: await response.text(), cookie: document.cookie, node: typeof process }
+      return { defaultDeviceId, runners, runnerSourceWorkspace, stream: await response.text(), cookie: document.cookie, node: typeof process }
     }, dir)
     assert.equal(result.runners.length, 1)
-    assert.equal(result.mainbotDeviceId, result.runners[0].deviceId)
+    assert.equal(result.defaultDeviceId, result.runners[0].deviceId)
     assert.equal(result.runners[0].online, true)
     assert.match(await readFile(join(result.runnerSourceWorkspace, 'runner.ts'), 'utf8'), /class AgentRunner/)
     assert.match(result.stream, /event: response/)
@@ -136,7 +136,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
     await exit
     app = undefined
     const response = await fetch(server + '/api/v1/access/status', { headers: { Authorization: 'Bearer ' + token } })
-    assert.equal((await response.json() as { mainbotOnline: boolean }).mainbotOnline, false)
+    assert.equal((await response.json() as { defaultDeviceOnline: boolean }).defaultDeviceOnline, false)
 
     // A client can sign in without a Runner. Opting in later should preserve
     // the same device, and subsequent launches should use the scoped identity.
@@ -158,7 +158,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
         assert.equal(state.status.originDeviceId, undefined)
         assert.equal(state.status.authenticated, true)
         assert.equal(JSON.parse(await readFile(path, 'utf8')).deviceId, undefined)
-        await ui.getByText('System Settings', { exact: true }).first().click()
+        await ui.getByText('Settings', { exact: true }).first().click()
         await ui.getByRole('button', { name: 'Login Sessions' }).click()
         await ui.getByRole('button', { name: 'Sign out', exact: true }).click()
         const closed = ui.waitForEvent('close', { timeout: 6000 })
@@ -180,23 +180,30 @@ test('Desktop supports pairing, local tools, session management and self-registr
       assert.equal(state.devices.length, 1)
       assert.equal(state.devices[0].runnerType, 'desktop')
       assert.equal(state.devices[0].online, mode !== 'chat')
-      assert.equal(state.status.originDeviceId, mode === 'chat' ? undefined : result.mainbotDeviceId)
+      assert.equal(state.status.originDeviceId, mode === 'chat' ? undefined : result.defaultDeviceId)
       const profile = JSON.parse(await readFile(path, 'utf8'))
       assert.equal(profile.credentials, undefined)
       assert.equal(profile.user, 'local')
       assert.equal(profile.deviceId, state.status.originDeviceId)
       if (mode === 'restart') {
         const revoked = await ui.evaluate(async id =>
-          (await fetch('/api/v1/devices/' + id, { method: 'DELETE' })).ok, result.mainbotDeviceId)
+          (await fetch('/api/v1/devices/' + id, { method: 'DELETE' })).ok, result.defaultDeviceId)
         assert.equal(revoked, true)
       }
       if (mode === 'chat') {
         const tab = (name: string) => ui.getByRole('tab', { name, exact: true }).click()
-        await tab('Knowledge')
+        const navigate = (name: string) => ui.locator('.app-tabs').getByRole('button', { name, exact: true }).click()
+        await ui.getByRole('button', { name: 'New chat' }).waitFor()
+        assert.equal(await ui.locator('.app-tabs [aria-current]').innerText(), 'Chat')
+        assert.equal(await ui.getByLabel('Agent', { exact: true }).count(), 0)
+        await navigate('Tasks')
+        await tab('Schedules')
+        await ui.getByText('Dreaming', { exact: true }).first().waitFor()
+        await navigate('Knowledge')
         await tab('Learning history')
         assert.equal(await ui.getByRole('tab', { name: /Skill/ }).count(), 0)
-        await tab('Configuration')
-        await tab('Skills & MCP')
+        await navigate('Settings')
+        await ui.getByRole('button', { name: 'Skills & MCP' }).click()
         await ui.getByRole('button', { name: 'Skill files' }).click()
         await ui.getByText('playwright-cli', { exact: true }).first().waitFor()
         await ui.getByRole('button', { name: 'Add file' }).click()
@@ -204,10 +211,10 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await ui.locator('.github-code-editor textarea').fill('# Desktop workflow')
         await ui.getByRole('button', { name: 'Save changes' }).click()
         await ui.getByRole('heading', { name: 'Desktop workflow' }).waitFor()
-        await tab('Knowledge')
+        await navigate('Knowledge')
         await tab('Learning history')
         await ui.getByText('Edited in Agent configuration', { exact: true }).first().waitFor()
-        await ui.getByText('System Settings', { exact: true }).first().click()
+        await ui.getByText('Settings', { exact: true }).first().click()
         await ui.locator('.configuration-navigation').waitFor()
         for (const label of ['My Devices', 'Login Sessions']) {
           const button = ui.getByRole('button', { name: label, exact: true })
@@ -218,13 +225,17 @@ test('Desktop supports pairing, local tools, session management and self-registr
             return range.getClientRects().length === 1 && text.scrollWidth <= text.clientWidth
           }), label)
         }
-        assert.equal(await ui.locator('.configuration-navigation').getByText(/Skills|MCP/).count(), 0)
+        assert.equal(await ui.locator('.configuration-navigation').getByText('Skills & MCP').count(), 1)
+        await ui.getByRole('button', { name: 'Agents', exact: true }).click()
+        await ui.locator('.agent-row').getByText('JAgent', { exact: true }).waitFor()
+        await ui.getByRole('button', { name: 'Internal chats' }).click()
+        await ui.getByRole('heading', { name: 'Internal chats' }).waitFor()
         await ui.locator('.app-shell > header').getByText('Projects', { exact: true }).click()
         await ui.locator('.project-view-tabs').getByText('Configuration').click()
         const navigation = ui.locator('.project-workspace .configuration-navigation')
         await navigation.getByText('MCP Servers').waitFor()
         assert.equal(await navigation.getByText('Skills').count(), 0)
-        await ui.getByText('System Settings', { exact: true }).first().click()
+        await ui.getByText('Settings', { exact: true }).first().click()
         await ui.getByRole('button', { name: 'Login Sessions' }).click()
         await ui.getByRole('button', { name: 'Pair another client' }).click()
         const login = await (await fetch(server + '/api/v1/pairings/start', {

@@ -40,13 +40,13 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 	t.Cleanup(provider.Close)
 	f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()})
 	const owner = "local"
-	const chats = "personal/agents/mainbot/conversations"
+	const chats = "personal/agents/agent_primary/conversations"
 	status, body := f.bearer(t, "GET", chats, "")
 	var initial []conversation
 	if status != http.StatusOK || json.Unmarshal(body, &initial) != nil || len(initial) != 1 {
 		t.Fatalf("initial chat: %d %s", status, body)
 	}
-	main := job{Agent: mainbot, Request: submission{Session: initial[0].ID}}
+	main := job{Agent: primaryAgentID, Request: submission{Session: initial[0].ID}}
 	checkBinding := func(j job, want string) {
 		t.Helper()
 		_, prompt, _, err := f.s.projectPrompt(ctx, owner, j)
@@ -94,6 +94,20 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkRequest(`Assigned device: lab (name "lab machine", status online)`, "[FEISHU] lab question")
+
+	delegated, err := f.s.personalTool(ctx, owner, main, call{Name: "agents", Arguments: obj{
+		"action": "send", "agentId": k.agent, "text": "Check the build",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := delegated.(receipt)
+	checkRequest(`Assigned device: lab (name "lab machine", status online)`, "[AGENT] Check the build")
+	checkRequest(`Assigned device: home (name "home machine", status online)`, "[AGENT_REPLY] Agent "+k.agent+", conversation "+work.Session+", run "+work.Run+" finished with COMPLETED. Result: OK")
+	reply, err := getReceipt(ctx, f.db, owner, "result_"+work.Run)
+	if err != nil || reply.Agent != primaryAgentID || reply.Session != initial[0].ID || reply.Sender != k.agent {
+		t.Fatalf("delegation did not return to JAgent: %+v, %v", reply, err)
+	}
 	if status, out := f.call(t, "POST", "device/disconnect", map[string]string{"Authorization": "Device " + strings.Repeat("home", 16)}, ""); status != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", status, out)
 	}
@@ -166,7 +180,7 @@ func TestPersonalInboxAndRestart(t *testing.T) {
 		}
 		return res.StatusCode
 	}
-	const base = "personal/agents/agent_mainbot/conversations"
+	const base = "personal/agents/agent_primary/conversations"
 	var chats []conversation
 	if status := api("GET", base, nil, &chats); status != 200 || len(chats) != 1 {
 		t.Fatalf("initial conversations: %d %+v", status, chats)
@@ -208,5 +222,86 @@ func TestPersonalInboxAndRestart(t *testing.T) {
 	var page struct{ Messages []obj }
 	if code := api("GET", path+"/history/before?limit=40", nil, &page); code != 200 || len(page.Messages) != 2 {
 		t.Fatalf("persisted messages: %+v (HTTP %d)", page, code)
+	}
+}
+
+func TestPrimaryAgentLifecycle(t *testing.T) {
+	d := deviceTest{newAuthFixture(t), t}
+	ctx := t.Context()
+	owner := "local"
+	headers := d.browser(owner)
+	defaults := d.request("GET", "personal/defaults", headers, nil, 200)
+	p, err := getProfile(ctx, d.db, owner, primaryAgentID)
+	if err != nil || defaults["primaryAgentId"] != p.ID || p.Name != "JAgent" || !p.Enabled {
+		t.Fatalf("unexpected primary: %+v, %v", p, err)
+	}
+	device := testDescriptor("desk")
+	d.request("POST", "devices/enroll", map[string]string{"Authorization": "Bearer " + d.token, "X-Device-Secret": strings.Repeat("a", 48)}, device, 200)
+	d.request("POST", "device/register", map[string]string{"Authorization": "Device " + strings.Repeat("a", 48)}, device, 200)
+	j := job{Agent: primaryAgentID}
+	change := func(op string, args obj) (any, error) {
+		return d.s.personalTool(ctx, owner, j, call{Name: "harness", Arguments: obj{"action": "execute", "operation": "agents." + op, "arguments": args}})
+	}
+	update := func(p agentProfile, changes obj) (any, error) {
+		return change("update", obj{"agentId": p.ID, "revision": float64(p.Revision), "changes": changes})
+	}
+	if _, err = update(p, obj{"retired": true}); err == nil {
+		t.Fatal("retired JAgent")
+	}
+	v, err := update(p, obj{"name": "Atlas", "instructions": "Check all results."})
+	if err != nil || v.(agentProfile).ID != primaryAgentID {
+		t.Fatalf("self-management: %v, %v", v, err)
+	}
+	if _, err = update(p, obj{"name": "stale"}); err == nil {
+		t.Fatal("accepted stale revision")
+	}
+	v, err = change("create", obj{"name": "Reviewer", "disabledTools": []any{"mcp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := v.(agentProfile)
+	if worker.Device != "desk" || worker.toolPolicy().Allows("harness", "execute") || worker.toolPolicy().Allows("agents", "create") || worker.toolPolicy().Allows("mcp", "list") {
+		t.Fatalf("colleague policy: %+v", worker)
+	}
+	v, err = update(worker, obj{"retired": true})
+	if err != nil || v.(agentProfile).Enabled {
+		t.Fatalf("retirement: %v, %v", v, err)
+	}
+	directory, err := d.s.agentAction(ctx, owner, j, obj{"action": "discover"})
+	if err != nil || strings.Contains(jsonString(directory), worker.ID) {
+		t.Fatalf("retired colleague discovered: %v", directory)
+	}
+	v, err = update(v.(agentProfile), obj{"retired": false, "enabled": true})
+	if err != nil || !v.(agentProfile).Enabled {
+		t.Fatalf("restore: %v, %v", v, err)
+	}
+	var count int
+	if err = d.db.QueryRow("SELECT COUNT(*) FROM harness_conversations WHERE owner=$1 AND agent=$2", owner, worker.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("restore lost original conversation: %d, %v", count, err)
+	}
+}
+
+func TestProjectDirectoryPreservesOwnership(t *testing.T) {
+	d := deviceTest{newAuthFixture(t), t}
+	browser := d.browser("local")
+	d.request("GET", "personal/defaults", browser, nil, 200)
+	for _, agent := range []string{"", primaryAgentID, "agent_colleague"} {
+		s := d.request("POST", "sessions?ownerAgentId="+agent, browser, obj{"title": "Project " + agent}, 200)
+		d.request("POST", "sessions?ownerAgentId="+agent, browser, obj{"projectId": s["projectId"], "title": "Follow-up"}, 200)
+	}
+	if _, err := d.s.newProjectSession(t.Context(), "another", primaryAgentID, sessionOptions{Title: "Private"}); err != nil {
+		t.Fatal(err)
+	}
+	for agent, want := range map[string]int{"*": 6, "": 2, primaryAgentID: 2, "agent_colleague": 2} {
+		code, body := d.call(t, "GET", "sessions?ownerAgentId="+agent, browser, "")
+		var results []session
+		if code != 200 || json.Unmarshal(body, &results) != nil || len(results) != want {
+			t.Fatalf("directory for %q: %d %s", agent, code, body)
+		}
+		for _, row := range results {
+			if row.Title == "Private" || strings.HasPrefix(row.Project, "personal_") || (agent != "*" && row.Agent != agent) {
+				t.Fatalf("unexpected project for %q: %+v", agent, row)
+			}
+		}
 	}
 }

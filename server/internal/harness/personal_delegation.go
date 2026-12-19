@@ -19,6 +19,9 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		out := []obj{}
 		var current string
 		for _, p := range profiles {
+			if p.Retired {
+				continue
+			}
 			if p.ID == j.Agent {
 				current = p.Device
 			}
@@ -31,8 +34,8 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		return obj{"currentDeviceId": current, "agents": out, "devices": devices}, nil
 	}
 	if action == "create" {
-		if j.Agent != mainbot {
-			return nil, invalid("Only mainbot can create Agents")
+		if j.Agent != primaryAgentID {
+			return nil, invalid("Only JAgent can create Agents")
 		}
 		deviceID := str(a, "deviceId")
 		if deviceID == "" {
@@ -49,7 +52,10 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		if r.Hidden {
 			return nil, invalid("Restore the device before binding an Agent")
 		}
-		p := agentProfile{ID: store.Secret("agent_"), Name: str(a, "name"), Device: r.ID, Instructions: str(a, "instructions"), Description: str(a, "description"), Enabled: true, Disabled: []string{}}
+		p := agentProfile{ID: store.Secret("agent_"), Name: str(a, "name"), Device: r.ID, Instructions: str(a, "instructions"), Description: str(a, "description"), Enabled: true, Disabled: stringsFrom(a["disabledTools"])}
+		if enabled, ok := a["enabled"].(bool); ok {
+			p.Enabled = enabled
+		}
 		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			if err := saveAgent(ctx, tx, owner, &p); err != nil {
 				return err
@@ -107,7 +113,11 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 			return invalid("Agent delegation cycle")
 		}
 		if id == "" {
-			c, err := newConversation(ctx, tx, owner, target.ID, "From "+j.Agent)
+			sender, err := getProfile(ctx, tx, owner, j.Agent)
+			if err != nil {
+				return err
+			}
+			c, err := newConversation(ctx, tx, owner, target.ID, "From "+sender.Name)
 			if err != nil {
 				return err
 			}

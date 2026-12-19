@@ -47,16 +47,16 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	ctx := t.Context()
 	f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{BaseURL: provider.URL, Model: "test", Window: 128000, Attempts: 1}, HTTP: provider.Client()})
 	const owner = "local"
-	if err := f.s.ensureMain(ctx, owner); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	edit := obj{"action": "memory.add", "category": "fact", "content": fact, "keywords": []string{"stargazer"}, "revision": 1, "reason": "Observed on site"}
-	if code, body := f.bearer(t, "POST", "personal/agents/mainbot/knowledge", jsonString(edit)); code != 200 {
+	if code, body := f.bearer(t, "POST", "personal/agents/agent_primary/knowledge", jsonString(edit)); code != 200 {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	var err error
 	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
-		return wiki.Put(ctx, tx, "other", wiki.Entry{Agent: mainbot, ID: "private", Path: "private.md", Content: "private details"})
+		return wiki.Put(ctx, tx, "other", wiki.Entry{Agent: primaryAgentID, ID: "private", Path: "private.md", Content: "private details"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,14 +83,14 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	chat, err := getConversation(ctx, f.db, owner, mainbot, dream.Session)
+	chat, err := getConversation(ctx, f.db, owner, primaryAgentID, dream.Session)
 	if err != nil || chat.InternalKind != "dream" {
 		t.Fatal("missing dedicated dream chat", err)
 	}
-	if code, _ := f.bearer(t, "POST", "personal/agents/mainbot/conversations/"+dream.Session, `{"text":"hello"}`); code != 400 {
+	if code, _ := f.bearer(t, "POST", "personal/agents/agent_primary/conversations/"+dream.Session, `{"text":"hello"}`); code != 400 {
 		t.Fatalf("dream accepted a foreground message (%d)", code)
 	}
-	if code, body := f.bearer(t, "GET", "personal/agents/mainbot/wiki?q=optics", ""); code != 200 || !strings.Contains(string(body), insights) || !strings.Contains(string(body), "Calibration") {
+	if code, body := f.bearer(t, "GET", "personal/agents/agent_primary/wiki?q=optics", ""); code != 200 || !strings.Contains(string(body), insights) || !strings.Contains(string(body), "Calibration") {
 		t.Fatalf("wiki view: %d %s", code, body)
 	}
 	p := func(agent, query string) string {
@@ -101,15 +101,15 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 		}
 		return prompt
 	}
-	if prompt := p(mainbot, "What is stargazer using?"); !strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
+	if prompt := p(primaryAgentID, "What is stargazer using?"); !strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
 		t.Fatalf("missing relevant memory")
 	}
-	for _, agent := range []string{mainbot, ""} {
+	for _, agent := range []string{primaryAgentID, ""} {
 		if prompt := p(agent, "Where is Jupiter?"); strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
 			t.Fatalf("incorrect prompt for %q", agent)
 		}
 	}
-	project, err := f.s.newProjectSession(ctx, owner, mainbot, sessionOptions{Title: "Calibration"})
+	project, err := f.s.newProjectSession(ctx, owner, primaryAgentID, sessionOptions{Title: "Calibration"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	if shared, err := injected(ctx, f.db, "other"); err != nil || shared != "" {
 		t.Fatal("cross-owner insights", err)
 	}
-	if _, err := f.s.editKnowledge(ctx, owner, mainbot, "", "memory.add", "USER", obj{"content": "new note", "category": "fact", "reason": "new information", "revision": 3}); err != nil {
+	if _, err := f.s.editKnowledge(ctx, owner, primaryAgentID, "", "memory.add", "USER", obj{"content": "new note", "category": "fact", "reason": "new information", "revision": 3}); err != nil {
 		t.Fatal(err)
 	}
 	if err := schedule.DispatchDue(ctx, f.db, due, true, f.s.dispatchSchedule); err != nil {
@@ -184,7 +184,7 @@ func TestDreamSynthesizesWholeLongEntry(t *testing.T) {
 		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply}}})
 	}))
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "test", Window: 1800, Attempts: 1}, HTTP: provider.Client()}
-	doc := wiki.Entry{ID: "long", Agent: mainbot, Content: strings.Repeat("核对。", 2500) + marker}
+	doc := wiki.Entry{ID: "long", Agent: primaryAgentID, Content: strings.Repeat("核对。", 2500) + marker}
 	batch, result, err := synthesize(t.Context(), client, "", []wiki.Entry{doc}, "Curate")
 	provider.Close()
 	if err != nil || requests < 2 || text.String() != doc.Content || len(batch) != 1 || *result.Insights != "Final guidance" {
@@ -228,18 +228,18 @@ func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
 			f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{BaseURL: provider.URL, Model: "curator", Window: 128000, Attempts: 1}, HTTP: provider.Client()})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := f.s.ensureMain(ctx, owner); err != nil {
+			if err := f.s.ensurePrimaryAgent(ctx, owner); err != nil {
 				t.Fatal(err)
 			}
 			var dream receipt
 			err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
 				for _, file := range []wiki.Entry{{ID: "old", Path: "Notes/optics.md", Content: "The optic needs red calibration.", ReviewedAt: 3, Version: 1}, {ID: "new", Path: "Atlas/calibration.md", Content: "Recheck confirms blue calibration for the optic.", Version: 4}} {
-					file.Agent = mainbot
+					file.Agent = primaryAgentID
 					if err := wiki.Put(ctx, tx, owner, file); err != nil {
 						return err
 					}
 				}
-				id, err := f.s.dispatchSchedule(ctx, tx, schedule.Execution{Owner: owner, Agent: mainbot, Task: schedule.Task{Spec: schedule.Spec{Title: "Curate", Prompt: "Review updates"}, Builtin: true}})
+				id, err := f.s.dispatchSchedule(ctx, tx, schedule.Execution{Owner: owner, Agent: primaryAgentID, Task: schedule.Task{Spec: schedule.Spec{Title: "Curate", Prompt: "Review updates"}, Builtin: true}})
 				if err != nil {
 					return err
 				}
@@ -263,7 +263,7 @@ func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			if concurrent {
-				_, err = f.s.editKnowledge(ctx, owner, mainbot, "", "memory.edit", "USER", obj{"id": "old", "oldText": "red", "content": "green", "revision": 1, "version": 1, "reason": "New measurement"})
+				_, err = f.s.editKnowledge(ctx, owner, primaryAgentID, "", "memory.edit", "USER", obj{"id": "old", "oldText": "red", "content": "green", "revision": 1, "version": 1, "reason": "New measurement"})
 				if err != nil {
 					t.Fatal(err)
 				}

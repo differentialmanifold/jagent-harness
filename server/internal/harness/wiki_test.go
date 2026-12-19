@@ -13,7 +13,7 @@ func TestAccountWikiIsShared(t *testing.T) {
 	f := newAuthFixture(t)
 	ctx := t.Context()
 	const owner = "local"
-	if err := f.s.ensureMain(ctx, owner); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	colleague := agentProfile{ID: "agent_colleague", Name: "Colleague", Disabled: []string{}, Enabled: true, Revision: 1}
@@ -23,23 +23,23 @@ func TestAccountWikiIsShared(t *testing.T) {
 	if _, err := f.db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('other','Other',true,$1,0)", store.Hash("other-token")); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.ensureMain(ctx, "other"); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, "other"); err != nil {
 		t.Fatal(err)
 	}
 	edit := obj{"action": "memory.add", "category": "fact", "content": "The shared dock uses a blue key.", "wikiPath": "Harbor/dock.md", "keywords": []string{"dock"}, "revision": 1, "reason": "Shared fact"}
-	if code, body := f.bearer(t, "POST", "personal/agents/mainbot/knowledge", jsonString(edit)); code != 200 {
+	if code, body := f.bearer(t, "POST", "personal/agents/agent_primary/knowledge", jsonString(edit)); code != 200 {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	hits, err := wiki.Search(ctx, f.db, owner, "dock", 0, 5)
 	if err != nil || len(hits) != 1 || !strings.Contains(hits[0].Content, "blue key") {
 		t.Fatalf("search %+v %v", hits, err)
 	}
-	code, body := f.bearer(t, "GET", "personal/agents/mainbot/wiki", "")
+	code, body := f.bearer(t, "GET", "personal/agents/agent_primary/wiki", "")
 	var directory struct{ Files []wiki.File }
 	if code != 200 || json.Unmarshal(body, &directory) != nil || len(directory.Files) != 1 || directory.Files[0].Path != "Harbor/dock.md" || strings.Contains(string(body), "blue key") {
 		t.Fatalf("directory %d %s", code, body)
 	}
-	code, body = f.bearer(t, "GET", "personal/agents/mainbot/wiki/"+directory.Files[0].ID, "")
+	code, body = f.bearer(t, "GET", "personal/agents/agent_primary/wiki/"+directory.Files[0].ID, "")
 	if code != 200 || !strings.Contains(string(body), "blue key") {
 		t.Fatalf("file %d %s", code, body)
 	}
@@ -51,12 +51,12 @@ func TestAccountWikiIsShared(t *testing.T) {
 		}
 		return text
 	}
-	for _, agent := range []string{mainbot, colleague.ID, ""} {
+	for _, agent := range []string{primaryAgentID, colleague.ID, ""} {
 		if text := prompt(owner, agent, "Where is the dock key?"); !strings.Contains(text, "blue key") {
 			t.Fatalf("prompt for %q missed the shared wiki", agent)
 		}
 	}
-	if text := prompt("other", mainbot, "Where is the dock key?"); strings.Contains(text, "blue key") {
+	if text := prompt("other", primaryAgentID, "Where is the dock key?"); strings.Contains(text, "blue key") {
 		t.Fatal("wiki leaked to another account")
 	}
 	isolated, err := wiki.Search(ctx, f.db, "other", "dock", 0, 5)

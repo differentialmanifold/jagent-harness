@@ -13,7 +13,7 @@ const integer = (value: unknown, name: string, min: number, max: number) => {
   return number
 }
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const mainbotPath = '/personal/agents/agent_mainbot'
+const primaryPath = '/personal/agents/agent_primary'
 
 interface ErrorDetails { status?: number; code?: string; messageId?: string }
 interface SendOptions { messageId?: string; modelId?: string; images?: { url: string; name?: string; mediaType?: string }[] }
@@ -76,7 +76,7 @@ export class JAgentClient {
     } catch (error) {
       throw new JAgentError(method === 'GET'
         ? `Could not read JAgent (${error instanceof Error ? error.name : 'NetworkError'}). Check the server and connection.`
-        : `JAgent did not confirm the request (${error instanceof Error ? error.name : 'NetworkError'}). Delivery is uncertain; check the mainbot conversation before retrying.`,
+        : `JAgent did not confirm the request (${error instanceof Error ? error.name : 'NetworkError'}). Delivery is uncertain; check the JAgent conversation before retrying.`,
       { code: 'CONNECTION_FAILED' })
     }
     let value
@@ -95,11 +95,11 @@ export class JAgentClient {
     return { defaultModelId: catalog.defaultModelId, models: catalog.models.filter(m => m.enabled).map(({ id, name, description, inputTypes, capabilities, contextWindowTokens }) => ({ id, name, description, inputTypes, capabilities, contextWindowTokens })) }
   }
 
-  conversations() { return this.#request<Conversation[]>('GET', `${mainbotPath}/conversations`, undefined, this.timeoutMs, isList) }
+  conversations() { return this.#request<Conversation[]>('GET', `${primaryPath}/conversations`, undefined, this.timeoutMs, isList) }
 
   createConversation(title = 'New conversation') {
     if (typeof title !== 'string' || !title.trim() || title.length > 256) throw new Error('title must contain 1–256 characters')
-    return this.#request<Conversation>('POST', `${mainbotPath}/conversations`, { title }, this.timeoutMs, value => hasText(value, 'sessionId'))
+    return this.#request<Conversation>('POST', `${primaryPath}/conversations`, { title }, this.timeoutMs, value => hasText(value, 'sessionId'))
   }
 
   async send(sessionId: string, text: string, { messageId = `msg_${randomUUID()}`, modelId, images = [] }: SendOptions = {}) {
@@ -108,7 +108,7 @@ export class JAgentClient {
     if (modelId != null) id(modelId)
     id(messageId)
     try {
-      const message = await this.#request<Receipt>('POST', `${mainbotPath}/conversations/${id(sessionId)}`, { text, messageId, ...(modelId ? { modelId } : {}), ...(images.length ? { images } : {}) }, this.timeoutMs, value => hasText(value, 'id') && hasText(value, 'sessionId') && hasText(value, 'agentId') && hasText(value, 'status'))
+      const message = await this.#request<Receipt>('POST', `${primaryPath}/conversations/${id(sessionId)}`, { text, messageId, ...(modelId ? { modelId } : {}), ...(images.length ? { images } : {}) }, this.timeoutMs, value => hasText(value, 'id') && hasText(value, 'sessionId') && hasText(value, 'agentId') && hasText(value, 'status'))
       return { messageId: message.id, agentId: message.agentId, sessionId: message.sessionId, status: message.status }
     } catch (error) {
       if (error instanceof JAgentError) error.messageId = messageId
@@ -118,20 +118,20 @@ export class JAgentClient {
 
   status(sessionId: string, messageId?: string, { timeoutMs = this.timeoutMs } = {}) {
     const query = messageId ? `?messageId=${id(messageId)}` : ''
-    return this.#request<Status>('GET', `${mainbotPath}/conversations/${id(sessionId)}/status${query}`, undefined, timeoutMs, value => isObject(value) && (!messageId || hasText(value.message, 'status')))
+    return this.#request<Status>('GET', `${primaryPath}/conversations/${id(sessionId)}/status${query}`, undefined, timeoutMs, value => isObject(value) && (!messageId || hasText(value.message, 'status')))
   }
 
   history(sessionId: string, { after, limit = 40 }: { after?: string; limit?: number } = {}) {
     const query = new URLSearchParams({ limit: String(integer(limit, 'limit', 1, 100)) })
     if (after) query.set('after', id(after))
-    return this.#request<{ messages: Record<string, unknown>[]; nextAfter?: string; hasMore: boolean }>('GET', `${mainbotPath}/conversations/${id(sessionId)}/history?${query}`, undefined, this.timeoutMs, value => isObject(value) && isList(value.messages))
+    return this.#request<{ messages: Record<string, unknown>[]; nextAfter?: string; hasMore: boolean }>('GET', `${primaryPath}/conversations/${id(sessionId)}/history?${query}`, undefined, this.timeoutMs, value => isObject(value) && isList(value.messages))
   }
 
   async tasks(sessionId: string) {
     id(sessionId)
     // Verify the conversation even when there are no tasks.
     await this.status(sessionId)
-    const tasks = await this.#request<Task[]>('GET', `${mainbotPath}/cards`, undefined, this.timeoutMs, isList)
+    const tasks = await this.#request<Task[]>('GET', `${primaryPath}/cards`, undefined, this.timeoutMs, isList)
     return tasks.filter(task => task.conversationId === sessionId).map(task => ({
       id: task.id, title: task.title, status: task.status, parentId: task.parentId,
       description: task.description, acceptance: task.acceptance, progress: task.progress,
@@ -163,7 +163,7 @@ export class JAgentClient {
   }
 }
 
-const help = `JAgent mainbot client (Node.js 22.18+, no npm install)
+const help = `JAgent client (Node.js 22.18+, no npm install)
 Environment: JAGENT_SERVER_URL (default http://127.0.0.1:18181), JAGENT_USER_TOKEN
 
   models

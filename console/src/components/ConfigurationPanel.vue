@@ -11,8 +11,8 @@
     <aside :class="['configuration-sidebar', { open: mobileNavOpen }]">
       <header class="configuration-sidebar-header">
         <div>
-          <h2>{{ mode === 'global' ? 'System Settings' : 'Configuration' }}</h2>
-          <p>{{ mode === 'global' ? 'Models, devices and shared defaults' : 'Project settings and runtime' }}</p>
+          <h2>{{ mode === 'global' ? 'Settings' : 'Configuration' }}</h2>
+          <p>{{ mode === 'global' ? 'Account and personal preferences' : 'Project settings and runtime' }}</p>
         </div>
         <el-button class="configuration-nav-close" text :icon="Close" circle title="Close" @click="mobileNavOpen = false" />
       </header>
@@ -43,16 +43,11 @@
       </div>
 
       <nav class="configuration-navigation" aria-label="Configuration resources">
-        <section v-if="mode === 'global'" class="configuration-nav-group">
-          <h3>System</h3>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-models' }]" @click="navigate('system-models')">
-            <el-icon><Cpu /></el-icon><span>Models</span>
-          </button>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-devices' }]" @click="navigate('system-devices')">
-            <el-icon><Monitor /></el-icon><span>My Devices</span>
-          </button>
-          <button :class="['configuration-nav-item', { active: activeItem === 'system-sessions' }]" @click="navigate('system-sessions')">
-            <el-icon><User /></el-icon><span>Login Sessions</span>
+        <section v-for="group in (mode === 'global' ? settingsGroups : [])" :key="group.id" class="configuration-nav-group">
+          <h3>{{ group.title }}</h3>
+          <button v-for="item in group.items" :key="item.key" type="button"
+            :class="['configuration-nav-item', { active: activeItem === item.key }]" @click="navigate(item.key)">
+            <el-icon><component :is="item.icon" /></el-icon><span>{{ item.label }}</span>
           </button>
         </section>
         <section v-if="mode === 'project'" class="configuration-nav-group">
@@ -70,14 +65,6 @@
           >
             <el-icon><View /></el-icon>
             <span>Runtime Context</span>
-          </button>
-        </section>
-
-        <section v-for="target in (mode === 'global' ? globalScopes : [])" :key="target.scope" class="configuration-nav-group">
-          <h3>{{ target.label }}</h3>
-          <button :class="['configuration-nav-item', { active: activeItem === target.scope + '-agent-rules' }]"
-            type="button" :aria-label="target.label + ' Instructions'" @click="navigate(target.scope + '-agent-rules')">
-            <el-icon><Document /></el-icon><span>Instructions</span>
           </button>
         </section>
 
@@ -125,6 +112,9 @@
         <ModelsPanel v-if="activeItem === 'system-models'" ref="activePanelRef" @changed="$emit('changed')" />
         <DevicesPanel v-else-if="activeItem === 'system-devices'" />
         <LoginSessionsPanel v-else-if="activeItem === 'system-sessions'" />
+        <section v-else-if="setting && activeResource !== 'agent-rules'" class="agent-settings">
+          <slot :item="activeItem" />
+        </section>
         <section v-else-if="activeItem === 'general'" class="project-general">
           <template v-if="selectedProject">
             <h3>{{ selectedProject.name }}</h3>
@@ -175,7 +165,7 @@ import type { EditorPanel, Project } from '../types.ts'
 import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, Monitor, SetUp, User, Cpu, View } from '@element-plus/icons-vue'
+import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, Monitor, SetUp, User, Cpu, View, ChatDotRound, Tools, UserFilled, Collection } from '@element-plus/icons-vue'
 import BuiltInToolsPanel from './BuiltInToolsPanel.vue'
 import RuntimeContextPanel from './RuntimeContextPanel.vue'
 import KnowledgePanel from './KnowledgePanel.vue'
@@ -185,6 +175,8 @@ import DevicesPanel from './DevicesPanel.vue'
 import LoginSessionsPanel from './LoginSessionsPanel.vue'
 
 const props = defineProps({
+  agentName: { type: String, default: '' },
+  beforeAgentLeave: Function as PropType<() => Promise<boolean>>,
   mode: { type: String, default: 'project' },
   sessionId: { type: String, default: '' },
   projectGroups: { type: Array as PropType<Project[]>, required: true },
@@ -194,7 +186,28 @@ const props = defineProps({
 defineEmits(['changed', 'rename-project'])
 
 const activeItem = ref(props.mode === 'global' ? 'system-models' : 'general')
-const globalScopes = [{ scope: 'global', label: 'Project defaults' }, { scope: 'agent-global', label: 'Agent defaults' }]
+const settingsGroups = computed(() => [
+  { id: 'system', title: 'Account', items: [
+    { key: 'system-models', label: 'Models', icon: Cpu, hint: 'Default model, available capabilities and connection settings.' },
+    { key: 'system-devices', label: 'My Devices', icon: Monitor, hint: 'Execution environments, tools and availability.' },
+    { key: 'system-sessions', label: 'Login Sessions', icon: User, hint: 'Access your personal workspace across computers and phones.' },
+  ] },
+  { id: 'agent', title: props.agentName, items: [
+    { key: 'profile', label: 'Personalization', icon: User, hint: 'Name, instructions and assigned device.' },
+    { key: 'skills', label: 'Skills & MCP', icon: Collection, hint: 'Manage Skills and servers for this Agent.' },
+    { key: 'channels', label: 'Channels', icon: Connection, hint: 'Connect external messaging services.' },
+    { key: 'tools', label: 'Tools', icon: Tools, hint: 'Choose which actions this Agent can use.' },
+    { key: 'runtime', label: 'Runtime Context', icon: View, hint: 'Preview the selected chat with current settings.' },
+  ] },
+  { id: 'advanced', title: 'Advanced', items: [
+    { key: 'agents', label: 'Agents', icon: UserFilled, hint: 'JAgent creates and reuses Agents when a task needs a separate role.' },
+    { key: 'internal', label: 'Internal chats', icon: ChatDotRound, hint: 'Inspect context recovery, learning reviews and dreaming.' },
+    { key: 'global-agent-rules', label: 'Project defaults', icon: Document, hint: 'Shared instructions for all Projects.' },
+    { key: 'agent-global-agent-rules', label: 'Agent defaults', icon: Document, hint: 'Shared instructions for JAgent and its colleagues.' },
+  ] },
+])
+const group = computed(() => settingsGroups.value.find(g => g.items.some(i => i.key === activeItem.value)))
+const setting = computed(() => group.value?.items.find(i => i.key === activeItem.value))
 const selectedProjectKey = ref('')
 const activePanelRef = ref<EditorPanel | null>(null)
 const mobileNavOpen = ref(false)
@@ -218,15 +231,11 @@ const activeResource = computed(() => {
 const activeSessionId = computed(() => activeScope.value === 'project' ? selectedSessionId.value : '')
 const contentKey = computed(() => `${activeItem.value}:${activeSessionId.value}`)
 const scopeTitle = computed(() => {
-  if (activeItem.value.startsWith('system-')) return 'System Settings'
+  if (group.value) return group.value.title
   if (activeItem.value === 'runtime-final') return 'Runtime'
-  if (activeItem.value === 'general') return 'Current project'
-  return activeScope.value === 'project' ? 'Current project' : activeScope.value === 'agent-global' ? 'Agent defaults' : 'Project defaults'
+  return 'Current project'
 })
-const resourceTitle = computed(() => ({
-  'system-models': 'Models',
-  'system-devices': 'My Devices',
-  'system-sessions': 'Login Sessions',
+const resourceTitle = computed(() => setting.value?.label || ({
   general: 'General',
   'final-prompt': 'Runtime Context',
   'agent-rules': 'Instructions',
@@ -234,16 +243,10 @@ const resourceTitle = computed(() => ({
   mcp: 'MCP Servers'
 })[activeResource.value] || 'Configuration')
 const resourceSubtitle = computed(() => {
-  if (activeItem.value === 'system-models') return 'Default model, available capabilities and connection settings.'
-  if (activeItem.value === 'system-devices') return 'Execution environments, tools and availability.'
-  if (activeItem.value === 'system-sessions') return 'Access your personal workspace across computers and phones.'
+  if (setting.value) return setting.value.hint
   const projectName = selectedProject.value?.name || 'the selected project'
   if (activeItem.value === 'general') return 'Project identity and execution environment.'
   if (activeResource.value === 'final-prompt') return `Model, available tools, Skills and prompt for a chat in ${projectName}.`
-  if (activeScope.value !== 'project') {
-    const target = activeScope.value === 'agent-global' ? 'Agents' : 'projects';
-    return `Shared ${resourceTitle.value.toLowerCase()} for ${target} only. Changes apply to subsequent model calls.`
-  }
   return ({
     'agent-rules': `AGENTS.md rules appended for ${projectName}.`,
     'built-in-tools': `Device tool selection for ${projectName}. Shared server tools are read-only here.`,
@@ -285,6 +288,7 @@ async function selectProjectContext(projectKey: string) {
 }
 
 async function confirmDiscard() {
+  if (group.value?.id === 'agent' && props.beforeAgentLeave) return props.beforeAgentLeave()
   if (!activePanelRef.value?.hasUnsavedChanges?.()) return true
   try {
     await ElMessageBox.confirm(
@@ -308,7 +312,7 @@ defineExpose({ beforeLeave: confirmDiscard })
 
 <style scoped>
 .system-settings .configuration-sidebar { grid-template-rows: auto minmax(0, 1fr); }
-.project-general { height: 100%; overflow: auto; padding: 20px; overflow-wrap: anywhere; }
+.agent-settings, .project-general { height: 100%; overflow: auto; padding: 20px; overflow-wrap: anywhere; }
 .project-general h3 { margin-top: 0; }
 .project-general p { line-height: 1.6; }
 </style>

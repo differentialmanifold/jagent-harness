@@ -108,7 +108,7 @@ test(
         const sent = messages.find(m => m.role === 'tool' && m.tool_call_id === 'send_workspace')
         if (messages.some(m => m.role === 'user' && String(m.content).includes('verified local tool')))
           reply = toolCall('final_answer', 'reply_to_user', { state: 'answered', reply: 'Confirmed the delegated Runner read verified local tool.' })
-        else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'Mainbot check' })
+        else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'JAgent check' })
         else if (!sent) {
           const sessionId = JSON.parse(opened.content).sessionId
           assert.match(messages[0].content, /browser-research/)
@@ -382,7 +382,7 @@ test(
     const { sha256, version: harnessVersion } = await api('source/manifest')
     assert.match(sha256, /^[a-f0-9]{64}$/)
     assert.equal(runner.harnessSourceSha256, sha256, runnerLog())
-    const support = await api('personal/agents/agent_mainbot/skill?path=skills/jagent-help/references/environment.json')
+    const support = await api('personal/agents/agent_primary/skill?path=skills/jagent-help/references/environment.json')
     const environment = JSON.parse(support.content)
     assert.equal(environment.sourceWorkspace, runner.harnessSourceWorkspace)
     assert.equal(environment.sourceWorkspace, resolve(environment.sourceWorkspace, '../..', 'sources', 'current'))
@@ -423,7 +423,7 @@ test(
     const status = await fetch(server + '/api/v1/access/status', {
       headers: { Cookie: cookie.headers.get('set-cookie')!.split(';')[0] },
     })
-    assert.equal((await status.json()).mainbotOnline, true)
+    assert.equal((await status.json()).defaultDeviceOnline, true)
     const listing = await api(
       'devices/' + runner.deviceId + '/workspaces?path=' + encodeURIComponent(dir),
     )
@@ -468,7 +468,7 @@ test(
     assert.equal(repaired.answer, 'resumed original project')
     assert.equal(fullReads, 1)
     assert.equal(contextRejections, 1)
-    const skillApi = 'personal/agents/agent_mainbot/skills'
+    const skillApi = 'personal/agents/agent_primary/skills'
     let { revision } = await api(skillApi)
     for (const [file, content] of [
       ['SKILL.md', '# Verify a file\nRun scripts/verify.sh with bash.'],
@@ -477,9 +477,9 @@ test(
     ]) {
       revision = (await api(skillApi, { revision, path: 'skills/check/' + file, content })).revision
     }
-    const chats = await api('personal/agents/agent_mainbot/conversations')
+    const chats = await api('personal/agents/agent_primary/conversations')
     const thread =
-      'personal/agents/agent_mainbot/conversations/' +
+      'personal/agents/agent_primary/conversations/' +
       chats.find((c: WireRow) => c.title === 'Chat 1').sessionId
     await api(thread, { text: 'verify delegated file', messageId: 'check_delegation' })
     await until(async () => {
@@ -492,9 +492,9 @@ test(
     assert.deepEqual((await readdir(journal)).filter(name => name.startsWith('.skills-')), [])
     assert.ok(delegatedSkillsSeen, 'the delegated Project received the requested Skills')
     await until(() => delegatedReviews === 1)
-    const reviewRows = await api('personal/agents/agent_mainbot/reviews')
+    const reviewRows = await api('personal/agents/agent_primary/reviews')
     assert.ok(reviewRows.some((row: WireRow) => row.reviewChat))
-    const chatBase = 'personal/agents/agent_mainbot/conversations'
+    const chatBase = 'personal/agents/agent_primary/conversations'
     const chatA = chatBase + '/' + (await api(chatBase, { title: 'Parallel A' })).sessionId
     const chatB = chatBase + '/' + (await api(chatBase, { title: 'Parallel B' })).sessionId
     const send = (chat: string, text: string) => api(chat, { text, messageId: text })
@@ -525,7 +525,7 @@ test(
     )
     const browserAuth = { Cookie: cookie.headers.get('set-cookie')!.split(';')[0] }
     const profile = (await api('personal/agents', undefined, browserAuth)).find(
-      (agent: WireRow) => agent.id === 'agent_mainbot',
+      (agent: WireRow) => agent.id === 'agent_primary',
     )
     const paused = await api('personal/agents', { ...profile, enabled: false }, browserAuth)
     await until(

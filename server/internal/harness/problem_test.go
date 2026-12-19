@@ -90,7 +90,7 @@ func TestReviewAfterFinalAnswerAcrossClarification(t *testing.T) {
 	t.Cleanup(provider.Close)
 	f := newAuthFixtureWithModel(t, model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: 128000}, HTTP: provider.Client()})
 	t.Cleanup(unblock)
-	const base = "personal/agents/mainbot/conversations"
+	const base = "personal/agents/agent_primary/conversations"
 	status, body := f.bearer(t, "GET", base, "")
 	var chats []conversation
 	if status != 200 || json.Unmarshal(body, &chats) != nil || len(chats) != 1 {
@@ -122,7 +122,7 @@ func TestReviewAfterFinalAnswerAcrossClarification(t *testing.T) {
 	first := send("first", "Original export question")
 	original.Store(first.Run)
 	send("side", "unrelated marker")
-	if code, _ := f.bearer(t, "POST", "personal/agents/mainbot/reviews", jsonString(obj{"sessionId": chat, "runId": first.Run})); code == 200 {
+	if code, _ := f.bearer(t, "POST", "personal/agents/agent_primary/reviews", jsonString(obj{"sessionId": chat, "runId": first.Run})); code == 200 {
 		t.Fatal("review before final answer")
 	}
 	if r := send("clarify", "Always use CSV"); r.Answer != "Export is ready" {
@@ -139,7 +139,7 @@ func TestReviewAfterFinalAnswerAcrossClarification(t *testing.T) {
 		t.Fatalf("chat list %d %s", code, out)
 	}
 	reviewChat := chats[1]
-	if reviewChat.InternalKind != "review" || reviewChat.Agent != mainbot || !reviewChat.Running {
+	if reviewChat.InternalKind != "review" || reviewChat.Agent != primaryAgentID || !reviewChat.Running {
 		t.Fatal(reviewChat)
 	}
 	if code, _ := f.bearer(t, "POST", base+"/"+reviewChat.ID, `{"text":"pretend to review"}`); code == 200 {
@@ -166,7 +166,7 @@ func TestReviewAfterFinalAnswerAcrossClarification(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	var count int
-	if err := f.db.QueryRow("SELECT COUNT(*) FROM harness_changes WHERE owner='local' AND agent=$1", mainbot).Scan(&count); err != nil || count != 1 {
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM harness_changes WHERE owner='local' AND agent=$1", primaryAgentID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("changes %d %v", count, err)
 	}
 	code, out := f.bearer(t, "GET", base+"/"+reviewChat.ID+"/history/before?limit=20", "")
@@ -178,15 +178,15 @@ func TestReviewAfterFinalAnswerAcrossClarification(t *testing.T) {
 func TestReviewWaitsForExternalDelivery(t *testing.T) {
 	ctx := t.Context()
 	f := newAuthFixture(t)
-	if err := f.s.ensureMain(ctx, "local"); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, "local"); err != nil {
 		t.Fatal(err)
 	}
 	err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
-		c, err := newConversation(ctx, tx, "local", mainbot, "Feishu")
+		c, err := newConversation(ctx, tx, "local", primaryAgentID, "Feishu")
 		if err != nil {
 			return err
 		}
-		r := receipt{ID: "external", Run: "external", Agent: mainbot, Session: c.ID, Source: "FEISHU", Text: "Question"}
+		r := receipt{ID: "external", Run: "external", Agent: primaryAgentID, Session: c.ID, Source: "FEISHU", Text: "Question"}
 		if err = enqueue(ctx, tx, "local", r); err != nil {
 			return err
 		}

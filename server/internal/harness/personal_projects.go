@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) ownedProjects(ctx context.Context, owner, agent string) ([]session, error) {
-	rows, err := s.db.QueryContext(ctx, sessionsSQL+" WHERE s.owner=$1 AND p.agent=$2 AND NOT EXISTS(SELECT 1 FROM harness_conversations c WHERE c.owner=s.owner AND c.id=s.id) ORDER BY s.updated_at DESC,s.id", owner, agent)
+	rows, err := s.db.QueryContext(ctx, sessionsSQL+" WHERE s.owner=$1 AND ($2='*' OR p.agent=$2) AND NOT EXISTS(SELECT 1 FROM harness_conversations c WHERE c.owner=s.owner AND c.id=s.id) ORDER BY s.updated_at DESC,s.id", owner, agent)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 	if action == "open" {
 		pid, workspace := str(a, "projectId"), str(a, "workspacePath")
 		target := str(a, "deviceId")
-		if target != "" && p.ID != mainbot && target != p.Device {
+		if target != "" && p.ID != primaryAgentID && target != p.Device {
 			return nil, invalid("Select this Agent's assigned device")
 		}
 		device := target

@@ -26,7 +26,7 @@ function fixture(t: TestContext, historyEvents: object[] = []) {
     if (url === '/api/v1/devices') return Response.json([
       { deviceId: 'other', online: true }, { deviceId: 'desk', online: true },
     ])
-    if (url === '/api/v1/sessions') return Response.json(sessions)
+    if (url === '/api/v1/sessions?ownerAgentId=*') return Response.json(sessions)
     if (url === '/api/v1/sessions/rename') return new Promise(resolve => { finishRename = () => resolve(Response.json(sessions[1])) })
     if (url.endsWith('/inputs')) return Response.json({ inputId: body.inputId, status: 'REJECTED' })
     if (url === '/api/v1/chat') return new Promise((resolve, reject) => {

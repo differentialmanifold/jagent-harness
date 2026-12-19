@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="442" viewBox="0 0 1000 442" xml:lang="en" role="img" aria-labelledby="title desc">
-  <title id="title">mainbot, Project sessions and the Runner</title>
-  <desc id="desc">Chat with mainbot through the Console or Feishu. The Harness hosts both agent loops. mainbot tracks the goal, opens Project sessions and reviews their results. The Runner connects from the target machine and executes local tools.</desc>
+  <title id="title">JAgent, Project sessions and the Runner</title>
+  <desc id="desc">Chat with JAgent through the Console or Feishu. The Harness hosts both agent loops. JAgent tracks the goal, opens Project sessions and reviews their results. The Runner connects from the target machine and executes local tools.</desc>
   <defs>
     <style>
       text {font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;fill:#23354a}
@@ -16,9 +16,9 @@
   <path d="M205 45L210 37L215 45ZM205 88L210 96L215 88Z" fill="#526484"/>
 
   <rect x="42" y="98" width="348" height="147" rx="12" fill="#f4effc" stroke="#c6b4e3"/>
-  <text x="63" y="132" class="head">mainbot</text>
-  <text x="63" y="162" class="body">Your first personal Agent</text>
-  <text x="63" y="192" class="body">Plan and track tasks</text>
+  <text x="63" y="132" class="head">JAgent</text>
+  <text x="63" y="162" class="body">Your personal Agent</text>
+  <text x="63" y="192" class="body">Plan, delegate and track tasks</text>
   <text x="63" y="222" class="body">Review results and follow up</text>
 
   <path d="M397 148H601" class="line"/>
