@@ -1,18 +1,10 @@
-// An immutable, session-local result can be uploaded again from the Runner journal.
+// Only bounded excerpts leave the Runner's journal.
+import { open } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  renameSync,
-  rmSync,
-  writeSync,
-} from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ToolContext } from './types.js'
+import type { OutputRequest, ToolContext } from './types.js'
 
 export interface OutputRef {
   outputId: string
@@ -29,7 +21,11 @@ export function inlineNativeResult(name: string, value: unknown, limit: number) 
   if (name === 'read' && meta.type === 'text' && typeof meta.content === 'string') {
     bytes = Buffer.byteLength(meta.content)
     delete meta.content
-  } else if (name === 'bash' && typeof meta.stdout === 'string' && typeof meta.stderr === 'string') {
+  } else if (
+    name === 'bash' &&
+    typeof meta.stdout === 'string' &&
+    typeof meta.stderr === 'string'
+  ) {
     bytes = Buffer.byteLength(meta.stdout) + Buffer.byteLength(meta.stderr)
     delete meta.stdout
     delete meta.stderr
@@ -73,11 +69,6 @@ export class Capture {
   }
   finish(): string | OutputRef {
     if (this.fd === undefined) return Buffer.concat(this.chunks).toString('utf8')
-    if (this.ctx.legacyPreview) {
-      const tail = Buffer.alloc(Math.min(this.length, 6 * 1024))
-      const read = readSync(this.fd, tail, 0, tail.length, this.length - tail.length)
-      return '[output truncated; showing tail]\n' + tail.toString('utf8', 0, read)
-    }
     closeSync(this.fd)
     this.fd = undefined
     const id = this.hash.digest('hex')
@@ -96,5 +87,63 @@ export class Capture {
   close() {
     if (this.fd !== undefined) closeSync(this.fd)
     if (this.temp) rmSync(this.temp, { force: true })
+  }
+}
+
+// Read at most one search window at a time, including matches spanning blocks.
+export async function readSnapshot(directory: string, request: OutputRequest, signal: AbortSignal) {
+  const { sessionId, outputId, offset, limit, query } = request
+  if (
+    !/^[a-f0-9]{64}$/.test(outputId) ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isInteger(limit) ||
+    limit < 16 ||
+    limit > 32768 ||
+    typeof query !== 'string' ||
+    Buffer.byteLength(query) > 4096
+  )
+    throw new Error('Invalid output request')
+  const path = join(outputDirectory({ sessionId, outputDirectory: directory }), outputId)
+  const file = await open(path, 'r').catch(() => {
+    throw new Error('Snapshot unavailable on this device')
+  })
+  try {
+    const { size: bytes } = await file.stat()
+    if (offset > bytes) throw new Error('Offset outside output')
+    const ref = { sessionId, outputId, bytes }
+    let start = offset,
+      matchOffset
+    if (query) {
+      const needle = Buffer.from(query)
+      const window = Buffer.alloc(65536 + needle.length)
+      for (;;) {
+        signal.throwIfAborted()
+        const { bytesRead } = await file.read(window, 0, window.length, start)
+        const found = window.subarray(0, bytesRead).indexOf(needle)
+        if (found >= 0) {
+          matchOffset = start + found
+          start = Math.max(0, matchOffset - Math.floor(limit / 4))
+          break
+        }
+        if (bytesRead < needle.length || start + bytesRead >= bytes) return { ...ref, found: false }
+        start += bytesRead - needle.length + 1
+      }
+    }
+    const page = Buffer.alloc(limit + 1)
+    const { bytesRead } = await file.read(page, 0, page.length, start)
+    let first = 0,
+      end = Math.min(bytesRead, limit)
+    while (first < end && (page[first] & 0xc0) === 0x80) first++
+    while (end > first && (page[end] & 0xc0) === 0x80) end--
+    return {
+      ...ref,
+      matchOffset,
+      offset: start + first,
+      nextOffset: start + end,
+      content: page.toString('utf8', first, end),
+    }
+  } finally {
+    await file.close()
   }
 }

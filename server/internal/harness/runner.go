@@ -118,7 +118,7 @@ func (s *Server) runnerRoutes() {
 	})
 	s.route("GET /device/poll", deviceOnly, s.poll)
 	s.route("GET /devices/{id}/workspaces", business, s.browse)
-	s.route("POST /device/workspaces/result", deviceOnly, s.browseResult)
+	s.route("POST /device/requests/result", deviceOnly, s.deviceResult)
 }
 func (s *Server) register(c *request) (any, error) {
 	var r device
@@ -229,30 +229,8 @@ func (s *Server) registerDevice(c *request, tx *sql.Tx, r *device, enroll bool) 
 	return nil
 }
 
-type lookup struct {
-	id, path  string
-	delivered time.Time
-	reply     chan obj
-}
-
 func (s *Server) browse(c *request) (any, error) {
 	return s.browsePath(c.Context(), c.id(), c.PathValue("id"), c.URL.Query().Get("path"))
-}
-func (s *Server) browseResult(c *request) (any, error) {
-	id := c.device
-	var out obj
-	if err := c.body(&out); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if q := s.lookups[key(c.id(), "device", id)]; q != nil && q.id == out["requestId"] {
-		select {
-		case q.reply <- out:
-		default:
-		}
-	}
-	return obj{"accepted": true}, nil
 }
 func (s *Server) poll(c *request) (any, error) {
 	id := c.device
@@ -283,12 +261,9 @@ func (s *Server) poll(c *request) (any, error) {
 			return nil, err
 		}
 		out := obj{}
-		s.mu.Lock()
-		if q := s.lookups[k]; q != nil && time.Since(q.delivered) >= 2*time.Second {
-			out["workspaceRequest"] = obj{"requestId": q.id, "path": q.path}
-			q.delivered = time.Now()
+		if err := s.pollRequest(c, out); err != nil {
+			return nil, err
 		}
-		s.mu.Unlock()
 		err := s.pollJobs(c, id, active, available, out)
 		if err != nil {
 			return nil, err
@@ -341,26 +316,5 @@ func (s *Server) browsePath(ctx context.Context, owner, id, path string) (any, e
 	if !r.Workspaces || !r.Online {
 		return nil, fail(409, "RUNNER_UNAVAILABLE", "Workspace Device unavailable")
 	}
-	k := key(owner, "device", id)
-	q := &lookup{id: store.Secret("lookup_"), path: path, reply: make(chan obj, 1)}
-	s.mu.Lock()
-	if s.lookups[k] != nil {
-		s.mu.Unlock()
-		return nil, fail(409, "LOOKUP_PENDING", "A directory lookup is pending")
-	}
-	s.lookups[k] = q
-	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.lookups, k); s.mu.Unlock() }()
-	s.signal(k)
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(10 * time.Second):
-		return nil, fail(504, "RUNNER_TIMEOUT", "Directory lookup timed out")
-	case out := <-q.reply:
-		if e, _ := out["error"].(string); e != "" {
-			return nil, fail(400, "WORKSPACE_ERROR", e)
-		}
-		return out, nil
-	}
+	return s.deviceRequest(ctx, owner, id, "workspaceRequest", obj{"path": path})
 }

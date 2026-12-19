@@ -226,7 +226,7 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		}
 		if f, ok := files[str(args, "path")]; ok {
 			out := f.view(false)
-			out["content"], err = skillContent(owner, j, f)
+			out["content"], err = s.skillContent(ctx, owner, j, f)
 			return out, err
 		}
 		return nil, sql.ErrNoRows

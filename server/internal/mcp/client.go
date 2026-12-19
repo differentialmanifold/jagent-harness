@@ -23,6 +23,8 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/idlehttp"
 )
 
+const Version = "2026-07-28"
+
 type Config struct {
 	Description string            `json:"description,omitempty"`
 	URL         string            `json:"url"`
@@ -62,7 +64,7 @@ func (c *Config) UnmarshalJSON(b []byte) error {
 		return errors.New("invalid MCP exposure or timeout")
 	}
 	for k, v := range c.Headers {
-		if strings.ContainsAny(k+v, "\r\n") || slices.Contains([]string{"host", "content-length", "content-type", "accept", "mcp-session-id", "mcp-protocol-version"}, strings.ToLower(k)) {
+		if !token.MatchString(k) || strings.HasPrefix(strings.ToLower(k), "mcp-") || strings.ContainsAny(v, "\r\n") || slices.Contains([]string{"host", "content-length", "content-type", "accept"}, strings.ToLower(k)) {
 			return errors.New("invalid MCP header")
 		}
 	}
@@ -75,12 +77,11 @@ type Tool struct {
 	Schema      map[string]any `json:"inputSchema"`
 }
 type Client struct {
-	Config           Config
-	client           *http.Client
-	seq              atomic.Uint64
-	mu               sync.Mutex
-	version, session string
-	tools            []Tool
+	Config Config
+	client *http.Client
+	seq    atomic.Uint64
+	mu     sync.Mutex
+	tools  []Tool
 }
 
 func New(config Config) *Client {
@@ -99,15 +100,14 @@ func (c Config) UsesEnvironment() bool {
 
 var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-func (c *Client) exchange(ctx context.Context, method string, params any, notification bool) (json.RawMessage, error) {
+func (c *Client) exchange(ctx context.Context, method string, params map[string]any, headers http.Header) (json.RawMessage, error) {
 	id := c.seq.Add(1)
-	data := map[string]any{"jsonrpc": "2.0", "method": method}
-	if params != nil {
-		data["params"] = params
+	params["_meta"] = map[string]any{
+		"io.modelcontextprotocol/protocolVersion":    Version,
+		"io.modelcontextprotocol/clientCapabilities": struct{}{},
+		"io.modelcontextprotocol/clientInfo":         map[string]string{"name": "JAgentHarness", "version": "1"},
 	}
-	if !notification {
-		data["id"] = id
-	}
+	data := map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}
 	b, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
@@ -118,11 +118,10 @@ func (c *Client) exchange(ctx context.Context, method string, params any, notifi
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if c.session != "" {
-		req.Header.Set("Mcp-Session-Id", c.session)
-	}
-	if c.version != "" {
-		req.Header.Set("MCP-Protocol-Version", c.version)
+	req.Header.Set("MCP-Protocol-Version", Version)
+	req.Header.Set("Mcp-Method", method)
+	for k, v := range headers {
+		req.Header[k] = v
 	}
 	for k, v := range c.Config.Headers {
 		missing := false
@@ -145,12 +144,6 @@ func (c *Client) exchange(ctx context.Context, method string, params any, notifi
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("MCP HTTP %d", resp.StatusCode)
-	}
-	if method == "initialize" {
-		c.session = resp.Header.Get("Mcp-Session-Id")
-	}
-	if notification {
-		return nil, nil
 	}
 	type envelope struct {
 		ID     uint64          `json:"id"`
@@ -195,8 +188,11 @@ func (c *Client) exchange(ctx context.Context, method string, params any, notifi
 	if e.Error != nil {
 		return nil, fmt.Errorf("MCP returned an error: %s", e.Error.Message)
 	}
-	if len(e.Result) == 0 {
-		return nil, errors.New("missing MCP result")
+	var result struct {
+		ResultType string `json:"resultType"`
+	}
+	if err := json.Unmarshal(e.Result, &result); err != nil || result.ResultType != "complete" {
+		return nil, fmt.Errorf("expected complete MCP %s result, got %q", Version, result.ResultType)
 	}
 	return e.Result, nil
 }
@@ -215,33 +211,17 @@ func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.tools != nil {
-		return c.version, c.tools, nil
-	}
-	c.session = ""
-	c.version = ""
-	raw, err := c.exchange(ctx, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "JAgentHarness", "version": "1"}}, false)
-	if err != nil {
-		return "", nil, err
-	}
-	var init struct {
-		Version string `json:"protocolVersion"`
-	}
-	if err = json.Unmarshal(raw, &init); err != nil {
-		return "", nil, err
-	}
-	c.version = init.Version
-	if _, err = c.exchange(ctx, "notifications/initialized", nil, true); err != nil {
-		return "", nil, err
+		return Version, c.tools, nil
 	}
 	var cursor string
 	seen := map[string]bool{}
 	tools := []Tool{}
 	for {
-		params := map[string]string{}
+		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		raw, err = c.exchange(ctx, "tools/list", params, false)
+		raw, err := c.exchange(ctx, "tools/list", params, nil)
 		if err != nil {
 			return "", nil, err
 		}
@@ -252,7 +232,11 @@ func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 		if err = json.Unmarshal(raw, &page); err != nil {
 			return "", nil, err
 		}
-		tools = append(tools, page.Tools...)
+		for _, t := range page.Tools {
+			if _, err := toolHeaders(t, nil); err == nil {
+				tools = append(tools, t)
+			}
+		}
 		cursor = page.Next
 		if cursor == "" {
 			break
@@ -263,23 +247,25 @@ func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 		seen[cursor] = true
 	}
 	c.tools = tools
-	return c.version, tools, nil
+	return Version, tools, nil
 }
-func (c *Client) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
+func (c *Client) Call(ctx context.Context, name string, args map[string]any) (json.RawMessage, error) {
 	_, tools, err := c.Discover(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }) {
+	idx := slices.IndexFunc(tools, func(t Tool) bool { return t.Name == name })
+	if idx < 0 {
 		return nil, errors.New("unknown MCP tool")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	result, err := c.exchange(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, false)
-	if err != nil {
-		c.tools = nil
+	if args == nil {
+		args = map[string]any{}
 	}
-	return result, err
+	headers, err := toolHeaders(tools[idx], args)
+	if err != nil {
+		return nil, err
+	}
+	return c.exchange(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, headers)
 }
 
 var invalidName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)

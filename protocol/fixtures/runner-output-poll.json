@@ -1,0 +1,10 @@
+{
+  "outputRequest": {
+    "requestId": "req_123",
+    "sessionId": "sess_example",
+    "outputId": "abababababababababababababababababababababababababababababababab",
+    "offset": 0,
+    "limit": 16,
+    "query": "marker"
+  }
+}

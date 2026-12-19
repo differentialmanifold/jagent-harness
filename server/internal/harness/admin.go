@@ -11,7 +11,7 @@ import (
 
 func (s *Server) adminRoutes() {
 	s.route("GET /admin/status", adminOnly, func(c *request) (any, error) {
-		return obj{"pid": os.Getpid(), "version": s.Source.Version, "revision": s.Source.Revision}, nil
+		return obj{"instanceId": s.worker, "pid": os.Getpid(), "version": s.Source.Version, "revision": s.Source.Revision}, nil
 	})
 	s.route("GET /admin/users", adminOnly, func(c *request) (any, error) {
 		rows, err := s.db.QueryContext(c.Context(), `SELECT id,name,COALESCE(username,''),active,password_hash IS NOT NULL,created_at FROM harness_users ORDER BY created_at,id`)

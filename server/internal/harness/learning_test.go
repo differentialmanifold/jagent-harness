@@ -103,7 +103,7 @@ func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error { return claimDecision(ctx, tx, reviewOwner, r) }); err != nil {
+	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error { return f.server.claimDecision(ctx, tx, reviewOwner, r) }); err != nil {
 		t.Fatal(err)
 	}
 	return f.server.review(ctx, reviewOwner, r)

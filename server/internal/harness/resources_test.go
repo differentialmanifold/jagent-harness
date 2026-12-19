@@ -132,11 +132,6 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 		}
 		var result obj
 		switch msg.Method {
-		case "initialize":
-			result = obj{"protocolVersion": "2025-03-26"}
-		case "notifications/initialized":
-			w.WriteHeader(202)
-			return
 		case "tools/call":
 			executions.Add(1)
 			result = obj{"content": []obj{{"type": "text", "text": "In transit"}}}
@@ -146,6 +141,7 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 		default:
 			t.Errorf("unexpected call: %s", msg.Method)
 		}
+		result["resultType"] = "complete"
 		json.NewEncoder(w).Encode(obj{"jsonrpc": "2.0", "id": msg.ID, "result": result})
 	}))
 	defer service.Close()

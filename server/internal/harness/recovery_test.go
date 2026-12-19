@@ -22,7 +22,7 @@ func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
-			t.Setenv("JAGENT_OUTPUT_DIR", filepath.Join(root, "outputs"))
+
 			db, err := store.Open(ctx, "sqlite:"+filepath.Join(root, "db"))
 			if err != nil {
 				t.Fatal(err)
@@ -209,7 +209,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	t.Helper()
 	ctx := t.Context()
 	root := t.TempDir()
-	t.Setenv("JAGENT_OUTPUT_DIR", filepath.Join(root, "outputs"))
+
 	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
 	db, err := store.Open(ctx, "sqlite:"+filepath.Join(root, "db"))
 	if err != nil {
@@ -255,7 +255,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ref, err := writeOutput(owner, r.target, strings.NewReader("diagnostic snapshot"), "")
+	ref, err := writeOutput(ctx, db, owner, r.target, "diagnostic snapshot")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,15 +373,15 @@ func TestProjectOutputSettingsAndIsolation(t *testing.T) {
 	if err != nil || saved.(obj)["bytes"] != 131072 {
 		t.Fatalf("independent default: %v %v", saved, err)
 	}
-	t.Setenv("JAGENT_OUTPUT_DIR", t.TempDir())
-	ref, err := writeOutput(user, project.ID, strings.NewReader("private"), "")
+
+	ref, err := writeOutput(ctx, db, user, project.ID, "private")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = readOutput(ctx, "another-user", admin, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
+	if _, err = s.readOutput(ctx, "another-user", admin, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
 		t.Fatal("cross-user snapshot")
 	}
-	if _, err = readOutput(ctx, user, job{Request: submission{Session: other.ID}}, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
+	if _, err = s.readOutput(ctx, user, job{Request: submission{Session: other.ID}}, obj{"sessionId": project.ID, "outputId": ref["outputId"]}); err == nil {
 		t.Fatal("cross-session snapshot")
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 func Secret(prefix string) string {
@@ -64,27 +66,34 @@ func ByCookie(ctx context.Context, db *sql.DB, cookie string) (User, error) {
 // Bootstrap creates the built-in account once. Its private bearer is for
 // local automation, independent of browser sessions and operator access.
 func Bootstrap(ctx context.Context, db *sql.DB, path string) error {
-	var exists bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_users WHERE id='local')").Scan(&exists); err != nil || exists {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return errors.New("new database requires a fresh local credential file")
-	}
-	if err != nil {
-		return err
-	}
-	token := Secret("jhu_")
-	_, err = file.WriteString("JAGENT_USER_TOKEN=" + token + "\n")
-	if err = errors.Join(err, file.Close()); err == nil {
-		_, err = db.ExecContext(ctx, "INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local user',true,$1,$2)", Hash(token), time.Now().UnixMilli())
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(path))
-	}
-	return nil
+	return Transaction(ctx, db, func(tx *sql.Tx) error {
+		if _, ok := db.Driver().(*pq.Driver); ok {
+			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('jagent-local'))"); err != nil {
+				return err
+			}
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_users WHERE id='local')").Scan(&exists); err != nil || exists {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			return errors.New("new database requires a fresh local credential file")
+		}
+		if err != nil {
+			return err
+		}
+		token := Secret("jhu_")
+		_, err = file.WriteString("JAGENT_USER_TOKEN=" + token + "\n")
+		if err = errors.Join(err, file.Close()); err == nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local user',true,$1,$2)", Hash(token), time.Now().UnixMilli())
+		}
+		if err != nil {
+			return errors.Join(err, os.Remove(path))
+		}
+		return nil
+	})
 }

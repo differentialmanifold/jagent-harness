@@ -77,7 +77,7 @@ func (s *Server) startLearning(ctx context.Context, owner string, r receipt) err
 		delete(s.running, id)
 		s.mu.Unlock()
 	}
-	if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error { return claimDecision(ctx, tx, owner, r) }); err != nil {
+	if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error { return s.claimDecision(ctx, tx, owner, r) }); err != nil {
 		release()
 		return err
 	}

@@ -22,6 +22,9 @@ test(
       job: object | undefined,
       completed = 0
     const allDelivered = deferred<void>()
+    const pageRead = deferred<void>()
+    let outputId = '',
+      pageSent = false
     const pending = {
       sessionId: 'ses_test',
       runId: 'run_test',
@@ -45,6 +48,7 @@ test(
         assert.equal(body.deviceId, deviceId)
         job = {
           deviceId,
+          outputLimitBytes: 1024,
           request: {
             sessionId: pending.sessionId,
             runId: pending.runId,
@@ -55,7 +59,32 @@ test(
         }
         return json({})
       }
+      if (path === 'device/requests/result') {
+        assert.equal(body.requestId, 'read')
+        assert.equal(body.outputId, outputId)
+        assert.ok(body.content.endsWith('END') && !body.content.includes('\uFFFD'))
+        assert.ok(Buffer.byteLength(body.content) <= 32)
+        pageRead.resolve()
+        return json({ accepted: true })
+      }
       if (path.endsWith('/poll')) {
+        if (phase === 4 && !pageSent) {
+          assert.equal(
+            new URL('http://localhost' + req.url).searchParams.get('availableSlots'),
+            '0',
+          )
+          pageSent = true
+          return json({
+            outputRequest: {
+              requestId: 'read',
+              sessionId: pending.sessionId,
+              outputId,
+              offset: 0,
+              limit: 32,
+              query: 'END',
+            },
+          })
+        }
         if (
           phase === 0 ||
           (phase === 2 && !new URL('http://localhost' + req.url).searchParams.get('activeRun'))
@@ -69,23 +98,23 @@ test(
       }
       if (path === 'device/chat') {
         if (body.messages[0].role === 'user') return json(pending)
-        const { content, ...envelope } = body.messages[0]
+        const { content, outputFiles, ...envelope } = body.messages[0]
         assert.deepEqual(envelope, { role: 'tool', toolCallId: 'call1', status: 'SUCCEEDED' })
-        assert.ok(content.startsWith('effect=1') && content.endsWith('END'))
-        assert.ok(content.includes('[truncated]') && !content.includes('\uFFFD'))
-        assert.ok(Buffer.byteLength(content) <= 16 * 1024)
-        if (phase === 1) return res.destroy()
+        assert.deepEqual(outputFiles, [content.outputId])
+        assert.ok(content.bytes > 2_000_000 && JSON.stringify(body).length < 2048)
+        if (phase === 1) {
+          outputId = content.outputId
+          phase++
+          return res.destroy()
+        }
+        assert.equal(content.outputId, outputId)
+        await pageRead.promise
         assert.equal(phase, 4)
         assert.equal(body.messages[1].toolCallId, 'no-record')
         assert.equal(body.messages[1].status, 'UNKNOWN')
         return json({ ...pending, status: 'COMPLETED', toolCalls: [] })
       }
       if (path.endsWith('/complete')) {
-        if (phase === 1) {
-          phase++
-          assert.equal(body.status, 'INTERRUPTED')
-          return res.destroy()
-        }
         if (phase === 3) {
           assert.equal(body.status, 'INTERRUPTED')
           allDelivered.resolve()

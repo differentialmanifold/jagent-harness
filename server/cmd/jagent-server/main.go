@@ -60,6 +60,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer func() { stop(); app.Wait() }()
 	listener, err := net.Listen("tcp", net.JoinHostPort(env("AGENT_BIND_ADDRESS", "127.0.0.1"), env("AGENT_SERVER_PORT", "18181")))
 	if err != nil {
 		return err
@@ -82,15 +83,19 @@ func run() error {
 	select {
 	case err = <-exited:
 		stop()
-	case <-ctx.Done():
+	case <-app.Done():
+		lostLock := ctx.Err() == nil
+		stop()
 		deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		err = srv.Shutdown(deadline)
 		if err != nil {
 			srv.Close()
 		}
+		if lostLock {
+			return errors.New("lost PostgreSQL replica lock")
+		}
 	}
-	app.Wait()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

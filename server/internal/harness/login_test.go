@@ -100,15 +100,16 @@ func TestNamedAccountPasswordLifecycle(t *testing.T) {
 }
 
 func TestPasswordLimits(t *testing.T) {
-	var g passwordGuard
+	s := newAuthFixture(t).s
 	const addr = "127.0.0.1:3456"
 	for range 10 {
-		if !g.acquire(addr, "alice") {
+		if s.acquirePassword(t.Context(), addr, "alice") != nil {
 			t.Fatal("early rate limit")
 		}
-		g.release()
+		s.passwords.release()
 	}
-	if g.acquire(addr, "alice") || !g.acquire(addr, "bob") {
+	other := &Server{db: s.db}
+	if other.acquirePassword(t.Context(), addr, "alice") == nil || other.acquirePassword(t.Context(), addr, "bob") != nil {
 		t.Fatal("expected a limit per username")
 	}
 }

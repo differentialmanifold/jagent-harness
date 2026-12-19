@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,8 @@ type reader interface {
 }
 
 type Server struct {
+	worker              string
+	slot                *sql.Conn
 	adminHash           string
 	registrationEnabled bool
 	passwords           passwordGuard
@@ -42,7 +45,6 @@ type Server struct {
 	ctx     context.Context
 	mu      sync.Mutex
 	waiting map[string]chan struct{}
-	lookups map[string]*lookup
 	running map[string]context.CancelFunc
 	wg      sync.WaitGroup
 	Source  Source
@@ -76,7 +78,26 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		}
 		origins[origin] = true
 	}
-	s := &Server{registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, lookups: map[string]*lookup{}, running: map[string]context.CancelFunc{}}
+	worker := os.Getenv("JAGENT_INSTANCE_ID")
+	if worker == "" {
+		worker = "local"
+	}
+	if !identifier.MatchString(worker) {
+		return nil, errors.New("invalid JAGENT_INSTANCE_ID")
+	}
+	slot, err := store.ReserveWorker(ctx, db, worker)
+	if err != nil {
+		return nil, err
+	}
+	ctx, stop := context.WithCancel(ctx)
+	s := &Server{worker: worker, slot: slot, registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, running: map[string]context.CancelFunc{}}
+	started := false
+	defer func() {
+		if !started {
+			stop()
+			s.Wait()
+		}
+	}()
 	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
 	if err := s.interruptAbandoned(ctx); err != nil {
 		return nil, err
@@ -118,10 +139,26 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	if err = s.restartContextWaits(ctx); err != nil {
 		return nil, err
 	}
+	started = true
+	s.startCoordination(stop)
 	return s, nil
 }
-func (s *Server) Wait() { s.wg.Wait() }
+func (s *Server) Done() <-chan struct{} { return s.ctx.Done() }
+func (s *Server) Wait() {
+	s.wg.Wait()
+	if s.slot != nil {
+		// Closing a pooled connection alone would preserve a session lock.
+		s.slot.Raw(func(any) error { return driver.ErrBadConn })
+		s.slot.Close()
+		s.db.SetMaxOpenConns(s.db.Stats().MaxOpenConnections - 1)
+		s.slot = nil
+	}
+}
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.ctx.Err() != nil {
+		http.Error(w, "Harness stopped", http.StatusServiceUnavailable)
+		return
+	}
 	if origin := r.Header.Get("Origin"); s.cors[origin] {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Add("Vary", "Origin")
@@ -205,10 +242,10 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	s.mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		switch path {
-		case "/device/runs/{run}/outputs/{digest}":
-			// Stream raw tool output directly to disk.
 		case "/pairings/start", "/pairings/poll", "/access/login", "/access/register", "/access/setup", "/access/password":
 			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 16<<10))
+		case "/device/requests/result":
+			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 4<<20))
 		default:
 			r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
 		}

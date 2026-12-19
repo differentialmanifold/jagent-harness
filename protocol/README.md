@@ -56,6 +56,8 @@ Frontends send messages to **`POST /api/v1/chat`** for every project. The sessio
 | `/api/v1/chat` | Frontend or application | Dispatch to the project's Runner when bound; otherwise execute directly. JSON waits for the result; SSE streams progress. |
 | `/api/v1/device/chat` | Registered Runner holding a claimed job | Advance the model conversation and return tool calls or an answer. Requires Runner credentials and job ownership; never enqueues another job. |
 
+For an immediate [run receipt](fixtures/run-receipt.json), send `Prefer: respond-async` with `POST /api/v1/chat`. The Harness returns HTTP 202. Observe `GET /api/v1/runs/{runId}/events` or read saved session state from any replica.
+
 Both use the same `sessionId` and stored conversation. A Runner-bound public call accepts a user message; only the authenticated Runner can return its tool results, through the internal endpoint. The server freezes the project's tool catalog for that job. A stream disconnect does not cancel the job, and multiple observers can watch the same run. Inspect saved state/history after a disconnect rather than replaying the message.
 
 ## Agent resource selection
@@ -169,7 +171,7 @@ Repeated user messages start new turns; repeated tool results are rejected. A dr
 
 ## Remote runners
 
-A device runs its own native tools. It exchanges JSON messages with the Harness and can transfer [Skill archives](#agent-resource-selection), source archives and output snapshots separately. Frontends always use the server APIs, whether hosted on the server or client machine.
+A device runs its own native tools. It exchanges JSON messages with the Harness and can transfer [Skill archives](#agent-resource-selection), source archives and requested output excerpts separately. Frontends always use the server APIs, whether hosted on the server or client machine.
 
 1. [Enroll the device](#device-enrollment), then send its full descriptor to `POST /api/v1/device/register` on startup and reconnect. Include the stable `deviceId`, `runnerType`, name and one or more tools. Set `workspaces: true` when the implementation supports project directories. The Harness derives the owner and device from its credential.
 2. The client [creates a session and sends a user message](#submit-a-user-message). Set `deviceId` and optionally `workspacePath` and `enabledTools` at creation. Omit `enabledTools` to select all registered tools or send `[]` to disable local tools. Sessions with the same `projectId` share these settings. Use `GET /api/v1/projects/{projectId}` to inspect them and `PUT /api/v1/projects/{projectId}/tools` to change tools for future runs.
@@ -187,7 +189,7 @@ Validate the assigned directory and run only the tools selected for this job. Th
 
 A workspace-capable Runner may advertise `workspaceRoot`, an absolute path on its own machine. When a project omits `workspacePath`, the server allocates `workspaceRoot/user/<projectId>` or `workspaceRoot/agents/<agentId>/<projectId>`. The Node SDK's `LocalWorkspaces` creates these managed directories on first execution; an explicit workspace must already exist. Other language Runners can implement the same convention. Runners without a default root continue to require explicit directories.
 
-The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=...`. The server places a `workspaceRequest` (`requestId`, `path`) in the runner's next poll. The runner performs a read-only lookup and posts a `WorkspaceListing` to `POST /api/v1/device/workspaces/result`, with its secret. An empty path lists the runner user's home. Native absolute paths are preserved, including Windows paths. Results contain `path`, `parent`, filesystem `roots`, child `directories`, and `truncated`; failures use `error`. The browser request times out after 10 seconds. This optional lookup requires no model call, persistent job, or inbound port.
+The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=...`. The server places a `workspaceRequest` (`requestId`, `path`) in the runner's next poll. The runner performs a read-only lookup and posts a `WorkspaceListing` to `POST /api/v1/device/requests/result`, with its secret. An empty path lists the runner user's home. Native absolute paths are preserved, including Windows paths. Results contain `path`, `parent`, filesystem `roots`, child `directories`, and `truncated`; failures use `error`. The browser request times out after 10 seconds. This optional lookup requires no model call, persistent job, or inbound port.
 
 ### Interruptions and recovery
 
@@ -208,7 +210,11 @@ On registration or reconnect the standard Desktop Runner reads `GET /api/v1/sour
 
 ## Large tool outputs
 
-A job advertising `outputLimitBytes` accepts raw tool output at `POST /api/v1/device/runs/{run}/outputs/{digest}`. The Runner authenticates and journals the SHA-256 reference before reporting the result. The Harness verifies the digest and scopes each snapshot to its user and session. A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
+When a tool exceeds `outputLimitBytes`, save its bytes in the Runner journal under the lowercase SHA-256 digest. Include the digest in the tool message’s `outputFiles` array (up to 16 digests) and return an `outputId` reference in the content. The Harness associates it with the authenticated device, user and session.
+
+For `tool_output`, a poll may carry an [outputRequest](fixtures/runner-output-poll.json). Search locally for the literal `query` starting at the byte `offset`, or read from that offset. Return a [UTF-8 page](fixtures/runner-output-page.json) of at most `limit` bytes, `found: false` for a miss, or an `error`. Include `requestId` and use `POST /api/v1/device/requests/result` for both output and workspace replies. These read-only requests may repeat until answered or expired after ten seconds. Only the first timely reply is accepted. The reply body is limited to 4 MiB or the configured request limit, whichever is smaller.
+
+A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
 
 ## Model selection and image results
 

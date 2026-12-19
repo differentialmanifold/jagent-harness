@@ -167,4 +167,4 @@ If work does not start, check that the model supports tool calls and the selecte
 
 If a model response hits its output limit or a tool’s arguments are malformed, Chat shows up to two automatic retries. The Agent keeps earlier results and no tools from the rejected batch run. See [conversation recovery](projects.md#conversation-recovery).
 
-Large tool results are saved as snapshots. If a request still exceeds the model’s context window after compaction, JAgent can shorten repetitive results in a recovery chat and resume the original conversation. Other chats can continue. See [large tool results and recovery](projects.md#large-tool-results).
+Large tool results stay on the device that produced them. Reconnect it to read a snapshot. Results from Harness tools stay in the database. If a request still exceeds the model’s context window after compaction, JAgent can shorten repetitive results in a recovery chat and resume the original conversation. Other chats can continue. See [large tool results and recovery](projects.md#large-tool-results).

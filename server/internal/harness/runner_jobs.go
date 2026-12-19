@@ -29,7 +29,7 @@ func (s *Server) pollJobs(c *request, id string, active map[string]bool, availab
 		if !available {
 			return nil
 		}
-		rows, err := tx.QueryContext(c.Context(), "SELECT id FROM harness_runs WHERE owner=$1 AND device_id=$2 AND phase IN ('QUEUED','CLAIMED') ORDER BY started_at,id", c.id(), id)
+		rows, err := tx.QueryContext(c.Context(), "SELECT id FROM harness_runs WHERE owner=$1 AND device_id=$2 AND phase IN ('QUEUED','CLAIMED') AND worker_id='' ORDER BY started_at,id", c.id(), id)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s *Server) pollJobs(c *request, id string, active map[string]bool, availab
 		if err = rows.Err(); err != nil || next == "" {
 			return err
 		}
-		if _, err = tx.ExecContext(c.Context(), "UPDATE harness_runs SET phase='CLAIMED' WHERE owner=$1 AND id=$2 AND phase='QUEUED'", c.id(), next); err != nil {
+		if _, err = tx.ExecContext(c.Context(), "UPDATE harness_runs SET phase='CLAIMED' WHERE owner=$1 AND id=$2 AND phase='QUEUED' AND NOT cancelled", c.id(), next); err != nil {
 			return err
 		}
 		j, err := getJob(c.Context(), tx, c.id(), next)

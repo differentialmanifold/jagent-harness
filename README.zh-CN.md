@@ -61,6 +61,8 @@ flowchart TB
 
 **命令在哪台机器上执行？** 你可以在 MacBook 上请 JAgent 测试 Linux 服务器上的仓库。Harness 运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。MacBook 可以一直保持仅聊天模式。
 
+要在负载均衡器后部署多个 Harness 实例，请参阅[水平扩展](server/README.md#horizontal-scaling)。
+
 ## 继续探索
 
 | 想做什么 | 从哪里开始 |

@@ -7,9 +7,9 @@ import (
 )
 
 func TestToolOutputSessionScope(t *testing.T) {
-	t.Setenv("JAGENT_OUTPUT_DIR", t.TempDir())
+	f := newAuthFixture(t)
 	const owner, project, chat = "user", "project-session", "JAgent-chat"
-	ref, err := writeOutput(owner, project, strings.NewReader("project output"), "")
+	ref, err := writeOutput(t.Context(), f.db, owner, project, "project output")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestToolOutputSessionScope(t *testing.T) {
 		{"unassigned recovery target", repairJob, obj{"outputId": id, "sessionId": "other"}, "Unassigned recovery target"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := (&Server{}).serverTool(t.Context(), owner, tc.job, call{Name: outputTool.Name, Arguments: tc.args})
+			got, err := f.s.serverTool(t.Context(), owner, tc.job, call{Name: outputTool.Name, Arguments: tc.args})
 			if tc.wantError != "" {
 				var p *problem
 				if !errors.As(err, &p) || p.Code != "INVALID_REQUEST" || p.Message != tc.wantError {

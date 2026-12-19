@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
@@ -9,7 +10,7 @@ import (
 	"net"
 	"regexp"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -27,36 +28,42 @@ func username(raw string, local bool) (string, error) {
 	return name, nil
 }
 
-// Bound both guessing attempts and memory spent on concurrent password checks.
-type passwordGuard struct {
-	mu     sync.Mutex
-	until  time.Time
-	counts map[string]int
-	active int
-}
+// Bound memory-heavy password verification locally. Count attempts across
+// replicas in the same transaction, rolling back both counters on denial.
+type passwordGuard struct{ active atomic.Int32 }
 
-func (g *passwordGuard) acquire(addr, name string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if time.Now().After(g.until) {
-		g.counts = make(map[string]int)
-		g.until = time.Now().Add(time.Minute)
+func (s *Server) acquirePassword(ctx context.Context, addr, name string) error {
+	if s.passwords.active.Add(1) > 4 {
+		s.passwords.release()
+		return tooManyPasswords()
 	}
 	host, _, _ := net.SplitHostPort(addr)
-	if g.active >= 4 || g.counts["ip:"+host] >= 60 || g.counts[name] >= 10 || len(g.counts) > 8192 {
-		return false
+	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		at := now()
+		for _, item := range []struct {
+			subject string
+			limit   int
+		}{{"ip:" + host, 60}, {"user:" + name, 10}} {
+			result, err := tx.ExecContext(ctx, `INSERT INTO harness_login_attempts(subject,expires,attempts) VALUES($1,$2,1)
+ ON CONFLICT(subject) DO UPDATE SET
+ attempts=CASE WHEN harness_login_attempts.expires<=$3 THEN 1 ELSE harness_login_attempts.attempts+1 END,
+ expires=CASE WHEN harness_login_attempts.expires<=$3 THEN excluded.expires ELSE harness_login_attempts.expires END
+ WHERE harness_login_attempts.expires<=$3 OR harness_login_attempts.attempts<$4`, store.Hash(item.subject), at+time.Minute.Milliseconds(), at, item.limit)
+			if err != nil {
+				return err
+			}
+			if n, _ := result.RowsAffected(); n == 0 {
+				return tooManyPasswords()
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.passwords.release()
 	}
-	g.counts[name]++
-	g.counts["ip:"+host]++
-	g.active++
-	return true
+	return err
 }
-
-func (g *passwordGuard) release() {
-	g.mu.Lock()
-	g.active--
-	g.mu.Unlock()
-}
+func (g *passwordGuard) release() { g.active.Add(-1) }
 
 func tooManyPasswords() error {
 	return fail(429, "LOGIN_BUSY", "Too many attempts. Please try again in a minute.")
@@ -104,8 +111,8 @@ func (s *Server) registerAccount(c *request) (any, error) {
 	if err := validatePassword(b.Password); err != nil {
 		return nil, err
 	}
-	if !s.passwords.acquire(c.RemoteAddr, name) {
-		return nil, tooManyPasswords()
+	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+		return nil, err
 	}
 	defer s.passwords.release()
 	hash := hashPassword(b.Password)
@@ -124,8 +131,8 @@ func (s *Server) login(c *request) (any, error) {
 	if !usernamePattern.MatchString(name) || len(b.Password) > 1024 {
 		return nil, denied()
 	}
-	if !s.passwords.acquire(c.RemoteAddr, name) {
-		return nil, tooManyPasswords()
+	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+		return nil, err
 	}
 	defer s.passwords.release()
 	var id, hash string
@@ -167,8 +174,8 @@ func (s *Server) updatePassword(c *request) (any, error) {
 	if err := validatePassword(b.Password); err != nil {
 		return nil, err
 	}
-	if !s.passwords.acquire(c.RemoteAddr, name) {
-		return nil, tooManyPasswords()
+	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+		return nil, err
 	}
 	defer s.passwords.release()
 	var previous string

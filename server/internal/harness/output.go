@@ -4,84 +4,54 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
-	"io"
 	"maps"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
-	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
 const defaultOutputLimit = 128 << 10
 const outputHint = "Call tool_output with sessionId, outputId and query for a literal search, or offset for a UTF-8 byte range."
 
-var outputTool = model.Tool{Name: "tool_output", Description: "Read an immutable tool output by UTF-8 byte offset or find a literal and return nearby text. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only JAgent may read another session of this user."}}, "required": []string{"outputId"}}}
+var outputTool = model.Tool{Name: "tool_output", Description: "Read a saved tool output by UTF-8 byte offset or find a literal and return nearby text. Device snapshots require the original device online. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only JAgent may read another session of this user."}}, "required": []string{"outputId"}}}
 
-func outputDir(owner, session string) string {
-	root := os.Getenv("JAGENT_OUTPUT_DIR")
-	if root == "" {
-		root = filepath.Join(os.Getenv("JAGENT_STATE_DIR"), "data", "tool-outputs")
-	}
-	app := os.Getenv("JAGENT_APPLICATION_ID")
-	if app == "" {
-		app = "agent-server"
-	}
-	return filepath.Join(root, store.Hash(app+"\x00"+owner), store.Hash(session))
+type outputStore interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func writeOutput(owner, session string, src io.Reader, expected string) (obj, error) {
-	dir := outputDir(owner, session)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+// Server tools and context repair can run without a device. Only these
+// snapshots need a body in SQL. Device snapshots store just the locator.
+func writeOutput(ctx context.Context, db outputStore, owner, session, text string) (obj, error) {
+	digest := sha256.Sum256([]byte(text))
+	id := hex.EncodeToString(digest[:])
+	_, err := db.ExecContext(ctx, `INSERT INTO harness_outputs(owner,session,id,device_id,content) VALUES($1,$2,$3,'',$4)
+ ON CONFLICT(owner,session,id) DO UPDATE SET content=excluded.content,device_id='' WHERE harness_outputs.content IS NULL`, owner, session, id, []byte(text))
+	return obj{"outputId": id, "sessionId": session, "bytes": len(text), "hint": outputHint}, err
+}
+
+func registerOutputs(ctx context.Context, tx *sql.Tx, owner string, j job, ids []string) error {
+	if len(ids) > 16 {
+		return invalid("Too many tool output snapshots")
 	}
-	f, err := os.CreateTemp(dir, ".incoming-*")
-	if err != nil {
-		return nil, err
+	for _, id := range ids {
+		if j.Device == "" || !validOutputID(id) {
+			return invalid("Invalid device output reference")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO harness_outputs(owner,session,id,device_id) VALUES($1,$2,$3,$4)
+  ON CONFLICT(owner,session,id) DO UPDATE SET device_id=excluded.device_id WHERE harness_outputs.content IS NULL`, owner, j.Request.Session, id, j.Device); err != nil {
+			return err
+		}
 	}
-	defer os.Remove(f.Name())
-	h := sha256.New()
-	size, err := io.Copy(io.MultiWriter(f, h), src)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return nil, err
-	}
-	id := hex.EncodeToString(h.Sum(nil))
-	if expected != "" && expected != id {
-		return nil, invalid("Tool output checksum mismatch")
-	}
-	if err = os.Rename(f.Name(), filepath.Join(dir, id)); err != nil {
-		return nil, err
-	}
-	return obj{"outputId": id, "sessionId": session, "bytes": size, "hint": outputHint}, nil
+	return nil
 }
 func validOutputID(id string) bool {
 	b, err := hex.DecodeString(id)
 	return err == nil && len(b) == sha256.Size && strings.ToLower(id) == id
 }
-func (s *Server) uploadOutput(c *request) (any, error) {
-	id := c.PathValue("digest")
-	if !validOutputID(id) {
-		return nil, invalid("Invalid output digest")
-	}
-	device := c.device
-	j, err := getJob(c.Context(), s.db, c.id(), c.PathValue("run"))
-	if err != nil {
-		return nil, err
-	}
-	if j.Device != device || (j.Status != "CLAIMED" && j.Status != "INTERRUPTED") {
-		return nil, fail(403, "WRONG_RUNNER", "This device does not own an active claim")
-	}
-	return writeOutput(c.id(), j.Request.Session, c.Body, id)
-}
-
 func (j job) outputLimit() int {
 	if j.OutputLimit > 0 {
 		return j.OutputLimit
@@ -120,14 +90,14 @@ func inlineNativeResult(name string, value any, limit int) bool {
 	return size <= limit && len(jsonString(meta)) <= limit
 }
 
-func boundedOutput(owner string, j job, name string, value any) (any, error) {
+func boundedOutput(ctx context.Context, db outputStore, owner string, j job, name string, value any) (any, error) {
 	text := textOf(value)
 	if len(text) <= j.outputLimit() || inlineNativeResult(name, value, j.outputLimit()) {
 		return value, nil
 	}
-	return writeOutput(owner, j.Request.Session, strings.NewReader(text), "")
+	return writeOutput(ctx, db, owner, j.Request.Session, text)
 }
-func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
+func (s *Server) readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	session := str(a, "sessionId")
 	sessionSupplied := session != ""
 	if !sessionSupplied {
@@ -143,8 +113,10 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	if !validOutputID(id) {
 		return nil, invalid("Invalid output ID")
 	}
-	f, err := os.Open(filepath.Join(outputDir(owner, session), id))
-	if errors.Is(err, os.ErrNotExist) {
+	var device string
+	var content []byte
+	err := s.db.QueryRowContext(ctx, "SELECT device_id,content FROM harness_outputs WHERE owner=$1 AND session=$2 AND id=$3", owner, session, id).Scan(&device, &content)
+	if errors.Is(err, sql.ErrNoRows) {
 		if !sessionSupplied && j.Agent == primaryAgentID {
 			return nil, invalid("Output not found in the current session. For a snapshot from another session, pass its sessionId.")
 		}
@@ -153,13 +125,8 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
 	start := asInt(a["offset"])
-	if start < 0 || start > info.Size() {
+	if start < 0 {
 		return nil, invalid("Offset outside output")
 	}
 	limit := int(asInt(a["limit"]))
@@ -169,46 +136,40 @@ func readOutput(ctx context.Context, owner string, j job, a obj) (any, error) {
 	if limit < 16 || limit > 32768 {
 		return nil, invalid("Read between 16 and 32768 bytes")
 	}
-	result := obj{"outputId": id, "sessionId": session, "bytes": info.Size()}
-	if q := str(a, "query"); q != "" {
-		if len(q) > 4096 {
-			return nil, invalid("Search literal exceeds 4096 bytes")
-		}
-		window := make([]byte, 65536+len(q))
-		pos := start
-		for {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			n, e := f.ReadAt(window, pos)
-			idx := bytes.Index(window[:n], []byte(q))
-			if idx >= 0 {
-				hit := pos + int64(idx)
-				result["matchOffset"] = hit
-				start = max(0, hit-int64(limit/4))
-				break
-			}
-			if e == io.EOF {
-				result["found"] = false
-				return result, nil
-			}
-			if e != nil {
-				return nil, e
-			}
-			pos += int64(n - len(q) + 1)
-		}
+	q := str(a, "query")
+	if len(q) > 4096 {
+		return nil, invalid("Search literal exceeds 4096 bytes")
 	}
-	b := make([]byte, limit)
-	n, err := f.ReadAt(b, start)
-	if err != nil && err != io.EOF {
-		return nil, err
+	if device != "" {
+		r, err := getDevice(ctx, s.db, owner, device)
+		if err != nil {
+			return nil, err
+		}
+		if !r.Online {
+			return nil, fail(409, "RUNNER_OFFLINE", "Reconnect the device that holds this output")
+		}
+		return s.deviceRequest(ctx, owner, device, "outputRequest", obj{"sessionId": session, "outputId": id, "offset": start, "limit": limit, "query": q})
 	}
-	b = b[:n]
+	if start > int64(len(content)) {
+		return nil, invalid("Offset outside output")
+	}
+	result := obj{"outputId": id, "sessionId": session, "bytes": len(content)}
+	if q != "" {
+		i := bytes.Index(content[start:], []byte(q))
+		if i < 0 {
+			result["found"] = false
+			return result, nil
+		}
+		hit := start + int64(i)
+		result["matchOffset"] = hit
+		start = max(0, hit-int64(limit/4))
+	}
+	b := content[start:min(int64(len(content)), start+int64(limit))]
 	for len(b) > 0 && !utf8.RuneStart(b[0]) {
 		b = b[1:]
 		start++
 	}
-	if start+int64(len(b)) < info.Size() {
+	if start+int64(len(b)) < int64(len(content)) {
 		for k := 0; k < 3 && len(b) > 0; k++ {
 			_, size := utf8.DecodeLastRune(b)
 			if size != 1 || b[len(b)-1] < utf8.RuneSelf {
