@@ -25,7 +25,7 @@ export async function pairDevice(options: RunnerOptions, consoleUrl: string) {
     })
     if (!/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code) || !claim || !Number.isFinite(expiresAt))
       throw new Error('Invalid device pairing response')
-    console.log('Open ' + consoleUrl + ' → System Settings → My Devices → Add device.')
+    console.log('Open ' + consoleUrl + ' → Settings → My Devices → Add device.')
     console.log('Or ask the Harness operator to run jagent-server users approve ' + code)
     console.log('Pairing code: ' + code + ' (valid for 5 minutes)')
     for (;;) {

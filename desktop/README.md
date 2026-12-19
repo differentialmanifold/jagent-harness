@@ -35,14 +35,14 @@ Enter the Harness address. Choose **Create account** to register and sign in imm
 
 | Choice | Result |
 | --- | --- |
-| **Continue with chat only** | Chat with mainbot and use devices already connected to the account. |
+| **Continue with chat only** | Chat with JAgent and use devices already connected to the account. |
 | **Enable local tools** | Start the embedded Desktop Runner. Projects can read and edit files and run commands as your OS user while the app is open. |
 
-Open **Agents → mainbot → Chat**. If you enabled tools, look for **This device** in **System Settings → My Devices**. A Project can run on another device even when you send a message from this one.
+Open **Chat**. If you enabled tools, look for **This device** in **Settings → My Devices**. A Project can run on another device even when you send a message from this one.
 
 **File → Change Connection…** stops local tools and returns to sign-in. Closing the window quits the app. Revoking a device leaves the login available for chat. Sign out separately through **Login Sessions**.
 
-The packaged app stores device state under `~/.jagent-runner` by default. The same Harness origin, account and `JAGENT_RUNNER_HOME` reuse the same device ID. The first device is mainbot’s default.
+The packaged app stores device state under `~/.jagent-runner` by default. The same Harness origin, account and `JAGENT_RUNNER_HOME` reuse the same device ID. The first device is JAgent’s default.
 
 ## Development and tests
 

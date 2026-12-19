@@ -26,7 +26,7 @@ func TestAgentSkillFiles(t *testing.T) {
 	f, ss := resourceFixture(t)
 	d := deviceTest{f, t}
 	user := d.browser("local")
-	const endpoint = "personal/agents/mainbot/skills"
+	const endpoint = "personal/agents/agent_primary/skills"
 	const path = "skills/report/SKILL.md"
 	rev := d.request("GET", endpoint, user, nil, 200)["revision"]
 	save := obj{"revision": rev, "path": path, "content": "# Generate reports"}
@@ -65,7 +65,7 @@ func TestRunnerSkillFiles(t *testing.T) {
 		return map[string]string{"Authorization": "Device " + secret}
 	}
 	desk, other := enroll("desk", "a"), enroll("other", "b")
-	const endpoint = "personal/agents/mainbot/skills"
+	const endpoint = "personal/agents/agent_primary/skills"
 	rev := d.request("GET", endpoint, user, nil, 200)["revision"]
 	const script = "skills/report/scripts/start.sh"
 	const doc = "skills/report/notes.md"

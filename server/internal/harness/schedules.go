@@ -93,5 +93,5 @@ func (s *Server) dispatchSchedule(ctx context.Context, tx *sql.Tx, exec schedule
 	return r.ID, err
 }
 func ensureDream(ctx context.Context, tx *sql.Tx, owner string) error {
-	return schedule.Create(ctx, tx, owner, mainbot, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", Cron: "0 3 * * *", Enabled: true}, time.Now())
+	return schedule.Create(ctx, tx, owner, primaryAgentID, schedule.DreamID, schedule.Spec{Title: "Dreaming", Prompt: "Curate the shared wiki and preserve broadly applicable principles.", Cron: "0 3 * * *", Enabled: true}, time.Now())
 }

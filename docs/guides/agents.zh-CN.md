@@ -4,15 +4,15 @@
 
 [文档导航](../README.zh-CN.md) · [项目指南（英文）](projects.md)
 
-交给 Agent 一个小开发任务，看看它如何自己创建项目、调用工具并验证结果。
+每个账号都有一个主 Agent，默认名为 JAgent。登录后直接在 **Chat** 中告诉它你的目标。需要长期分工时，JAgent 会自行创建或复用其他 Agent，并回到原对话汇报结果。你可以在 **Tasks** 和 **Projects** 查看进度，无需手动管理团队。
 
-![mainbot 通过 Project 派发任务，Runner 在设备上执行工具并返回结果。](../../assets/architecture.zh-CN.svg)
+![JAgent 通过 Project 派发任务，Runner 在设备上执行工具并返回结果。](../../assets/architecture.zh-CN.svg)
 
-## 1. 启动并认识 mainbot
+## 1. 启动并认识 JAgent
 
-[登录](access.md)后打开 **Agents → mainbot → Chat** 即可对话。运行下面的示例需要[接入一台设备](../../QUICK_START.md#install-and-start)，确保设备上的 PATH 包含 Go，并在 **System Settings → My Devices** 确认状态为 **Online**。
+[登录](access.md)后打开 **Chat** 即可对话。运行下面的示例需要[接入一台设备](../../QUICK_START.md#install-and-start)，确保设备上的 PATH 包含 Go，并在 **Settings → My Devices** 确认状态为 **Online**。
 
-第一台设备会成为 mainbot 的默认设备。你也可以请 mainbot 在另一台在线设备上新建 Project，或把任务委托给其他 Agent。结果会回到原对话。
+第一台设备会成为 JAgent 的默认设备。你也可以请 JAgent 在另一台在线设备上新建 Project，或把任务委托给其他 Agent。结果会回到原对话。
 
 ## 2. 发一条消息
 
@@ -59,34 +59,46 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 
 也可以发送“两分钟后再检查一次这个项目的文件保存测试，只在有问题时告诉我”，体验定时跟进。选中任务，在 **Overview** 中查看 **Next check**；每次只触发一次，没有新情况时静默结束。长时间运行的外部作业需要记录作业标识和日志；定时检查本身不会让 Shell 命令一直运行。
 
-需要周期性执行时，可以说“每个工作日按服务器时间 09:30 检查这个项目的文件保存测试，报告失败项”。在 **Schedules** 中核对任务说明和 `30 9 * * MON-FRI`。每次执行会开启新会话，建议在说明中写明项目名称或目录。[定时任务行为](knowledge.md#scheduled-tasks)
+需要周期性执行时，可以说“每个工作日按服务器时间 09:30 检查这个项目的文件保存测试，报告失败项”。在 **Tasks → Schedules** 中核对任务说明和 `30 9 * * MON-FRI`。每次执行会开启新会话，建议在说明中写明项目名称或目录。[定时任务行为](knowledge.md#scheduled-tasks)
 
 其他 Agent 的回传和 Project 后台事件会在 Chat 中显示为可展开的过程消息，并注明来源。当前 Agent 整理后的总结仍作为主要回复展示。
 
-## 试一试：让 mainbot 把截图发回来并描述内容
+## 试一试：让 JAgent 把截图发回来并描述内容
 
-在 **System Settings → Models** 为一个确实支持看图的模型开启 **Image input**。将截图放在 Desktop Runner 的项目目录下，在 mainbot 的网页对话中发送：
+在 **Settings → Models** 为一个确实支持看图的模型开启 **Image input**。将截图放在 Desktop Runner 的项目目录下，在 JAgent 的网页对话中发送：
 
 > 打开 `<目录>` 对应的项目，根据 `screen.png` 的实际画面描述布局和颜色，把截图原图和描述一起发到当前对话。
 
-最终回复中应该能看到可以点开的原图，刷新后仍能查看。若之前的 Project 只回复了描述，可以再说“把刚才那张截图原图附在这里”，不必重新截图或重新启动 Runner。mainbot 可以直接看收到的图片，也可以让原 Project、新的独立会话或其他 Agent 来看图。接收方拿到的是图片本身，不依赖截图所在机器或 OCR。没有可用视觉模型时仍可交付原图，但不能声称已经识别。
+最终回复中应该能看到可以点开的原图，刷新后仍能查看。若之前的 Project 只回复了描述，可以再说“把刚才那张截图原图附在这里”，不必重新截图或重新启动 Runner。JAgent 可以直接看收到的图片，也可以让原 Project、新的独立会话或其他 Agent 来看图。接收方拿到的是图片本身，不依赖截图所在机器或 OCR。没有可用视觉模型时仍可交付原图，但不能声称已经识别。
+
+## 联系人
+
+在同一台 Harness 上，双方打开 **Contacts** 并交换账号 ID。各自填写对方的 ID 和仅自己可见的备注名，点击 **Add contact**。点击 **Refresh** 查看是否已连接。
+
+在 **Chat** 中告诉 JAgent “给小王发消息，告诉他构建完成了”。小王可以让自己的 JAgent 读取消息并回复。**Contacts → Messages** 显示最近 20 条消息，每条最多 2,000 个字符。收到消息不会自动执行任务，也不会授予对方访问项目、文件或设备的权限。
+
+点击 **Remove** 后，双方都无法继续收发或查看消息。历史消息仍然保留，双方重新连接后可以查看。
 
 ## 管理 Agent
 
+在 **Settings → Personalization** 中编辑或暂停当前 Agent。给 JAgent 改名不会改变它的主 Agent 身份。你也可以让它修改自己的指令、暂停其他 Agent 或让其他 Agent 退役。退役后，Agent 暂停工作，不再出现在可用 Agent 列表中。通过 **Settings → Advanced → Agents** 仍可查看其历史记录，打开后点击 **Restore Agent** 即可恢复。
+
+上下文恢复、学习评审和 Dream 仍由 JAgent 在独立对话中执行。返回 JAgent 后打开 **Settings → Advanced → Internal chats** 可以查看这些对话。
+
 - 点击会话旁的 **…** 重命名或删除。Agent 正在执行时不能删除会话；删除会清理排队消息、解除后续检查，但保留项目、记忆和 Skills。下一条飞书消息会创建新会话。
-- 打开 **Configuration → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
-- 打开 **Configuration → Skills & MCP → Skill files** 查看内置和自定义 Skill。只有 mainbot 拥有内置的 `jagent-help` 和 `runner-setup`。浏览文件不会将它加载到会话中。
-- **Configuration → Tools** 选择 Agent 自己可用的服务端操作。在 **General & instructions → Assigned device** 查看执行设备。项目的本地工具在项目自己的 **Configuration → Tools** 中选择。
-- **Configuration → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
+- 打开 **Settings → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
+- 打开 **Settings → Skills & MCP → Skill files** 查看内置和自定义 Skill。只有 JAgent 拥有内置的 `jagent-help` 和 `runner-setup`。浏览文件不会将它加载到会话中。
+- **Settings → Tools** 选择 Agent 自己可用的服务端操作。在 **Settings → Personalization → Assigned device** 查看执行设备。项目的本地工具在项目自己的 **Configuration → Tools** 中选择。
+- **Settings → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
 
 **Pause Agent** 阻止新决策并停止该 Agent 各会话中正在执行的决策。已经提交的项目任务和外部进程需要到 Project 中检查或停止。同一会话的消息按入队顺序执行，同一个 Agent 的不同会话可以并行。等待上下文修复只会暂停原会话；Agent 派发到同一目录的写入任务顺序执行，但不会锁住手动在该派发流程之外启动的命令。
 
-每个 Agent 有七个可配置的工作工具，支持的操作见工具参数定义。
+每个 Agent 的工作工具都可以配置，支持的操作见工具参数定义。
 
 | 工具 | 用途 |
 | --- | --- |
 | `projects` | 查找或打开对应项目，检查、发送要求、调整和停止工作 |
-| `agents` | 发现 Agent 和 Runner、委托工作和查看回复。mainbot 还可以创建 Agent |
+| `agents` | 发现 Agent 和 Runner、委托工作和查看回复。JAgent 还可以创建 Agent |
 | `tasks` | 追踪计划、依赖、验收依据和一次性检查 |
 | `schedules` | 查看、创建、修改和暂停定时任务，也可以删除自定义任务 |
 | `memory` | 检索和编辑账户共享的 Wiki，管理 Markdown 文件路径和关键词 |
@@ -94,23 +106,23 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 | `mcp` | 查看可派发的服务说明，按要求注册新的私有 MCP 服务 |
 | `history` | 从过去的会话和项目工作中查找证据 |
 
-mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型、修改 Agent、管理项目会话、选择 Runner 工具，以及安装 Instructions/Skill 文本文件。它按需查询操作参数，复用页面背后的业务服务，范围限于当前用户空间。普通 Agent 和 Project 没有这个工具；可将系统管理需求委托给 mainbot。你可以在 mainbot 的 **Configuration → Tools** 中查看或关闭它。
+JAgent 另外提供 `harness` 管理工具，可以按你的要求配置模型、修改 Agent、管理项目会话、选择 Runner 工具，以及安装 Instructions/Skill 文本文件。它按需查询操作参数，复用页面背后的业务服务，范围限于当前用户空间。普通 Agent 和 Project 没有这个工具；可将系统管理需求委托给 JAgent。你可以在 JAgent 的 **Settings → Tools** 中查看或关闭它。
 
-例如，把下面的占位符替换成实际模型名后发送给 mainbot：
+例如，把下面的占位符替换成实际模型名后发送给 JAgent：
 
 > 新增 `<供应商的模型名>`，显示名叫“图片助手”，复用 `<已有模型名>` 的供应商、地址和密钥，开启图片输入。保持默认模型不变，并测试连接。
 
 已有密钥只在服务端复用，且要求供应商和地址完全相同；新的密钥仍通过 **Models** 页面填写，不要放进聊天。连接测试只验证文本请求，不能据此宣称图片能力已验证。为一次识图任务使用视觉模型不会更改默认配置。
 
-当前开放的操作见 [配置指南](configuration.md#ask-mainbot-to-configure-jagentharness)。MCP 凭据和已有服务配置、渠道授权、设备接入和 ZIP 上传仍使用对应的页面流程；工作执行和委托继续使用原有工具。
+当前开放的操作见 [配置指南](configuration.md#ask-jagent-to-configure-jagentharness)。MCP 凭据和已有服务配置、渠道授权、设备接入和 ZIP 上传仍使用对应的页面流程；工作执行和委托继续使用原有工具。
 
 核心规划规则始终存在，不需要读取某个 Skill 才能启用这些工具。Agent 通过 Project 会话调查文件、执行修改并验证结果；选择 Runner 不等于给 Agent 聊天直接开放 Shell。
 
 ## 想继续体验时
 
 - **记忆**：说“记住，我喜欢没有额外依赖的小示例”。在 **Knowledge → Wiki** 查看；同一账户里的其他 Agent 也能在后续对话中使用。
-- **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Configuration → Skills & MCP → Skill files** 查看。
-- **飞书**：以后需要时，再从 Agent 的 **Configuration → Channels** 页按[连接指引](feishu.md)配置。
+- **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Settings → Skills & MCP → Skill files** 查看。
+- **飞书**：以后需要时，再从 Agent 的 **Settings → Channels** 页按[连接指引](feishu.md)配置。
 
 评审与撤销见[记忆与学习](knowledge.md)；通过其他助手提交目标见[外部 Agent 接入](external-agents.md)（均为英文）。
 
@@ -120,19 +132,19 @@ mainbot 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 
 在同一个聊天中询问另一个独立仓库的绝对路径，Agent 会根据目录查找或创建对应项目。切回之前的话题时，原项目和任务仍可继续使用。同一仓库中的另一项工作通常只需要新会话。
 
-mainbot 可在新建 Project 时选择另一台在线设备，其他 Agent 使用各自指定的设备。已有 Project 保留原来的设备。其他机器上的 Runner 可以使用 `--name mac-dev --description "安装了 Xcode 的 Mac 开发环境，构建前需确认签名配置"` 描述用途。然后告诉 Agent：
+JAgent 可在新建 Project 时选择另一台在线设备，其他 Agent 使用各自指定的设备。已有 Project 保留原来的设备。其他机器上的 Runner 可以使用 `--name mac-dev --description "安装了 Xcode 的 Mac 开发环境，构建前需确认签名配置"` 描述用途。然后告诉 Agent：
 
 > 查找 Mac Runner 上合适的 Agent，没有就创建一个。把这个仓库的 URL、分支和验收要求交给它，请它验证 iOS 构建。检查它返回的构建证据后告诉我结果。
 
-请提供真实的仓库 URL 和分支。委托通过普通会话异步执行，对方回复后会自动唤醒原 Agent。同一账户的 Wiki 由各 Agent 共享；项目、任务、会话和私有 Skill 保持独立；文件不会自动跨机器同步。可以切换到对应 Agent 查看其会话和项目。`agents` 工具提供查找、创建、发送和查看回复四种操作。
+请提供真实的仓库 URL 和分支。委托通过普通会话异步执行，对方回复后会自动唤醒原 Agent。同一账户的 Wiki 由各 Agent 共享；项目、任务、会话和私有 Skill 保持独立；文件不会自动跨机器同步。如需查看其他 Agent，在 **Settings → Advanced → Agents** 中点击 **Open**。页面顶部会显示当前 Agent，点击 **Back to JAgent** 即可返回。`agents` 工具提供查找、创建、发送和查看回复四种操作。
 
-## 向 mainbot 询问 JAgentHarness 本身
+## 向 JAgent 询问 JAgentHarness 本身
 
 > 解释当前版本是如何加载 Skill 的，为什么安装后可能没有在 Project 中出现。请查源码，并指出相关代码位置。
 
-mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过普通 Project 查询。后续复用该源码项目，不同问题可使用独立会话。源码由运行中的 Go 服务端 提供，包含该版本的 Console 源码。独立部署的页面可以通过其 `/version.json` 核对版本。改完源码不代表已经部署修复。
+JAgent 会加载 `jagent-help`，读取登记的源码位置和版本，通过普通 Project 查询。后续复用该源码项目，不同问题可使用独立会话。源码由运行中的 Go 服务端 提供，包含该版本的 Console 源码。独立部署的页面可以通过其 `/version.json` 核对版本。改完源码不代表已经部署修复。
 
-这两份内置 Skill 仅出现在 mainbot 的 **Configuration → Skills & MCP** 中，改名后仍然可用。其他 Agent 可通过现有 `agents` 工具向 mainbot 求助。
+这两份内置 Skill 仅出现在 JAgent 的 **Settings → Skills & MCP** 中，改名后仍然可用。其他 Agent 可通过现有 `agents` 工具向 JAgent 求助。
 
 ## 让 JAgent 准备一台 SSH 机器
 
@@ -142,10 +154,10 @@ mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过�
 
 请换成实际的 SSH 目标地址和目标机器能访问的 Harness 地址。提前在控制端配置 SSH 凭据，避免把密码、密钥或令牌发到聊天中。
 
-1. mainbot 阅读内置的 `runner-setup` Skill，查找可复用的设备和 Agent。
+1. JAgent 阅读内置的 `runner-setup` Skill，查找可复用的设备和 Agent。
 2. 如需安装，当前设备上的 Project 通过 SSH 在目标机器部署 [Desktop Runner](../../sdk/node/README.zh-CN.md)，配置启动方式和日志。
 3. 首次接入设备时，[批准配对码](access.md#remote-harness-and-frontend-local-runner)，并在目标终端确认账号。
-4. mainbot 确认设备在线后，在同一个 Harness 中创建或复用 Build Agent。可以在 **System Settings → My Devices → Details** 核对设备 ID。
+4. JAgent 确认设备在线后，在同一个 Harness 中创建或复用 Build Agent。可以在 **Settings → My Devices → Details** 核对设备 ID。
 
 对于一次性环境，可以要求整个任务验收后停止专用 Runner，保留 Agent 和项目文件以便复用。`runner-setup` 会在控制端 Project 中记录停止、重启方式及隧道归属；已有共享 Runner 保持原有生命周期。恢复时通过另一台仍在线的终端 SSH 启动，或在目标机器本地启动；已停止的 Runner 不能靠聊天自我唤醒。
 
@@ -161,12 +173,12 @@ mainbot 会加载 `jagent-help`，读取登记的源码位置和版本，通过�
 
 ## 配置模型
 
-在 **System Settings → Models** 配置默认模型、服务地址和密钥。发送按钮旁的模型选择只对下一轮生效。需要看图时，请为支持图片的模型启用 **Image input**。详见[模型选择与图片处理](configuration.md#models-and-execution-environments)和[模型凭据插件](../../server/README.md#model-credential-plugin)。
+在 **Settings → Models** 配置默认模型、服务地址和密钥。发送按钮旁的模型选择只对下一轮生效。需要看图时，请为支持图片的模型启用 **Image input**。详见[模型选择与图片处理](configuration.md#models-and-execution-environments)和[模型凭据插件](../../server/README.md#model-credential-plugin)。
 
 ## 工具输出与会话恢复
 
 如果模型回复达到输出上限，或工具参数不是合法的 JSON 对象，聊天界面会显示自动重试进度，最多重试两次。Agent 会保留之前的执行结果，出错批次中的工具均不会执行。详见[会话恢复](projects.md#conversation-recovery)。
 
-单次工具输出的默认上限是 128 KiB。更大的结果保存为快照，Agent 可用 `tool_output` 搜索关键词或按字节位置读取。可以请 mainbot 调整某个项目的上限，下一次运行生效。
+单次工具输出的默认上限是 128 KiB。更大的结果保存为快照，Agent 可用 `tool_output` 搜索关键词或按字节位置读取。可以请 JAgent 调整某个项目的上限，下一次运行生效。
 
-如果压缩后仍超出模型的上下文窗口，Harness 会暂停当前运行，在 mainbot 下创建恢复会话。mainbot 可以精简重复的工具结果，保留原文引用，再从暂停的模型调用继续。其他对话可以正常进行。详见[大输出与会话恢复](projects.md#large-tool-results)。
+如果压缩后仍超出模型的上下文窗口，Harness 会暂停当前运行，在 JAgent 下创建恢复会话。JAgent 可以精简重复的工具结果，保留原文引用，再从暂停的模型调用继续。其他对话可以正常进行。详见[大输出与会话恢复](projects.md#large-tool-results)。

@@ -12,7 +12,7 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 )
 
-// Exercise the same model selection, history and event storage as mainbot.
+// Exercise the same model selection, history and event storage as JAgent.
 func responseFixture(t *testing.T, stream bool, handler http.HandlerFunc) (*authFixture, job) {
 	t.Helper()
 	provider := httptest.NewServer(handler)
@@ -20,14 +20,14 @@ func responseFixture(t *testing.T, stream bool, handler http.HandlerFunc) (*auth
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Stream: stream, Window: 128000, Attempts: 1}, HTTP: provider.Client()}
 	f := newAuthFixtureWithModel(t, client)
 	ctx := t.Context()
-	if err := f.s.ensureMain(ctx, "local"); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, "local"); err != nil {
 		t.Fatal(err)
 	}
 	var chat string
-	if err := f.db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", mainbot).Scan(&chat); err != nil {
+	if err := f.db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", primaryAgentID).Scan(&chat); err != nil {
 		t.Fatal(err)
 	}
-	j, err := f.s.enqueueRun(ctx, "local", submission{Run: "test", Session: chat, Messages: []input{{Role: "user", Content: "check the file"}}}, mainbot, nil)
+	j, err := f.s.enqueueRun(ctx, "local", submission{Run: "test", Session: chat, Messages: []input{{Role: "user", Content: "check the file"}}}, primaryAgentID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

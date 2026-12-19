@@ -8,7 +8,7 @@
       "properties": {
         "action": {
           "type": "string",
-          "description": "Choose an operation. list: List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work. open: Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only mainbot can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project. inspect: Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images. Required: sessionId. attach_images: Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required. Required: sessionId, attachmentIds. send: Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Required: sessionId, text. steer: Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations. Required: sessionId, runId, text. stop: Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification. Required: sessionId, runId.",
+          "description": "Choose an operation. list: List owned projects with their workspace and sessions. Match the requested directory and goal before submitting work. open: Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only JAgent can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project. inspect: Read execution state and bounded message excerpts, newest page first. Browse earlier messages with beforeMessageId or use query to search stored message text. imageAttachments in browse results contains references for attach_images. Required: sessionId. attach_images: Attach selected images from an owned Project session to your next reply in this chat. Use when the user wants the actual image. Works on stored tool results even if the Project only replied with a written description or the Runner is offline. No model or OCR required. Required: sessionId, attachmentIds. send: Submit work asynchronously. Attach taskId for tracked work. Dependencies must be DONE. Same-workspace operations are exclusive unless both runs declare readOnly. A result wakes this conversation automatically; finish the turn instead of polling. Required: sessionId, text. steer: Add a correction to a specific running project. Applied at a safe model/tool boundary; does not undo completed operations. Required: sessionId, runId, text. stop: Request cancellation of a specific run. Inspect until it ends before replacing work; external processes may need separate verification. Required: sessionId, runId.",
           "enum": [
             "list",
             "open",
@@ -21,7 +21,7 @@
         },
         "deviceId": {
           "type": "string",
-          "description": "For mainbot projects open only. Select a listed device ID when the user requests a particular machine. Existing projects keep their device."
+          "description": "For JAgent projects open only. Select a listed device ID when the user requests a particular machine. Existing projects keep their device."
         },
         "projectName": {
           "type": "string",
@@ -124,7 +124,7 @@
       },
       {
         "name": "open",
-        "description": "Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only mainbot can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project.",
+        "description": "Open the project for the requested directory or owned projectId; reuse it when found, otherwise create one. A different independent directory needs its own project. Omit both for a new private project. Only JAgent can choose a different deviceId for a new project. Set newSession for an independent conversation in an existing project.",
         "enabled": true,
         "disabledKeys": [
           "projects_create",
@@ -175,7 +175,7 @@
   },
   {
     "name": "agents",
-    "description": "Find colleagues with suitable Runner capabilities and delegate goals through conversations. mainbot can create a colleague when needed. A reply or acknowledgement is not proof of task completion.",
+    "description": "Find colleagues with suitable Runner capabilities and delegate goals through conversations. JAgent can create a colleague when needed. A reply or acknowledgement is not proof of task completion.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",

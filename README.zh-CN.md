@@ -2,18 +2,18 @@
 
 [English](README.md) | **简体中文** · [快速启动（英文）](QUICK_START.md) · [文档导航](docs/README.zh-CN.md)
 
-在网页控制台、JAgent 桌面应用或[飞书](docs/guides/feishu.md)里，把目标告诉你的个人 Agent **mainbot**。它能记住之前的工作，在存放文件的电脑上打开 Project，检查执行结果，再回到原对话向你汇报。
+在网页控制台、JAgent 桌面应用或[飞书](docs/guides/feishu.md)里，把目标告诉你的个人 Agent **JAgent**。它能记住之前的工作，在存放文件的电脑上打开 Project，检查执行结果，再回到原对话向你汇报。
 
 ## 在本机试一试
 
 1. 在源码仓库里[准备运行环境并配置模型](QUICK_START.md#install-and-start)。
 2. 运行 `node scripts/start.mts local` 打开网页控制台，或运行 `node scripts/start.mts desktop` 使用[桌面应用](desktop/README.md)。
 3. 选择 **Create account** 注册账号，在桌面应用中启用本机工具。要使用网页启动器自动接入的设备，请[登录内置的 `local` 账号](QUICK_START.md#developer-sign-in)。其他网页账号可[配对自己的电脑](docs/guides/access.md#remote-harness-and-frontend-local-runner)。
-4. 打开 **Agents → mainbot → Chat**，发送以下请求。
+4. 打开 **Chat**，发送以下请求。
 
    > 在新工作目录里创建 CHECKLIST.md，写入“运行测试”和“写发布说明”。勾选第一项，再读回文件，告诉我文件路径和剩下的待办项。
 
-在 **mainbot → Projects** 查看实际的文件操作。然后在原对话里说：“把发布说明也勾上，再检查一次文件。”
+在 **Projects** 查看实际的文件操作。然后在原对话里说：“把发布说明也勾上，再检查一次文件。”
 
 [连接已有的 Harness](QUICK_START.md#use-a-remote-harness) · [运行 Go 服务端](server/README.md) · [配对另一台电脑](docs/guides/access.md#remote-harness-and-frontend-local-runner)
 
@@ -30,9 +30,12 @@ flowchart TB
     end
     subgraph Harness
         User["用户账号"]
-        Bot["mainbot"]
+        Bot["JAgent"]
         Registry["设备列表"]
         User --> Bot
+        Bot -->|委托工作| Team["其他 Agent"]
+        Bot --> Internal["恢复 · 评审 · Dream"]
+        Bot <-->|互为联系人| Peer["其他账号的 JAgent"]
         User --> Registry
     end
     subgraph Devices["设备"]
@@ -52,9 +55,11 @@ flowchart TB
     IOS -. 内置 .-> Phone
 ```
 
+**一个日常对话入口。** 登录后直接与 JAgent 对话。它可以在你的账号内创建或复用其他 Agent、调整自身设置并检查执行结果。双方互相添加为[联系人](docs/guides/agents.zh-CN.md#联系人)后，还能跨账号收发文字消息。
+
 **桌面应用有两个角色。** 可以只把它当作聊天客户端。启用本机工具后，它还会启动内置的 Desktop Runner。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。手机和机器人 Runner 仍在规划中。
 
-**命令在哪台机器上执行？** 你可以在 MacBook 上请 mainbot 测试 Linux 服务器上的仓库。Harness 运行 mainbot、管理会话。mainbot 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。MacBook 可以一直保持仅聊天模式。
+**命令在哪台机器上执行？** 你可以在 MacBook 上请 JAgent 测试 Linux 服务器上的仓库。Harness 运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。MacBook 可以一直保持仅聊天模式。
 
 ## 继续探索
 
@@ -63,8 +68,8 @@ flowchart TB
 | 跨会话跟进任务 | [Agent、Tasks 与 Projects](docs/guides/agents.zh-CN.md) |
 | 直接操作代码仓库 | [Project 工作目录与工具](docs/guides/projects.md) |
 | 记录偏好或安排定时检查 | [Wiki、Dream 与定时任务](docs/guides/knowledge.md) |
-| 让 mainbot 复用脚本或调用服务 | [Skills 与 MCP](docs/guides/skills-and-mcp.zh-CN.md) |
-| 请 mainbot 解释或配置当前系统 | [配置指南](docs/guides/configuration.md#ask-mainbot-to-configure-jagentharness) |
+| 让 JAgent 复用脚本或调用服务 | [Skills 与 MCP](docs/guides/skills-and-mcp.zh-CN.md) |
+| 请 JAgent 解释或配置当前系统 | [配置指南](docs/guides/configuration.md#ask-jagent-to-configure-jagentharness) |
 | 从其他 AI 助手委托任务 | [外部 Agent 接入](docs/guides/external-agents.md) |
 
 <details>

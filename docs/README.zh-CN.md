@@ -5,24 +5,25 @@
 ## 从这里开始
 
 - **首次安装** — [启动 Harness 并发送第一个请求](../QUICK_START.md#install-and-start)。
-- **已有服务** — [注册或登录账号](guides/access.md)后打开 **Agents → mainbot → Chat**。还没有设备也可以聊天。
+- **已有服务** — [注册或登录账号](guides/access.md)后打开 **Chat**。还没有设备也可以聊天。
 - **操作文件或运行命令** — 在[桌面应用](../desktop/README.md)启用本机工具，或[配对另一台电脑](guides/access.md#remote-harness-and-frontend-local-runner)。[架构图](../README.zh-CN.md#整体架构)展示了客户端、账号与设备的关系。
 
 ## 使用功能
 
 | 想做什么 | 阅读文档 | 界面入口 |
 | --- | --- | --- |
-| 交给 Agent 规划、执行并验证任务 | [个人 Agent](guides/agents.zh-CN.md) | Agents → Chat、Tasks、Projects |
+| 交给 Agent 规划、执行并验证任务 | [个人 Agent](guides/agents.zh-CN.md) | Chat、Tasks、Projects |
 | 在终端的代码和文件上开展工作 | [项目与会话](guides/projects.md) | Projects → Chat |
-| 用浏览器检索并核实原文 | [浏览器检索](guides/browser-research.zh-CN.md) | Agent → Configuration → Skills & MCP |
-| 浏览共享 Markdown 文件、搜索关键词或查看注入记忆 | [账户 Wiki 与 Dream](guides/knowledge.md#retrieval-and-dreaming) | Agents → Knowledge → Wiki |
-| 查看评审或撤销修改 | [学习历史](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Learning history |
-| 创建定时任务或调整 Dream 执行时间 | [Cron 计划](guides/knowledge.md#scheduled-tasks) | Agents → Schedules |
-| 选择模型、编辑指令或启用工具 | [配置指南](guides/configuration.md) | System Settings 或对应的 Configuration 页 |
-| 让 mainbot 配置模型、管理 Console 资源 | [mainbot 管理能力（英文）](guides/configuration.md#ask-mainbot-to-configure-jagentharness) | mainbot → Chat |
-| 管理 Skill 文件和 MCP 服务 | [Skills 与 MCP](guides/skills-and-mcp.zh-CN.md) | Agent → Configuration → Skills & MCP |
-| 通过飞书与 Agent 交流 | [飞书连接](guides/feishu.md) | Agents → Configuration → Channels |
-| 让其他 AI 助手直接调用 JAgent | [外部 Agent 接入](guides/external-agents.md) | 无需操作 UI；会话也显示在 Agents → Chat |
+| 与其他账号的 JAgent 收发消息 | [联系人](guides/agents.zh-CN.md#联系人) | Contacts |
+| 用浏览器检索并核实原文 | [浏览器检索](guides/browser-research.zh-CN.md) | Settings → Skills & MCP |
+| 浏览共享 Markdown 文件、搜索关键词或查看注入记忆 | [账户 Wiki 与 Dream](guides/knowledge.md#retrieval-and-dreaming) | Knowledge → Wiki |
+| 查看评审或撤销修改 | [学习历史](guides/knowledge.md#review-and-correct-knowledge) | Knowledge → Learning history |
+| 创建定时任务或调整 Dream 执行时间 | [Cron 计划](guides/knowledge.md#scheduled-tasks) | Tasks → Schedules |
+| 选择模型、编辑指令或启用工具 | [配置指南](guides/configuration.md) | Settings 或对应的 Configuration 页 |
+| 让 JAgent 配置模型、管理 Console 资源 | [JAgent 管理能力（英文）](guides/configuration.md#ask-jagent-to-configure-jagentharness) | Chat |
+| 管理 Skill 文件和 MCP 服务 | [Skills 与 MCP](guides/skills-and-mcp.zh-CN.md) | Settings → Skills & MCP |
+| 通过飞书与 Agent 交流 | [飞书连接](guides/feishu.md) | Settings → Channels |
+| 让其他 AI 助手直接调用 JAgent | [外部 Agent 接入](guides/external-agents.md) | 无需操作 UI；会话也显示在 Chat |
 
 ## 部署与扩展
 

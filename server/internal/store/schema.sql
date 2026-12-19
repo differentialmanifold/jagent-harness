@@ -17,7 +17,14 @@ CREATE TABLE IF NOT EXISTS harness_devices (
     last_seen BIGINT NOT NULL, hidden BOOLEAN NOT NULL,
     revoked_at BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(owner,id)
 );
-CREATE TABLE IF NOT EXISTS harness_mainbot (
+CREATE TABLE IF NOT EXISTS harness_contacts (
+    owner TEXT NOT NULL, peer TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(owner,peer)
+);
+CREATE TABLE IF NOT EXISTS harness_contact_messages (
+    id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_contact_thread ON harness_contact_messages(sender,recipient,created);
+CREATE TABLE IF NOT EXISTS harness_default_device (
     owner TEXT PRIMARY KEY, device_id TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS harness_projects (
@@ -122,7 +129,7 @@ CREATE TABLE IF NOT EXISTS harness_event_cursor(owner TEXT NOT NULL,session TEXT
 CREATE TABLE IF NOT EXISTS harness_project_output_limits (
  owner TEXT NOT NULL, project TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(owner,project)
 );
--- A recovery receipt is a normal visible mainbot conversation. This checkpoint
+-- A recovery receipt is a normal visible JAgent conversation. This checkpoint
 -- identifies the model exchange that can resume without replaying tool input.
 CREATE TABLE IF NOT EXISTS harness_context_recoveries (
  owner TEXT NOT NULL, run TEXT NOT NULL, session TEXT NOT NULL, turn TEXT NOT NULL,

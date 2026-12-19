@@ -36,10 +36,10 @@ test('delegate using only Agent APIs, preserve receipts, read progress and incre
   const state = await server(t, (req, res) => {
     assert.equal(req.token, 'Bearer test-secret')
     const path = req.url.pathname
-    assert.ok(path.startsWith('/api/v1/personal/agents/agent_mainbot/'))
+    assert.ok(path.startsWith('/api/v1/personal/agents/agent_primary/'))
     if (path.endsWith('/conversations') && req.method === 'GET') return [{ sessionId: 'initial' }]
-    if (path.endsWith('/conversations') && req.method === 'POST') return { sessionId: 's', agentId: 'agent_mainbot', title: req.body?.title }
-    if (path.endsWith('/conversations/s') && req.method === 'POST') return { id: req.body?.messageId, sessionId: 's', agentId: 'agent_mainbot', status: 'PENDING' }
+    if (path.endsWith('/conversations') && req.method === 'POST') return { sessionId: 's', agentId: 'agent_primary', title: req.body?.title }
+    if (path.endsWith('/conversations/s') && req.method === 'POST') return { id: req.body?.messageId, sessionId: 's', agentId: 'agent_primary', status: 'PENDING' }
     if (path.endsWith('/status')) return { sessionId: 's', openTasks: 1, pendingProjectRuns: 1,
       message: { id: req.url.searchParams.get('messageId'), status: ++reads > 1 ? 'DONE' : 'RUNNING', answer: 'Started project' } }
     if (path.endsWith('/history')) {
@@ -87,7 +87,7 @@ test('failed send exposes the original message ID without replaying it', async t
 test('CLI and HTTP errors are machine readable, credentials stay in the header', async t => {
   const state = await server(t, (req, res) => {
     if (req.token !== 'Bearer cli-secret') { res.statusCode = 401; return { code: 'UNAUTHORIZED', message: 'Token required' } }
-    assert.equal(req.url.pathname, '/api/v1/personal/agents/agent_mainbot/conversations')
+    assert.equal(req.url.pathname, '/api/v1/personal/agents/agent_primary/conversations')
     return [{ sessionId: 's', title: 'Chat 1' }]
   })
   const script = fileURLToPath(new URL('../jagent/scripts/jagent.mts', import.meta.url))
@@ -139,7 +139,7 @@ test('preserve HTTP failures even when the error body is empty', async t => {
 test('capability discovery hides connection details and explicit model/images reach a send', async t => {
   const state = await server(t, req => {
     if (req.url.pathname === '/api/v1/models') return { defaultModelId: 'text', models: [{ id: 'visual', name: 'Visual', enabled: true, inputTypes: ['text', 'image'], capabilities: ['visual-analysis'], baseUrl: 'https://private.example', apiKey: 'secret' }] }
-    return { id: req.body?.messageId, agentId: 'agent_mainbot', sessionId: 's', status: 'PENDING' }
+    return { id: req.body?.messageId, agentId: 'agent_primary', sessionId: 's', status: 'PENDING' }
   })
   const client = new JAgentClient({ server: state.url })
   const models = await client.models()

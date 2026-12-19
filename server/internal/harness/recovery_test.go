@@ -17,7 +17,7 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-func TestMainbotRepairsItsOwnConversation(t *testing.T) {
+func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 	for _, mode := range []string{"preflight", "preflight-partial", "preflight-partial-restart", "provider", "restart", "user-text", "rejected-after-repair"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
@@ -100,10 +100,10 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 			}
 			s, cancel := start()
 			defer func() { cancel(); s.Wait() }()
-			if err = s.ensureMain(ctx, owner); err != nil {
+			if err = s.ensurePrimaryAgent(ctx, owner); err != nil {
 				t.Fatal(err)
 			}
-			if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", mainbot).Scan(&chat); err != nil {
+			if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", primaryAgentID).Scan(&chat); err != nil {
 				t.Fatal(err)
 			}
 			previous := job{Request: submission{Run: "old", Session: chat}}
@@ -127,7 +127,7 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 						return err
 					}
 				}
-				return enqueue(ctx, tx, owner, receipt{ID: "u1", Run: "original", Source: "USER", Agent: mainbot, Session: chat, Text: "Continue the task"})
+				return enqueue(ctx, tx, owner, receipt{ID: "u1", Run: "original", Source: "USER", Agent: primaryAgentID, Session: chat, Text: "Continue the task"})
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -155,7 +155,7 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 					}
 					break
 				}
-				if mode == "rejected-after-repair" && r.Status == "FAILED" && strings.Contains(r.Error, "after mainbot recovery") {
+				if mode == "rejected-after-repair" && r.Status == "FAILED" && strings.Contains(r.Error, "after JAgent recovery") {
 					break
 				}
 				if r.Status == "FAILED" || time.Now().After(deadline) {
@@ -189,7 +189,7 @@ func TestMainbotRepairsItsOwnConversation(t *testing.T) {
 				t.Fatalf("history mismatch: %v", err)
 			}
 			var count int
-			if err = db.QueryRow("SELECT COUNT(*) FROM harness_conversations WHERE agent=$1", mainbot).Scan(&count); err != nil || count != 2 {
+			if err = db.QueryRow("SELECT COUNT(*) FROM harness_conversations WHERE agent=$1", primaryAgentID).Scan(&count); err != nil || count != 2 {
 				t.Fatalf("visible conversations %d: %v", count, err)
 			}
 		})
@@ -241,16 +241,16 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	if _, err = db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','local',true,'test',0)"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.ensureMain(ctx, owner); err != nil {
+	if err = s.ensurePrimaryAgent(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", mainbot).Scan(&r.target); err != nil {
+	if err = db.QueryRow("SELECT id FROM harness_conversations WHERE agent=$1", primaryAgentID).Scan(&r.target); err != nil {
 		t.Fatal(err)
 	}
 	var work conversation
 	if err = store.Transaction(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		work, err = newConversation(ctx, tx, owner, mainbot, "Recovery run")
+		work, err = newConversation(ctx, tx, owner, primaryAgentID, "Recovery run")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	}
 	r.output = str(ref, "outputId")
 	const run = "run_recovery_turns"
-	r.j = job{Agent: mainbot, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
+	r.j = job{Agent: primaryAgentID, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
 	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +269,8 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 		t.Fatal(err)
 	}
 	const inbox = "inbox_recovery_turns"
-	receiptBody := receipt{ID: inbox, Agent: mainbot, Session: work.ID, Source: "USER", Run: run, Text: "Continue the task"}
-	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6)", owner, inbox, mainbot, work.ID, jsonString(receiptBody), run); err != nil {
+	receiptBody := receipt{ID: inbox, Agent: primaryAgentID, Session: work.ID, Source: "USER", Run: run, Text: "Continue the task"}
+	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6)", owner, inbox, primaryAgentID, work.ID, jsonString(receiptBody), run); err != nil {
 		t.Fatal(err)
 	}
 	r.s = s
@@ -339,7 +339,7 @@ func TestProjectOutputSettingsAndIsolation(t *testing.T) {
 	}
 	defer db.Close()
 	s := &Server{db: db}
-	admin := job{Agent: mainbot}
+	admin := job{Agent: primaryAgentID}
 	const user = "user"
 	project, err := s.newProjectSession(ctx, user, "", sessionOptions{})
 	if err != nil {

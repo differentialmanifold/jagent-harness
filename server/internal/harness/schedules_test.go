@@ -14,7 +14,7 @@ import (
 func TestSchedulesSharedByAgentToolAndConsole(t *testing.T) {
 	f := newAuthFixture(t)
 	ctx := t.Context()
-	const path = "personal/agents/mainbot/schedules"
+	const path = "personal/agents/agent_primary/schedules"
 	post := func(data obj, want int) {
 		t.Helper()
 		if code, body := f.bearer(t, "POST", path, jsonString(data)); code != want {
@@ -45,7 +45,7 @@ func TestSchedulesSharedByAgentToolAndConsole(t *testing.T) {
 		extra["title"], extra["prompt"], extra["enabled"] = "bad", "unsupported cadence", true
 		post(obj{"action": "create", "task": extra}, 400)
 	}
-	ret, err := f.s.personalTool(ctx, "local", job{Agent: mainbot}, call{Name: "schedules", Arguments: obj{"action": "create", "task": obj{"title": "Check report", "prompt": "Check the current report.", "cron": "*/5 * * * *", "enabled": true}}})
+	ret, err := f.s.personalTool(ctx, "local", job{Agent: primaryAgentID}, call{Name: "schedules", Arguments: obj{"action": "create", "task": obj{"title": "Check report", "prompt": "Check the current report.", "cron": "*/5 * * * *", "enabled": true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSchedulesSharedByAgentToolAndConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := getReceipt(ctx, f.db, "local", rid)
-	if err != nil || r.Source != "SCHEDULED" || r.Agent != mainbot || r.Text != custom.Prompt {
+	if err != nil || r.Source != "SCHEDULED" || r.Agent != primaryAgentID || r.Text != custom.Prompt {
 		t.Fatalf("dispatched %+v: %v", r, err)
 	}
 	tasks = list()
@@ -82,10 +82,10 @@ func TestSchedulesSharedByAgentToolAndConsole(t *testing.T) {
 func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 	f := newAuthFixture(t)
 	ctx := t.Context()
-	if err := f.s.ensureMain(ctx, "local"); err != nil {
+	if err := f.s.ensurePrimaryAgent(ctx, "local"); err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := schedule.List(ctx, f.db, "local", mainbot)
+	tasks, err := schedule.List(ctx, f.db, "local", primaryAgentID)
 	if err != nil {
 		t.Fatal(err)
 	}

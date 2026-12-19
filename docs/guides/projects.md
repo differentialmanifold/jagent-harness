@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [Quick start](../../QUICK_START.md)
 
-Use **Projects** when you want to direct the work yourself. For planning and follow-up, [give the goal to mainbot](agents.md). Either way, the Project records the execution target and tools. Each chat keeps its own history.
+Use **Projects** when you want to direct the work yourself. For planning and follow-up, [give the goal to JAgent](agents.md). Either way, the Project records the execution target and tools. Each chat keeps its own history.
 
 ## Create a project and run a task
 
@@ -34,13 +34,13 @@ By default, each tool can return up to 128 KiB of text inline. For larger result
 
 `grep` returns 10 matching lines by default, up to 20, with an excerpt of up to 512 bytes around each first match. To count matching lines exactly, run `rg -c -F 'requestId=abc123' service.log` on the original file. A message search returns up to 10 matching messages.
 
-Ask mainbot to change the Project’s inline output budget for future runs. The `projects.outputLimit` operation takes a session ID and optionally `bytes` from 1 KiB to 8 MiB. Agent chats use the default.
+Ask JAgent to change the Project’s inline output budget for future runs. The `projects.outputLimit` operation takes a session ID and optionally `bytes` from 1 KiB to 8 MiB. Agent chats use the default.
 
 ### Conversation recovery
 
 **Incomplete response or invalid arguments.** If the provider reports that it reached the output limit, or a tool call lacks a valid JSON object, the Harness rejects the entire batch. Chat shows up to two retries. The model gets instructions to shorten its answer, split large operations or correct the arguments. The Harness keeps earlier tool results and retries only the rejected response. After three unsuccessful attempts, check the error and the last completed tool before asking the Agent to continue. For repeated truncation, try smaller tasks or check the [output token limit](configuration.md#models-and-execution-environments).
 
-**Input too large.** If compaction cannot fit a request or the model provider rejects its input length, the Harness pauses the run and opens a recovery chat under mainbot. Other chats can continue. mainbot can shorten repetitive results while retaining the originals by reference. When the request fits, the original run resumes at the model call. Check the session for an error if repair fails or the provider rejects it again at the same checkpoint.
+**Input too large.** If compaction cannot fit a request or the model provider rejects its input length, the Harness pauses the run and opens a recovery chat under JAgent. Other chats can continue. JAgent can shorten repetitive results while retaining the originals by reference. When the request fits, the original run resumes at the model call. Check the session for an error if repair fails or the provider rejects it again at the same checkpoint.
 
 ## Inspect the effective configuration
 
@@ -50,6 +50,6 @@ See [Configuration](configuration.md) for instructions and tool selection. See t
 
 ## User projects and Agent projects
 
-Your projects and each Agent's projects have separate lists. An Agent's **Projects** tab opens its ordinary project conversations, so you can inspect the work and participate. Agent tools are scoped to that Agent's own projects.
+**Projects** lists all project chats in your account. New projects created in the Console belong to JAgent. New chats in an existing project keep its owner and device. Each Agent’s project tools still operate on its own projects.
 
 With the Desktop Runner, automatically allocated directories live under `~/.jagent/workspaces/user/` or `~/.jagent/workspaces/agents/<agent-id>/`. Explicitly choosing the same directory still shares files. Ownership organizes work and scopes Agent actions; it does not create separate OS accounts or tenant authentication.

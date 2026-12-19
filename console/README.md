@@ -39,7 +39,7 @@ export JAGENT_SERVER_URL='https://agent.example.com'
 npm --prefix console run preview
 ```
 
-Vite dev and preview bind to loopback by default. Use `-- --host 0.0.0.0` only when intentionally exposing them on another interface. Use HTTPS for remote access. **System Settings → Login Sessions** manages sign-ins. **My Devices** pairs and revokes execution devices. See [personal access](../docs/guides/access.md).
+Vite dev and preview bind to loopback by default. Use `-- --host 0.0.0.0` only when intentionally exposing them on another interface. Use HTTPS for remote access. **Settings → Login Sessions** manages sign-ins. **My Devices** pairs and revokes execution devices. See [personal access](../docs/guides/access.md).
 
 ## Other frontends
 

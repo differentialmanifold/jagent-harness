@@ -90,6 +90,7 @@ export interface Session {
   title: string
   projectName?: string
   projectId?: string
+  ownerAgentId?: string | null
   deviceId?: string
   workspacePath?: string
   running?: boolean
@@ -117,6 +118,7 @@ export interface Agent {
   deviceId?: string
   sourceWorkspace?: string
   instructions: string
+  retired?: boolean
   disabledTools: string[]
 }
 

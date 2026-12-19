@@ -22,18 +22,18 @@ func (s *Server) agentFiles(ctx context.Context, owner, agent string, manifestsO
 		return nil, err
 	}
 	maps.Copy(all, codingSkills)
-	if agent == mainbot {
+	if agent == primaryAgentID {
 		maps.Copy(all, personalSkills)
 	}
 	if manifestsOnly {
 		maps.DeleteFunc(all, func(p string, _ file) bool { return !strings.HasSuffix(p, "/SKILL.md") })
 		return all, nil
 	}
-	if agent == mainbot {
+	if agent == primaryAgentID {
 		p := "skills/jagent-help/references/environment.json"
 		e := obj{"harnessVersion": s.Source.Version, "harnessRevision": s.Source.Revision, "repository": "https://github.com/differentialmanifold/jagent-harness"}
 		var id string
-		err = s.db.QueryRowContext(ctx, "SELECT device_id FROM harness_mainbot WHERE owner=$1", owner).Scan(&id)
+		err = s.db.QueryRowContext(ctx, "SELECT device_id FROM harness_default_device WHERE owner=$1", owner).Scan(&id)
 		if err == nil {
 			r, err := getDevice(ctx, s.db, owner, id)
 			if err != nil {
@@ -155,7 +155,7 @@ func editKnowledgeTx(ctx context.Context, tx *sql.Tx, owner, agent, session, act
 		manifest := "skills/" + skillName(path) + "/SKILL.md"
 		_, system := codingSkills[manifest]
 		_, handbook := personalSkills[manifest]
-		if system || agent == mainbot && handbook {
+		if system || agent == primaryAgentID && handbook {
 			return invalid("Built-in Skills are read-only")
 		}
 		if origin != "USER" {

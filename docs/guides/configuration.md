@@ -2,24 +2,24 @@
 
 [Documentation](../README.md) · [Projects](projects.md) · [Personal Agents](agents.md)
 
-Start with the setting you want to change. **System Settings** covers your account. Each Agent and Project has its own **Configuration** tab.
+Open **Settings** for your account and the current Agent. JAgent is selected by default. To inspect a colleague, go to **Settings → Advanced → Agents**, choose **Open**, then return to **Settings**. Each Project has its own **Configuration** tab.
 
 ## Choose a scope
 
 | Scope | What belongs here | Console entry |
 | --- | --- | --- |
-| Project defaults | Shared Project instructions | System Settings → Project defaults |
+| Project defaults | Shared Project instructions | Settings → Advanced → Project defaults |
 | One Project | Its instructions, MCP servers and enabled tools | Project → Configuration |
-| Agent defaults | Shared Agent instructions | System Settings → Agent defaults |
-| One Agent | Its instructions, tool operations, assigned device and channels | Agent → Configuration |
-| One Agent | Manage Skill files, MCP servers and availability | Agent → Configuration → Skills & MCP |
-| Agent knowledge | The account wiki, learning history and search | Agent → Knowledge |
+| Agent defaults | Shared Agent instructions | Settings → Advanced → Agent defaults |
+| One Agent | Its instructions, tool operations, assigned device and channels | Settings |
+| One Agent | Manage Skill files, MCP servers and availability | Settings → Skills & MCP |
+| Agent knowledge | The account wiki, learning history and search | Knowledge |
 
 The Agent selects Skills and MCP tools when sending work to a Project. Each Project chat has its own selection.
 
 ## Models and execution environments
 
-In **System Settings → Models**, configure **Model**, **Base URL** and **API key**, matching the environment setup in Quick start. The initial model displays the values from `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and `JAGENT_OPENAI_API_KEY` and is editable like any other entry. Saving stores the configuration in the database; saved settings take priority on restart without rewriting environment variables. Keys are masked; leave the key blank to retain it. Save, then use **Test connection** to check connectivity.
+In **Settings → Models**, configure **Model**, **Base URL** and **API key**, matching the environment setup in Quick start. The initial model displays the values from `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and `JAGENT_OPENAI_API_KEY` and is editable like any other entry. Saving stores the configuration in the database; saved settings take priority on restart without rewriting environment variables. Keys are masked; leave the key blank to retain it. Save, then use **Test connection** to check connectivity.
 
 **Image input** is visible with the main settings. **More options** contains provider settings, context size, an idle timeout and an optional capability description. The timeout fails a call when the connection cannot be opened or no further bytes arrive for that many seconds. A streamed answer may continue past it while the provider keeps sending data. These settings describe the model for people configuring and selecting it; the connection test checks text connectivity, not image support.
 
@@ -31,29 +31,30 @@ A text-only model receives attachment references, not pixels. It can return an i
 
 ### Which device runs my tools?
 
-**System Settings → My Devices** marks the first device as **mainbot default**. **This device** identifies the computer associated with the current Desktop login. These can be different computers.
+**Settings → My Devices** marks the first device as **JAgent default**. **This device** identifies the computer associated with the current Desktop login. These can be different computers.
 
-mainbot can choose another online device for a new Project. Other Agents use their assigned device. Existing Projects keep their assignment. For pairing, removal and revocation, see [device management](access.md#remote-harness-and-frontend-local-runner).
+JAgent can choose another online device for a new Project. Other Agents use their assigned device. Existing Projects keep their assignment. For pairing, removal and revocation, see [device management](access.md#remote-harness-and-frontend-local-runner).
 
-## Ask mainbot to configure JAgentHarness
+## Ask JAgent to configure JAgentHarness
 
-You can ask mainbot to make supported Console changes directly. For example:
+You can ask JAgent to make supported Console changes directly. For example:
 
 > Add model `<provider-model-name>` as “Image reader”, using the same provider, endpoint and stored key as `<existing-model-name>`. Enable image input, keep my current default, and test the connection.
 
-Use actual model names and declare image support only for a model that supports it. mainbot can also update an Agent's instructions, rename a conversation, change a project's selected Runner tools, or save a Skill for an Agent.
+Use actual model names and declare image support only for a model that supports it. JAgent can also update an Agent's instructions, rename a conversation, change a project's selected Runner tools, or save a Skill for an Agent.
 
-mainbot's `harness` tool discovers operation schemas on demand and calls the same business services as Console. Available resources are:
+JAgent's `harness` tool discovers operation schemas on demand and calls the same business services as Console. Available resources are:
 
 | Resource | Supported management |
 | --- | --- |
 | Models | List, add, edit, remove, set default, test text connectivity |
-| Agents | Profiles, tools, task viewing, conversations, private knowledge and undo |
+| Agents | Profiles, lifecycle, tools, task viewing, conversations, private knowledge and undo |
+| Contacts | [List mutual contacts, read recent messages and send text](agents.md#contacts) |
 | Projects | List/inspect sessions, create/rename/delete sessions, select Runner tools |
 | Devices | Discover terminals, inspect one machine, browse directories, remove or restore an unused Runner |
 | Knowledge | Read, write or remove shared and Project-specific instructions |
 
-Changes stay inside the current user's space and appear through the existing Console interfaces. Other Agents and project conversations do not receive `harness`; they can delegate support requests to mainbot. It is listed under mainbot's **Configuration → Tools** and can be disabled there.
+Only explicit contact messages cross accounts. Contact approval stays in the Console. Other Agents and project conversations do not receive `harness`; they can delegate support requests to JAgent. It is listed under JAgent's **Settings → Tools** and can be disabled there.
 
 Model edits preserve unrelated entries and use the same revision checks as the page. Existing keys can be reused server-side for the same provider and endpoint; they are never returned to the model. New keys should be entered in **Models**, not pasted into chat. A text connection test does not prove image support. Visual work never changes the default model.
 
@@ -61,21 +62,21 @@ The supported operations are explicit, not a general HTTP proxy. Existing MCP co
 
 ## Instructions and virtual files
 
-Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions follow the shared Project rules. **Configuration → General & instructions** adds guidance for a specific Agent.
+Use **Instructions** to edit a Project's or defaults scope's `AGENTS.md`. Project instructions follow the shared Project rules. **Settings → Personalization** adds guidance for a specific Agent.
 
 The Harness stores these instructions in its database. Editing them leaves your repository files unchanged.
 
 ## Understand tools and Skills
 
 - **Tools** perform actions. The Harness runs server tools. The selected device runs local tools. Configure local tools in **Projects → Configuration → Tools**.
-- **Skills** describe methods and can include scripts. Manage them under **Agents → Configuration → Skills & MCP → Skill files**. See [ZIP import and script execution](skills-and-mcp.md#run-a-bundled-script).
+- **Skills** describe methods and can include scripts. Manage them under **Settings → Skills & MCP → Skill files**. See [ZIP import and script execution](skills-and-mcp.md#run-a-bundled-script).
 - **MCP servers** provide remote tools. Configure the Agent’s catalog in **Skills & MCP**. See [link a Skill to MCP](skills-and-mcp.md#link-a-skill-to-mcp) for a complete example.
 
 To let another assistant call JAgent, install the [external Agent Skill](external-agents.md) in that assistant.
 
 ## Check what the model can use
 
-Open the Project or Agent's **Configuration → Runtime Context**:
+Open **Settings → Runtime Context** for an Agent or **Projects → Configuration → Runtime Context** for a Project.
 
 - **Runtime Preview** shows the system prompt generated by current configuration, not a past request snapshot.
 - **Context** lists available context resources and Skills. Discovery does not prove a Skill has been read.

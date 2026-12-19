@@ -5,24 +5,25 @@
 ## Start here
 
 - **New installation** — [Start the Harness and send your first request](../QUICK_START.md#install-and-start).
-- **Existing installation** — [Create an account or sign in](guides/access.md) and open **Agents → mainbot → Chat**. You can chat before connecting a device.
+- **Existing installation** — [Create an account or sign in](guides/access.md) and open **Chat**. You can chat before connecting a device.
 - **Local files or commands** — Enable tools in [Desktop](../desktop/README.md) or [pair a computer](guides/access.md#remote-harness-and-frontend-local-runner). The [architecture diagram](../README.md#architecture) shows how clients and devices share an account.
 
 ## Use JAgentHarness
 
 | I want to… | Read | Where in the Console |
 | --- | --- | --- |
-| Delegate work and follow a plan through verification | [Personal Agents](guides/agents.md) · [中文](guides/agents.zh-CN.md) | Agents → Chat, Tasks, Projects |
+| Delegate work and follow a plan through verification | [Personal Agents](guides/agents.md) · [中文](guides/agents.zh-CN.md) | Chat, Tasks, Projects |
+| Exchange messages with another account’s JAgent | [Contact permissions](guides/agents.md#contacts) | Contacts |
 | Chat about code or files on a terminal | [Projects and conversations](guides/projects.md) | Projects → Chat |
-| Search the web with a browser and verify original sources | [Browser research](guides/browser-research.md) · [中文](guides/browser-research.zh-CN.md) | Agent → Configuration → Skills & MCP |
-| Browse shared Markdown files, search by keyword or inspect injected memory | [Account wiki and Dream](guides/knowledge.md#retrieval-and-dreaming) | Agents → Knowledge → Wiki |
-| Inspect reviews or undo a change | [Learning history](guides/knowledge.md#review-and-correct-knowledge) | Agents → Knowledge → Learning history |
-| Schedule recurring work or change when Dream runs | [Cron schedules](guides/knowledge.md#scheduled-tasks) | Agents → Schedules |
-| Choose a model, edit instructions or enable tools | [Configuration](guides/configuration.md) | System Settings or the relevant Configuration tab |
-| Ask mainbot to configure models or manage Console resources | [mainbot management](guides/configuration.md#ask-mainbot-to-configure-jagentharness) | mainbot → Chat |
-| Manage Skill files and MCP servers | [Skills and MCP](guides/skills-and-mcp.md) · [中文](guides/skills-and-mcp.zh-CN.md) | Agent → Configuration → Skills & MCP |
-| Talk to an Agent from Feishu | [Feishu connection](guides/feishu.md) | Agents → Configuration → Channels |
-| Delegate from another AI assistant without the UI | [External Agent access](guides/external-agents.md) | Agents → Chat |
+| Search the web with a browser and verify original sources | [Browser research](guides/browser-research.md) · [中文](guides/browser-research.zh-CN.md) | Settings → Skills & MCP |
+| Browse shared Markdown files, search by keyword or inspect injected memory | [Account wiki and Dream](guides/knowledge.md#retrieval-and-dreaming) | Knowledge → Wiki |
+| Inspect reviews or undo a change | [Learning history](guides/knowledge.md#review-and-correct-knowledge) | Knowledge → Learning history |
+| Schedule recurring work or change when Dream runs | [Cron schedules](guides/knowledge.md#scheduled-tasks) | Tasks → Schedules |
+| Choose a model, edit instructions or enable tools | [Configuration](guides/configuration.md) | Settings or the relevant Configuration tab |
+| Ask JAgent to configure models or manage Console resources | [JAgent management](guides/configuration.md#ask-jagent-to-configure-jagentharness) | Chat |
+| Manage Skill files and MCP servers | [Skills and MCP](guides/skills-and-mcp.md) · [中文](guides/skills-and-mcp.zh-CN.md) | Settings → Skills & MCP |
+| Talk to an Agent from Feishu | [Feishu connection](guides/feishu.md) | Settings → Channels |
+| Delegate from another AI assistant without the UI | [External Agent access](guides/external-agents.md) | Chat |
 
 ## Deploy or extend
 

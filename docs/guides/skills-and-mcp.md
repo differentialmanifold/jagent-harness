@@ -8,9 +8,9 @@ An Agent can send a test failure to a Project with just its Runner tools. If the
 
 ## Configure an Agent
 
-Open **Agents → select an Agent → Configuration → Skills & MCP**.
+Open **Settings → Skills & MCP**.
 
-- **Availability** shows built-in resources and those configured for this Agent. Switch one off to hide it from this Agent and prevent new grants or calls through existing grants. A Skill with a missing, disabled or cyclic dependency is unavailable too. The two browser Skills start enabled here and require a Project with **bash**. mainbot’s management handbooks stay with mainbot.
+- **Availability** shows built-in resources and those configured for this Agent. Switch one off to hide it from this Agent and prevent new grants or calls through existing grants. A Skill with a missing, disabled or cyclic dependency is unavailable too. The two browser Skills start enabled here and require a Project with **bash**. JAgent’s management handbooks stay with JAgent.
 - **Skill files** opens the file tree. Create `skills/<name>/SKILL.md` and its supporting files, import a ZIP or export the Agent’s own files. Built-in files are read-only. You can also ask the Agent to save a verified method using `skills save`.
 - **MCP servers** lets you configure a private server, add a short `description`, test connectivity and restrict the tools it provides. An Agent can register a new endpoint on request with `mcp add`. Manage credentials and changes to existing servers in the Console. Never paste credentials into chat.
 
@@ -37,7 +37,7 @@ The Agent includes optional fields in its `projects` tool call. For example, it 
 
 Each send replaces that chat’s selection. Repeat needed names on follow-ups. Omitting all three fields clears the Agent’s grants. Changing the selection resets prior Skill activations. Configuration changes apply to future requests and calls. They cannot erase earlier conversation history or stop an operation already running.
 
-The Project keeps its own instructions, enabled tools and optional MCP servers. A Project server takes precedence over a selected server of the same name. The Agent selects Skills for each chat. Only instructions are shared through the Agent and Project defaults in System Settings.
+The Project keeps its own instructions, enabled tools and optional MCP servers. A Project server takes precedence over a selected server of the same name. The Agent selects Skills for each chat. Only instructions are shared through the Agent and Project defaults in Settings.
 
 ## Run a bundled script
 

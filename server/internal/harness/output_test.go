@@ -8,7 +8,7 @@ import (
 
 func TestToolOutputSessionScope(t *testing.T) {
 	t.Setenv("JAGENT_OUTPUT_DIR", t.TempDir())
-	const owner, project, chat = "user", "project-session", "mainbot-chat"
+	const owner, project, chat = "user", "project-session", "JAgent-chat"
 	ref, err := writeOutput(owner, project, strings.NewReader("project output"), "")
 	if err != nil {
 		t.Fatal(err)
@@ -18,8 +18,8 @@ func TestToolOutputSessionScope(t *testing.T) {
 	}
 
 	projectJob := job{Request: submission{Session: project}}
-	mainbotJob := job{Agent: mainbot, Request: submission{Session: chat}}
-	repairJob := mainbotJob
+	primaryJob := job{Agent: primaryAgentID, Request: submission{Session: chat}}
+	repairJob := primaryJob
 	repairJob.RepairTarget = project
 	id := ref["outputId"]
 	for _, tc := range []struct {
@@ -29,10 +29,10 @@ func TestToolOutputSessionScope(t *testing.T) {
 		wantError string
 	}{
 		{"own session by default", projectJob, obj{"outputId": id}, ""},
-		{"mainbot uses snapshot reference", mainbotJob, obj{"outputId": id, "sessionId": ref["sessionId"]}, ""},
+		{"JAgent uses snapshot reference", primaryJob, obj{"outputId": id, "sessionId": ref["sessionId"]}, ""},
 		{"assigned recovery target", repairJob, obj{"outputId": id, "sessionId": project}, ""},
-		{"missing scope", mainbotJob, obj{"outputId": id}, "Output not found in the current session. For a snapshot from another session, pass its sessionId."},
-		{"unknown session", mainbotJob, obj{"outputId": id, "sessionId": "unknown"}, "Output snapshot not found in this session"},
+		{"missing scope", primaryJob, obj{"outputId": id}, "Output not found in the current session. For a snapshot from another session, pass its sessionId."},
+		{"unknown session", primaryJob, obj{"outputId": id, "sessionId": "unknown"}, "Output snapshot not found in this session"},
 		{"absent in own session", projectJob, obj{"outputId": strings.Repeat("0", 64)}, "Output snapshot not found in this session"},
 		{"cross-session denied", projectJob, obj{"outputId": id, "sessionId": chat}, "Output belongs to another session"},
 		{"unassigned recovery target", repairJob, obj{"outputId": id, "sessionId": "other"}, "Unassigned recovery target"},

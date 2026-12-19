@@ -102,6 +102,9 @@
     "/sessions": {
       "post": {
         "operationId": "createSession",
+        "parameters": [
+          { "in": "query", "name": "ownerAgentId", "description": "Agent owner, or omit for a user-owned project. Existing projects keep their owner.", "schema": { "type": "string" } }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -153,6 +156,9 @@
       },
       "get": {
         "operationId": "listSessions",
+        "parameters": [
+          { "in": "query", "name": "ownerAgentId", "description": "Agent ID, * for all project owners in this account, or omit for user-owned projects.", "schema": { "type": "string" } }
+        ],
         "responses": {
           "200": {
             "description": "Session records"
@@ -986,19 +992,84 @@
         ]
       }
     },
-    "/access/status": {
+    "/personal/defaults": {
       "get": {
-        "summary": "Return browser authentication and mainbotOnline availability separately",
+        "summary": "Return the current account's primary Agent and default device",
         "responses": {
           "200": {
-            "description": "Browser identity is retained while mainbot is offline",
+            "description": "Personal defaults",
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "required": ["primaryAgentId", "defaultDeviceId"],
+              "properties": { "primaryAgentId": { "const": "agent_primary" }, "defaultDeviceId": { "type": ["string", "null"] } }
+            } } }
+          }
+        }
+      }
+    },
+    "/personal/primary/setup": {
+      "post": {
+        "summary": "Set the primary device and its source location",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["deviceId"],
+          "properties": {
+            "deviceId": { "type": "string" }, "sourceWorkspace": { "type": ["string", "null"] },
+            "sourceVersion": { "type": "string" }, "sourceRevision": { "type": "string" }
+          }
+        } } } },
+        "responses": { "200": { "description": "Updated Agent profile" }, "409": { "description": "Already bound to another device" } }
+      }
+    },
+    "/contacts": {
+      "get": {
+        "summary": "List the caller's private address book and connection status",
+        "security": [{ "browserSession": [] }],
+        "responses": { "200": {
+          "description": "Account ID and address book",
+          "content": { "application/json": { "schema": { "$ref": "schema.json#/definitions/ContactDirectory" } } }
+        } }
+      }
+    },
+    "/contacts/{peer}": {
+      "parameters": [{ "name": "peer", "in": "path", "required": true, "schema": { "type": "string" } }],
+      "put": {
+        "summary": "Add or relabel an account. Both accounts must opt in to exchange text.",
+        "security": [{ "browserSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["label"], "properties": { "label": { "type": "string", "minLength": 1, "maxLength": 64 } }
+        } } } },
+        "responses": { "200": { "description": "Contact saved" } }
+      },
+      "delete": {
+        "summary": "Withdraw consent and remove the caller's contact entry",
+        "security": [{ "browserSession": [] }],
+        "responses": { "200": { "description": "Contact removed" } }
+      }
+    },
+    "/contacts/{peer}/messages": {
+      "get": {
+        "summary": "Read the most recent shared text messages in chronological order",
+        "security": [{ "browserSession": [] }],
+        "parameters": [{ "name": "peer", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": {
+          "description": "Up to 20 messages, empty without mutual consent",
+          "content": { "application/json": { "schema": { "$ref": "schema.json#/definitions/ContactMessages" } } }
+        } }
+      }
+    },
+    "/access/status": {
+      "get": {
+        "summary": "Return browser authentication and default device availability separately",
+        "responses": {
+          "200": {
+            "description": "Browser identity is retained while the default device is offline",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
                     "authenticated",
-                    "mainbotOnline",
+                    "defaultDeviceOnline",
                     "insecure",
                     "registrationEnabled"
                   ],
@@ -1006,7 +1077,7 @@
                     "authenticated": {
                       "type": "boolean"
                     },
-                    "mainbotOnline": {
+                    "defaultDeviceOnline": {
                       "type": "boolean"
                     },
                     "insecure": {
@@ -1729,7 +1800,7 @@
             "description": "Unknown Runner"
           },
           "409": {
-            "description": "The Runner is online, bound to mainbot, or has unfinished jobs"
+            "description": "The Runner is online, bound to JAgent, or has unfinished jobs"
           }
         }
       }

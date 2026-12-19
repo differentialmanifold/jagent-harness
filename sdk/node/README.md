@@ -6,9 +6,9 @@ Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12
 
 For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. The host must provide the interpreter and dependencies. Write results to the workspace because the Skill directory is temporary.
 
-The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to mainbot.
+The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to JAgent.
 
-The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. mainbot sees this path as `runnerSourceWorkspace`. Upgrade the Runner separately with npm.
+The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. JAgent sees this path as `runnerSourceWorkspace`. Upgrade the Runner separately with npm.
 
 ## Install and connect
 
@@ -19,7 +19,7 @@ npm install --global jagent
 jagent runner --server https://harness.example.com
 ```
 
-On first launch, enter the terminal code in **System Settings → My Devices → Add device** in a signed-in Console. Review the tools and approve. Check the account in the terminal and type `yes`. The device then reconnects with its own locally generated credential.
+On first launch, enter the terminal code in **Settings → My Devices → Add device** in a signed-in Console. Review the tools and approve. Check the account in the terminal and type `yes`. The device then reconnects with its own locally generated credential.
 
 For offline use, replace `<version>` with the supplied version and run `npm install --global /path/to/jagent-<version>.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
 
@@ -50,7 +50,7 @@ Use `--home` for another identity, `--name` and `--description` for its Console 
 
 ## Check a Runner and recover results
 
-Open **System Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed and revoked** to restore it.
+Open **Settings → My Devices**. Filter by name, ID, platform or capability. **Details** shows the build, workspace, tools and any reported diagnostics. **Remove from list** hides an unused offline Runner. Enable **Show removed and revoked** to restore it.
 
 The Runner keeps polling for cancellations and new work while other Projects run. It journals tool results before delivery. If a connection drops while uploading a large output, the Runner can resend the same checksum-verified file once within the original upload timeout. This retry only transfers saved bytes. For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 

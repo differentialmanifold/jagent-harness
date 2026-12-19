@@ -8,7 +8,7 @@ Use this reference for clients and Runners that communicate with the Go Harness.
 | --- | --- | --- |
 | A chat client | [Browser access](#personal-browser-access) and [public chat](#submit-a-user-message) | Account session cookie or `Authorization: Bearer <user-token>` |
 | A Runner | [Device enrollment](#device-enrollment) and [polling](#remote-runners) | `Authorization: Device <secret>` |
-| An assistant that delegates to mainbot | [External Agent API](../skills/jagent/references/api.md) | Account bearer |
+| An assistant that delegates to JAgent | [External Agent API](../skills/jagent/references/api.md) | Account bearer |
 
 For setup through the Console and operator CLI, see [personal access](../docs/guides/access.md).
 
@@ -18,7 +18,19 @@ For setup through the Console and operator CLI, see [personal access](../docs/gu
 
 `POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions and pending approvals. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
 
-`GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `registrationEnabled`, `mainbotOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
+`GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `registrationEnabled`, `defaultDeviceOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
+
+## JAgent and contacts
+
+`GET /personal/defaults` returns `primaryAgentId` (`agent_primary` within the current account) and nullable `defaultDeviceId`. The primary role survives display name changes. Chat is available even if `defaultDeviceOnline` is false. Use `POST /personal/primary/setup` to record the primary device and its source location. See the [conversation API](../skills/jagent/references/api.md).
+
+`GET /sessions?ownerAgentId=*` lists project chats across the signed-in account, excluding personal and internal chats. Omit the parameter for user-owned projects or pass an Agent ID to filter. For `POST /sessions`, specify the project owner, using `agent_primary` for new Console projects and the existing `ownerAgentId` for additional chats.
+
+The following [contact operations](../docs/guides/agents.md#contacts) require a browser session.
+
+- `GET /contacts` returns the caller’s `userId` and `contacts` with `userId`, private `label` and `connected`.
+- `PUT /contacts/{peer}` with `{"label":"Sam"}` adds a private entry by account ID. Both active accounts must add each other to connect. `DELETE /contacts/{peer}` withdraws consent.
+- `GET /contacts/{peer}/messages` returns up to 20 messages in chronological order. Unconnected accounts receive an empty list. Only JAgent can send via `harness` operation `contacts.send`. Messages carry text only and never enqueue work.
 
 ## Pairing
 

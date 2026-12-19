@@ -19,6 +19,7 @@
       <button v-if="hasEarlier" type="button" class="load-earlier" :disabled="loadingEarlier" @click="requestEarlier">
         {{ loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages' }}
       </button>
+      <slot v-if="!chatEntries.length && historyReady && !running" name="empty" />
       <template v-for="entry in chatEntries" :key="entry.key">
         <CompletedReply v-if="entry.process" :data-entry="entry.key" :entry="entry" />
         <template v-else>

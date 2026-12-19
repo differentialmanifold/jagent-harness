@@ -180,7 +180,7 @@ func (s *Server) registerDevice(c *request, tx *sql.Tx, r *device, enroll bool) 
 			return err
 		}
 		if inserted == 1 {
-			_, err = tx.ExecContext(c.Context(), "INSERT INTO harness_mainbot(owner,device_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), r.ID)
+			_, err = tx.ExecContext(c.Context(), "INSERT INTO harness_default_device(owner,device_id) VALUES($1,$2) ON CONFLICT DO NOTHING", c.id(), r.ID)
 			return err
 		}
 	} else {
@@ -318,7 +318,7 @@ func (s *Server) visibility(ctx context.Context, owner, id string, hidden bool) 
 	}
 	if hidden {
 		var used bool
-		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_mainbot WHERE owner=$1 AND device_id=$2 UNION ALL SELECT 1 FROM harness_runs WHERE owner=$1 AND device_id=$2 AND phase IN ('QUEUED','CLAIMED'))`, owner, id).Scan(&used)
+		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_default_device WHERE owner=$1 AND device_id=$2 UNION ALL SELECT 1 FROM harness_runs WHERE owner=$1 AND device_id=$2 AND phase IN ('QUEUED','CLAIMED'))`, owner, id).Scan(&used)
 		if err != nil {
 			return nil, err
 		}

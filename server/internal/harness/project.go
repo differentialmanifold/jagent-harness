@@ -86,20 +86,7 @@ func selection(catalog []model.Tool, choose []string) ([]string, error) {
 func (s *Server) projectRoutes() {
 	s.route("POST /sessions", business, s.createSession)
 	s.route("GET /sessions", business, func(c *request) (any, error) {
-		rows, err := s.db.QueryContext(c.Context(), sessionsSQL+" WHERE s.owner=$1 AND p.agent=$2 AND NOT EXISTS(SELECT 1 FROM harness_conversations c WHERE c.owner=s.owner AND c.id=s.id) ORDER BY s.updated_at DESC,s.id", c.id(), c.URL.Query().Get("ownerAgentId"))
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		out := []session{}
-		for rows.Next() {
-			ss, err := scanSession(rows)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, ss)
-		}
-		return out, rows.Err()
+		return s.ownedProjects(c.Context(), c.id(), c.URL.Query().Get("ownerAgentId"))
 	})
 	s.route("POST /sessions/detail", business, func(c *request) (any, error) {
 		var b struct{ SessionID string }

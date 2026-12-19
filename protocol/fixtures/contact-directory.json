@@ -1,0 +1,7 @@
+{
+  "userId": "user_alice",
+  "contacts": [
+    { "userId": "user_bob", "label": "Bob", "connected": true },
+    { "userId": "user_cara", "label": "Cara", "connected": false }
+  ]
+}

@@ -24,7 +24,7 @@
             <p>Sign in as <b>{{ owner.name }}</b> ({{ owner.userId }})? Continue only if you recognize this account.</p>
             <el-button type="primary" :loading="busy" @click="finish">Confirm sign-in</el-button>
           </template>
-          <p v-else>On a signed-in client, open System Settings → Login Sessions → Pair another client and enter this code within five minutes.</p>
+          <p v-else>On a signed-in client, open Settings → Login Sessions → Pair another client and enter this code within five minutes.</p>
           <el-button text :disabled="busy" @click="cancel">Cancel</el-button>
         </template>
         <template v-else>

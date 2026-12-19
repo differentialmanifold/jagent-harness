@@ -31,9 +31,17 @@
       :submitting-input="busy"
       :message-revision="chat.messageRevision + inboxRevision"
       :context-usage="chat.contextUsage"
-      :placeholder="transcript ? transcript + ' transcript' : 'Tell your Agent what you want to accomplish…'"
+      :placeholder="transcript ? transcript + ' transcript' : 'What would you like to do?'"
       @send="send"
-    />
+    >
+      <template #empty>
+        <div v-if="agent.enabled && !session?.internalKind" class="welcome">
+          <h2>How can I help?</h2>
+          <p v-if="!agent.deviceId">You can chat now. To work with local files, connect a computer in Settings → My Devices.</p>
+          <p v-else>Describe a task or ask a question. I’ll report back here.</p>
+        </div>
+      </template>
+    </ChatPanel>
   </div>
   <div
     v-for="message in messages.filter((m) => m.deliveryError)"
@@ -85,7 +93,7 @@ const agentRunning = computed(() => props.session?.running ||
   messages.value.some(m => m.status === 'PENDING' || m.status === 'RUNNING'))
 const chatStatus = computed(() => !props.agent.enabled
   ? 'Paused — resume this Agent to send messages'
-  : agentRunning.value ? 'Working on your request…' : 'Your personal Agent · projects, tools and memory')
+  : agentRunning.value ? 'Working on your request…' : props.agent.name)
 const archived = computed(() => pages.hasArchivedEvents ? archivedMessages(id, pages.events.messages) : [])
 const persisted = computed(() => mergeTimeline(pages.history.messages, archived.value))
 const displayMessages = computed(() =>
@@ -170,6 +178,9 @@ async function retryDelivery(messageId: string) {
 </script>
 
 <style scoped>
+.welcome { margin: auto; text-align: center; max-width: 420px; }
+.welcome h2 { font-size: clamp(22px, 3vw, 30px); margin: 0; letter-spacing: -.03em; }
+.welcome p { color: #667085; line-height: 1.6; font-size: 15px; }
 .personal-chat-layout {
   display: flex;
   flex: 1;

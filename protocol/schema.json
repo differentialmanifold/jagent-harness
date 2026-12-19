@@ -2,6 +2,38 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "JAgent conversation protocol v1",
   "definitions": {
+    "ContactDirectory": {
+      "type": "object",
+      "required": ["userId", "contacts"],
+      "properties": {
+        "userId": { "type": "string" },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["userId", "label", "connected"],
+            "properties": {
+              "userId": { "type": "string" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "connected": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "ContactMessages": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["senderId", "text", "createdAt"],
+        "properties": {
+          "senderId": { "type": "string" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "createdAt": { "type": "integer" }
+        }
+      }
+    },
     "Image": {
       "type": "object",
       "properties": {

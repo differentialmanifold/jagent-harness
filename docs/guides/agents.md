@@ -4,15 +4,15 @@
 
 [Documentation](../README.md) · [Projects](projects.md)
 
-Give your Agent a small development task and watch it create a project, run tools, and check the result.
+Each account starts in **Chat** with JAgent, its primary Agent. Give it a goal. JAgent can create or reuse other Agents for lasting roles and report back in the same chat. You can follow the work in **Tasks** and **Projects** without managing the team.
 
-![mainbot sends work to a Project. Its Runner executes tools on the selected device and returns the results.](../../assets/architecture.svg)
+![JAgent sends work to a Project. Its Runner executes tools on the selected device and returns the results.](../../assets/architecture.svg)
 
-## 1. Start and meet mainbot
+## 1. Start and meet JAgent
 
-[Sign in](access.md) and open **Agents → mainbot → Chat**. You can chat right away. For this walkthrough, [start a device](../../QUICK_START.md#install-and-start) with Go on its PATH and check **System Settings → My Devices** for **Online**.
+[Sign in](access.md) and open **Chat**. You can chat right away. For this walkthrough, [start a device](../../QUICK_START.md#install-and-start) with Go on its PATH and check **Settings → My Devices** for **Online**.
 
-Your first device becomes mainbot’s default. You can ask mainbot to open a new Project on a different online device or delegate to another Agent. The original conversation receives the result.
+Your first device becomes JAgent’s default. You can ask JAgent to open a new Project on a different online device or delegate to another Agent. The original conversation receives the result.
 
 ## 2. Send one message
 
@@ -59,7 +59,7 @@ Keep the server, Runner and Agent active; the browser can be closed. After a ser
 
 To also try a scheduled follow-up, send “In two minutes, check this project's saved-file tests again and tell me only if there is a problem.” Select the task and look for **Next check** in **Overview**. Checks fire once and stay quiet when there is nothing to report. Long-running external jobs need their own job identifiers and logs; a scheduled check does not keep a shell command alive.
 
-For recurring work, ask “Every weekday at 09:30 server time, check this project’s saved-file tests and report failures.” Open **Schedules** and verify the instructions and `30 9 * * MON-FRI`. Each occurrence starts a new conversation, so include the Project name or directory in the instructions. [Schedule behavior](knowledge.md#scheduled-tasks)
+For recurring work, ask “Every weekday at 09:30 server time, check this project’s saved-file tests and report failures.” Open **Tasks → Schedules** and verify the instructions and `30 9 * * MON-FRI`. Each occurrence starts a new conversation, so include the Project name or directory in the instructions. [Schedule behavior](knowledge.md#scheduled-tasks)
 
 ## Switch projects or execution environments
 
@@ -69,36 +69,36 @@ For work on another machine, start a Runner there with a useful description, for
 
 > Find an Agent on the Mac Runner, or create one if needed. Ask it to check whether this repository can build for iOS. Give it the repository URL and branch, then review its build evidence and report the result.
 
-Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. Open that colleague in **Agents** to see its work. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The account wiki is shared. Conversations, tasks, private Skills and unrelated history are not. Files and paths are not copied between machines automatically.
+Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. To inspect a colleague, open **Settings → Advanced → Agents** and select **Open**. The banner identifies the active Agent. Choose **Back to JAgent** to return. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The account wiki is shared. Conversations, tasks, private Skills and unrelated history are not. Files and paths are not copied between machines automatically.
 
 ### Try it: return and describe a screenshot
 
-Enable **Image input** for a model that supports vision in **System Settings → Models**. Save a screenshot in a directory on your Desktop Runner. In mainbot's web chat, send:
+Enable **Image input** for a model that supports vision in **Settings → Models**. Save a screenshot in a directory on your Desktop Runner. In JAgent's web chat, send:
 
 > Open the project in `<directory>`. Use the actual pixels of `screen.png` to describe its layout and colors. Return the original screenshot here with the description.
 
-You should see a clickable image and a description in the same reply. Refresh the page to reopen the image from chat history. If an earlier Project report contained only a description, ask mainbot to attach the stored screenshot to this chat; the Runner need not be online again. mainbot can inspect an attached image directly, use the source Project, open a fresh Project session for an independent reading, or delegate to a colleague. The reader receives the image itself; it does not need the originating machine or OCR. Explicit model requests are honored. If there is no enabled vision model, mainbot can still deliver the image but should report that it could not inspect it. See [model selection](configuration.md#models-and-execution-environments).
+You should see a clickable image and a description in the same reply. Refresh the page to reopen the image from chat history. If an earlier Project report contained only a description, ask JAgent to attach the stored screenshot to this chat; the Runner need not be online again. JAgent can inspect an attached image directly, use the source Project, open a fresh Project session for an independent reading, or delegate to a colleague. The reader receives the image itself; it does not need the originating machine or OCR. Explicit model requests are honored. If there is no enabled vision model, JAgent can still deliver the image but should report that it could not inspect it. See [model selection](configuration.md#models-and-execution-environments).
 
-## Ask mainbot about JAgentHarness
+## Ask JAgent about JAgentHarness
 
 > Explain how this version loads a Skill and why it might not appear in a Project. Check the source and show the relevant code locations.
 
-mainbot loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Desktop Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. mainbot checks evidence before claiming a match or a repair; editing source does not deploy it.
+JAgent loads `jagent-help`, reads its registered source location/version and opens an ordinary source Project on its Desktop Runner. Further questions reuse that Project with independent sessions when needed. The source comes from the running Go executable and includes the Web Console source at that revision. For a separately deployed UI, compare its `/version.json` with the snapshot. JAgent checks evidence before claiming a match or a repair; editing source does not deploy it.
 
-Other Agents can ask mainbot for help through the `agents` tool.
+Other Agents can ask JAgent for help through the `agents` tool.
 
 ## Ask JAgent to prepare an SSH machine
 
-In mainbot’s chat, ask:
+In JAgent’s chat, ask:
 
 > Prepare `deploy@build.example.com` as a Linux execution environment connected to this Harness. Reuse a suitable device or deploy a Runner and keep it running. Create a Build Agent on it and report the device and Agent IDs. SSH access is already configured on your current Runner. The Harness address reachable from the target is `https://harness.example.com`.
 
 Use your own SSH destination and the Harness URL reachable from that destination. Configure SSH credentials on the controlling machine. Keep passwords, keys and tokens out of chat.
 
-1. mainbot reads the built-in `runner-setup` Skill and looks for an existing device and Agent.
+1. JAgent reads the built-in `runner-setup` Skill and looks for an existing device and Agent.
 2. If needed, a Project on the current device uses SSH to install the [Desktop Runner](../../sdk/node/README.md) on the target and configure startup and logs.
 3. For a new device, [approve its pairing code](access.md#remote-harness-and-frontend-local-runner) and confirm the account in the target terminal.
-4. mainbot verifies that the device is online and creates or reuses the Build Agent in the same Harness. Check the reported device ID in **System Settings → My Devices → Details**.
+4. JAgent verifies that the device is online and creates or reuses the Build Agent in the same Harness. Check the reported device ID in **Settings → My Devices → Details**.
 
 For a one-time environment, ask it to stop the dedicated Runner after the whole task is verified and keep the Agent and project files for reuse. `runner-setup` records restart/stop instructions and any tunnel ownership in the controlling Project. Existing shared Runners keep their lifecycle. Restarting requires SSH from a still-running terminal or local startup; a stopped Runner cannot wake itself through chat.
 
@@ -114,22 +114,34 @@ Automatically allocated project directories are separated by Agent and Project I
 
 Replies from other Agents and background project events appear as expandable process messages in Chat, with their source shown. Your Agent’s own summary remains the main reply.
 
+## Contacts
+
+To exchange messages with another account on this Harness, open **Contacts** and share your account IDs with each other. Each person enters the other account’s ID, chooses a private label and selects **Add contact**. Select **Refresh** to check the connection.
+
+In **Chat**, ask JAgent to “Send Sam the message ‘The build is ready’.” Sam can ask their JAgent to read the latest messages and reply. **Contacts → Messages** shows the last 20 messages. Each message can contain up to 2,000 characters of text. Receiving one starts no work and grants no access to the other account’s projects, files, or devices.
+
+**Remove** blocks messaging and hides the thread for both accounts. Stored messages become visible again if both accounts reconnect.
+
 ## Manage the Agent
 
+Use **Settings → Personalization** to edit the current Agent or pause it. Renaming JAgent keeps its primary role. You can also ask it to change its own instructions, pause a colleague, or retire one. Retirement pauses the Agent and removes it from discovery. Its history remains available in **Settings → Advanced → Agents**. Open it and choose **Restore Agent** to resume.
+
+JAgent handles context recovery, learning reviews and Dream in separate conversations. Open **Settings → Advanced → Internal chats** while viewing JAgent to inspect them.
+
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
-- Open **Configuration → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
-- Open **Configuration → Skills & MCP → Skill files** to browse built-in and custom Skills. Only mainbot has the built-in `jagent-help` and `runner-setup` Skills. Browsing a file does not load it into a conversation.
-- **Configuration → Tools** selects this Agent's own server-side operations. Check **General & instructions → Assigned device** for its execution environment. Select local tools in the Project’s **Configuration → Tools**.
-- **Configuration → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
+- Open **Settings → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.
+- Open **Settings → Skills & MCP → Skill files** to browse built-in and custom Skills. Only JAgent has the built-in `jagent-help` and `runner-setup` Skills. Browsing a file does not load it into a conversation.
+- **Settings → Tools** selects this Agent's own server-side operations. Check **Settings → Personalization → Assigned device** for its execution environment. Select local tools in the Project’s **Configuration → Tools**.
+- **Settings → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
 **Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
 
-Each Agent has seven configurable work tools. Their schemas describe the available operations.
+Each Agent has configurable work tools. Their schemas describe the available operations.
 
 | Tool | Purpose |
 | --- | --- |
 | `projects` | Find or open the correct project, then inspect, send, steer and stop work |
-| `agents` | Discover colleagues and Runners, delegate and inspect replies. mainbot can also create Agents |
+| `agents` | Discover colleagues and Runners, delegate and inspect replies. JAgent can also create Agents |
 | `tasks` | Track plans, dependencies, acceptance evidence and one-shot checks |
 | `schedules` | List, create, edit and pause recurring jobs. Custom jobs can also be deleted |
 | `memory` | Search and edit the account wiki, including Markdown paths and keywords |
@@ -137,15 +149,15 @@ Each Agent has seven configurable work tools. Their schemas describe the availab
 | `mcp` | List available MCP services and register a new private endpoint on request |
 | `history` | Find evidence in older conversations and project work |
 
-mainbot also has `harness` for user-requested Console management: models, Agent settings, project sessions, Runner tool selection and virtual knowledge files. It discovers detailed operation schemas only when needed. For example, ask it to add an image-capable model using an existing connection while keeping the default unchanged. See [Manage configuration through mainbot](configuration.md#ask-mainbot-to-configure-jagentharness) for supported operations and credential handling. A visual task does not change the user’s default model.
+JAgent also has `harness` for user-requested Console management: models, Agent settings, project sessions, Runner tool selection and virtual knowledge files. It discovers detailed operation schemas only when needed. For example, ask it to add an image-capable model using an existing connection while keeping the default unchanged. See [Manage configuration through JAgent](configuration.md#ask-jagent-to-configure-jagentharness) for supported operations and credential handling. A visual task does not change the user’s default model.
 
 Core planning rules are always present; no Skill must be read to enable these tools. The Agent uses Project sessions to investigate files, execute changes and verify results. Its Runner selection does not give the Agent chat direct shell access.
 
 ## Explore when ready
 
 - **Memory:** say “Remember that I prefer small examples without dependencies.” Check **Knowledge → Wiki**; every Agent in the account can use it in later chats.
-- **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Configuration → Skills & MCP → Skill files**.
-- **Feishu:** connect later from the Agent's **Configuration → Channels** using the [connection guide](feishu.md).
+- **Skills:** after a successful task, say “Save the verified way you built and tested this example as a reusable Skill.” Inspect **Settings → Skills & MCP → Skill files**.
+- **Feishu:** connect later from the Agent's **Settings → Channels** using the [connection guide](feishu.md).
 
 See [Memory and learning](knowledge.md) for reviews and undo, or [External Agent access](external-agents.md) to submit goals from another assistant.
 
@@ -155,4 +167,4 @@ If work does not start, check that the model supports tool calls and the selecte
 
 If a model response hits its output limit or a tool’s arguments are malformed, Chat shows up to two automatic retries. The Agent keeps earlier results and no tools from the rejected batch run. See [conversation recovery](projects.md#conversation-recovery).
 
-Large tool results are saved as snapshots. If a request still exceeds the model’s context window after compaction, mainbot can shorten repetitive results in a recovery chat and resume the original conversation. Other chats can continue. See [large tool results and recovery](projects.md#large-tool-results).
+Large tool results are saved as snapshots. If a request still exceeds the model’s context window after compaction, JAgent can shorten repetitive results in a recovery chat and resume the original conversation. Other chats can continue. See [large tool results and recovery](projects.md#large-tool-results).

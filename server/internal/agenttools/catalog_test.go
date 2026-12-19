@@ -6,7 +6,7 @@ import (
 )
 
 func TestCatalogMatchesDispatch(t *testing.T) {
-	all := Policy{Mainbot: true}
+	all := Policy{PrimaryAgent: true}
 	restricted := Policy{Disabled: []string{"projects_create", "tasks", "memory_patch"}}
 	for _, tc := range []struct{ tool, action string }{
 		{"agents", "create"}, {"harness", "execute"}, {"projects", "open"}, {"tasks", "list"}, {"memory", "edit"},
@@ -18,11 +18,11 @@ func TestCatalogMatchesDispatch(t *testing.T) {
 	if all.Allows("unknown", "read") || all.Allows("memory", "unknown") || !restricted.Allows("projects", "list") {
 		t.Fatal("unexpected action permissions")
 	}
-	for name, policy := range map[string]Policy{"mainbot": all, "worker": restricted} {
+	for name, policy := range map[string]Policy{"JAgent": all, "worker": restricted} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			catalog := policy.Catalog()
-			if slices.ContainsFunc(catalog, func(tool Tool) bool { return tool.Name == "harness" }) != policy.Mainbot {
+			if slices.ContainsFunc(catalog, func(tool Tool) bool { return tool.Name == "harness" }) != policy.PrimaryAgent {
 				t.Fatal("unexpected visibility for management")
 			}
 			for _, tool := range catalog {
@@ -31,7 +31,7 @@ func TestCatalogMatchesDispatch(t *testing.T) {
 					t.Errorf("inconsistent enabled flag for %s", tool.Name)
 				}
 				for _, a := range tool.Actions {
-					if a.Restricted != (!policy.Mainbot && tool.Name == "agents" && a.Name == "create") {
+					if a.Restricted != (!policy.PrimaryAgent && tool.Name == "agents" && a.Name == "create") {
 						t.Errorf("incorrect restriction on %s.%s", tool.Name, a.Name)
 					}
 					if a.Enabled != slices.Contains(enum, a.Name) || a.Enabled != policy.Allows(tool.Name, a.Name) {

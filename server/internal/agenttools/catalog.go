@@ -54,14 +54,14 @@ func Resources() []string { return slices.Sorted(maps.Keys(operations)) }
 func Operations(resource string) []Operation { return operations[resource] }
 
 type Policy struct {
-	Mainbot  bool
-	Disabled []string
+	PrimaryAgent bool
+	Disabled     []string
 }
 
-func (p Policy) visible(tool string) bool { return tool != "harness" || p.Mainbot }
+func (p Policy) visible(tool string) bool { return tool != "harness" || p.PrimaryAgent }
 
 func (p Policy) restricted(tool string, a Action) bool {
-	return !p.Mainbot && tool == "agents" && a.Name == "create"
+	return !p.PrimaryAgent && tool == "agents" && a.Name == "create"
 }
 
 func (p Policy) enabled(tool string, a Action) bool {

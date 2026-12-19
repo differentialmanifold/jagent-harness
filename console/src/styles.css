@@ -610,7 +610,6 @@ textarea {
   line-height: 1.2;
 }
 
-.brand p,
 .session-sidebar-header p,
 .panel-header p {
   margin: 4px 0 0;
@@ -620,13 +619,29 @@ textarea {
 
 .app-tabs {
   display: flex;
-  gap: 6px;
-  min-width: 0;
+  gap: 4px;
+  padding: 4px;
+  background: #edf1f7;
+  border-radius: 10px;
 }
 
-.app-tabs .el-radio-button__inner {
-  min-width: 96px;
-  font-weight: 700;
+.app-tabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  padding: 9px 18px;
+  color: #475569;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-tabs button:hover { color: #1259b2; }
+.app-tabs [aria-current] {
+  color: #1259b2;
+  background: #fff;
+  box-shadow: 0 1px 3px #1a365d20;
 }
 
 .view-frame {
@@ -2823,6 +2838,12 @@ dd {
     width: 100%;
   }
 
+  .app-shell.chat-home { display: grid; }
+  .chat-home .app-header { padding: 10px 12px; gap: 8px; }
+  .chat-home .view-frame { overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+  .chat-home .chat-panel { min-height: 0; }
+  .chat-home .messages { min-height: 0; max-height: none; }
+
   .app-tabs {
     display: grid;
     grid-auto-flow: column;
@@ -2831,7 +2852,7 @@ dd {
     width: 100%;
   }
 
-  .app-tabs .el-radio-button__inner {
+  .app-tabs button {
     padding-inline: 4px;
     font-size: clamp(11px, 3.4vw, 14px);
     min-width: 0;
@@ -3047,4 +3068,9 @@ dd {
 .chat-markdown th { background: #f4f6f9; }
 .chat-markdown a { color: #2563b5; text-decoration: underline; }
 
-.mainbot-link { margin: 0 12px 12px; }
+@media (max-width: 560px) {
+  .app-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+}

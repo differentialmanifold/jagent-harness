@@ -175,7 +175,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT bytes FROM harness_project_output_limits WHERE owner=$1 AND project=$2),$3)", owner, p.ID, defaultOutputLimit).Scan(&j.OutputLimit); err != nil {
 			return err
 		}
-		if agent == mainbot {
+		if agent == primaryAgentID {
 			var raw string
 			err := tx.QueryRowContext(ctx, "SELECT body FROM harness_inbox WHERE owner=$1 AND run=$2 AND session=$3 AND source='CONTEXT_REPAIR'", owner, req.Run, req.Session).Scan(&raw)
 			if err == nil {

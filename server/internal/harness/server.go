@@ -89,6 +89,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	s.agentKnowledgeRoutes()
 	s.resourceRoutes()
 	s.personalRoutes()
+	s.contactRoutes()
 	s.scheduleRoutes()
 	s.accessRoutes()
 	s.pairingRoutes()
@@ -316,9 +317,9 @@ func (s *Server) requestUser(c *request, mode access) (store.User, error) {
 	}
 }
 
-func (s *Server) mainbotOnline(ctx context.Context, user string) (bool, error) {
+func (s *Server) defaultDeviceOnline(ctx context.Context, user string) (bool, error) {
 	var online bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_mainbot m JOIN harness_devices r ON r.owner=m.owner AND r.id=m.device_id WHERE m.owner=$1 AND r.revoked_at=0 AND r.last_seen>$2)`, user, time.Now().Add(-65*time.Second).UnixMilli()).Scan(&online)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_default_device m JOIN harness_devices r ON r.owner=m.owner AND r.id=m.device_id WHERE m.owner=$1 AND r.revoked_at=0 AND r.last_seen>$2)`, user, time.Now().Add(-65*time.Second).UnixMilli()).Scan(&online)
 	return online, err
 }
 
