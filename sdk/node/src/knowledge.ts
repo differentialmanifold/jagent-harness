@@ -44,9 +44,12 @@ async function exportFiles(root: string, files: Files, scope: KnowledgeRequest['
     }
     signal.throwIfAborted()
     // Windows cannot rename a directory over an existing empty directory.
-    if (existing && process.platform === 'win32')
-      await cp(stage, root, { recursive: true, force: false, errorOnExist: true })
-    else await rename(stage, root)
+    if (existing && process.platform === 'win32') {
+      // Copy the entries so errorOnExist protects each target without rejecting the empty root.
+      for (const entry of await readdir(stage)) {
+        await cp(join(stage, entry), join(root, entry), { recursive: true, force: false, errorOnExist: true })
+      }
+    } else await rename(stage, root)
   } finally {
     await rm(stage, { recursive: true, force: true })
   }
