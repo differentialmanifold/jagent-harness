@@ -54,6 +54,7 @@ type response struct {
 	Attachments []string      `json:"attachmentIds,omitempty"`
 }
 type job struct {
+	executing     bool       // Set only while this process advances the model.
 	OriginDevice  string     `json:"originDeviceId,omitempty"`
 	RepairTarget  string     `json:"repairTarget,omitempty"`
 	ResumeContext bool       `json:"resumeContext,omitempty"`
@@ -251,7 +252,7 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 // Direct Project submissions join the durable queue. Any replica may win the claim.
 func (s *Server) dispatchProjects(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `UPDATE harness_runs SET phase='RUNNING',worker_id=$1
- WHERE phase='QUEUED' AND NOT cancelled AND device_id='' AND (owner,id) IN (
+ WHERE phase='QUEUED' AND NOT cancelled AND device_id='' AND EXISTS (SELECT 1 FROM harness_instances WHERE id=$1) AND (owner,id) IN (
  SELECT owner,id FROM harness_runs WHERE phase='QUEUED' AND NOT cancelled AND device_id=''
  ORDER BY started_at,owner,id LIMIT 32) RETURNING owner,job`, s.worker)
 	if err != nil {
@@ -324,6 +325,14 @@ func (s *Server) finish(ctx context.Context, owner string, j job, res response) 
 		current, err := getJob(ctx, tx, owner, j.Request.Run)
 		if err != nil {
 			return err
+		}
+		if current.Device == "" {
+			if worker != s.worker || current.Status != "RUNNING" {
+				return errExpired
+			}
+			if err := s.checkInstance(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if current.Response != nil && current.Status != "CLAIMED" && current.Status != "RUNNING" {
 			return nil
@@ -491,51 +500,4 @@ func (s *Server) addInput(ctx context.Context, owner, run, id, content string, i
 		return err
 	})
 	return obj{"inputId": id, "status": status}, err
-}
-
-func (s *Server) interruptAbandoned(ctx context.Context) error {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		// Runner owns the job and its journal. Only release this worker's unfinished exchange.
-		if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET worker_id='' WHERE worker_id=$1 AND phase='CLAIMED'", s.worker); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_runs WHERE worker_id=$1 AND phase='RUNNING' AND device_id='' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=harness_runs.owner AND c.run=harness_runs.id)", s.worker)
-		if err != nil {
-			return err
-		}
-		var abandoned [][2]string
-		for rows.Next() {
-			var v [2]string
-			if err = rows.Scan(&v[0], &v[1]); err != nil {
-				break
-			}
-			abandoned = append(abandoned, v)
-		}
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if err = rows.Err(); err != nil {
-			return err
-		}
-		for _, v := range abandoned {
-			j, err := getJob(ctx, tx, v[0], v[1])
-			if err != nil {
-				return err
-			}
-			res := initial(j, "INTERRUPTED")
-			res.Answer = "Harness restarted during the run"
-			if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase='INTERRUPTED',response=$1,pending='[]',worker_id='' WHERE owner=$2 AND id=$3", jsonString(res), v[0], v[1]); err != nil {
-				return err
-			}
-			if err := addEvent(ctx, tx, v[0], j.Request.Session, v[1], "", "agent_error", obj{"status": res.Status, "message": res.Answer, "response": res}); err != nil {
-				return err
-			}
-			// startPersonal still owns recovery of the interrupted Agent's inbox.
-			if err := finishDelegation(ctx, tx, v[0], j, res); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

@@ -32,7 +32,7 @@ Desktop also asks whether to enable local tools. Chat only creates a login sessi
 
 ## Manage the running Harness
 
-The operator CLI sends HTTP requests to the running Harness. Its working directory and database settings do not select the server. `status` reports the instance ID, server PID, version and revision. For a [multi-replica deployment](../../server/README.md#horizontal-scaling), target the replica directly using its own operator credential. The target defaults to `http://127.0.0.1:18181`. Set `AGENT_SERVER_PORT` for another local port, `JAGENT_SERVER_URL` for a different origin, or pass `--server` to override both.
+The operator CLI sends HTTP requests to the running Harness. Its working directory and database settings do not select the server. `status` reports the instance ID, server PID, version and revision. The instance ID changes each time the process starts. For a [multi-replica deployment](../../server/README.md#horizontal-scaling), target the replica directly using its own operator credential. The target defaults to `http://127.0.0.1:18181`. Set `AGENT_SERVER_PORT` for another local port, `JAGENT_SERVER_URL` for a different origin, or pass `--server` to override both.
 
 ```sh
 jagent-server --server http://127.0.0.1:18181 status

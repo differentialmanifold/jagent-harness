@@ -66,8 +66,7 @@ func TestReplicas(t *testing.T) {
 	}))
 	t.Cleanup(provider.Close)
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Attempts: 1, Window: 128000}, HTTP: provider.Client()}
-	launch := func(id string) (*authFixture, func()) {
-		t.Setenv("JAGENT_INSTANCE_ID", id)
+	launch := func() (*authFixture, func()) {
 		pool := db
 		if postgres {
 			pool = open()
@@ -91,7 +90,7 @@ func TestReplicas(t *testing.T) {
 			t.Fatal("timed out waiting for model")
 		}
 	}
-	a, stopA := launch("a")
+	a, stopA := launch()
 	if err := a.s.ensurePrimaryAgent(ctx, "local"); err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +103,8 @@ func TestReplicas(t *testing.T) {
 		t.Fatal(code, string(data))
 	}
 	wait(started)
-	b, _ := launch("b")
-	if code, body := b.call(t, "GET", "admin/status", map[string]string{"Authorization": "Admin test-operator"}, ""); code != 200 || !strings.Contains(string(body), `"instanceId":"b"`) {
+	b, _ := launch()
+	if code, body := b.call(t, "GET", "admin/status", map[string]string{"Authorization": "Admin test-operator"}, ""); code != 200 || !strings.Contains(string(body), `"instanceId":"`+b.s.worker+`"`) {
 		t.Fatal(code, string(body))
 	}
 	for i := 0; i < 10; i++ {
@@ -117,10 +116,18 @@ func TestReplicas(t *testing.T) {
 	if err := b.s.acquirePassword(ctx, "127.0.0.1:43", "guest"); err == nil || problemFor(err).Code != "LOGIN_BUSY" {
 		t.Fatal("rate limit", err)
 	}
-	if postgres {
-		if other, err := New(ctx, db, client, Source{}); err == nil || other != nil {
-			t.Fatal("duplicate PostgreSQL worker accepted")
-		}
+	if a.s.worker == "" || b.s.worker == "" || a.s.worker == b.s.worker {
+		t.Fatal("replicas need distinct generated IDs")
+	}
+	if !a.s.feishu.leader.Load() || b.s.feishu.leader.Load() {
+		t.Fatal("expected one elected Feishu worker")
+	}
+	feishuPath := "personal/agents/agent_primary/feishu"
+	if code, body := b.bearer(t, "GET", feishuPath, ""); code != 200 || !strings.Contains(string(body), "DISCONNECTED") {
+		t.Fatalf("forwarded Feishu status: %d %s", code, body)
+	}
+	if code, body := b.bearer(t, "POST", feishuPath+"/reconnect", "{}"); code != 400 || !strings.Contains(string(body), "Connect a Feishu app first") {
+		t.Fatalf("forwarded Feishu error: %d %s", code, body)
 	}
 	r, err := getReceipt(ctx, db, "local", "first")
 	if err != nil || r.Status != "RUNNING" {
@@ -260,16 +267,97 @@ func TestReplicas(t *testing.T) {
 		t.Fatal(code, string(data))
 	}
 	wait(aborted)
-	// A confirmed replacement can reclaim only its own interrupted work.
+	// Two survivors race to take over while the expired worker is still running.
+	c, _ := launch()
+	if c.s.worker == a.s.worker || c.s.feishu.leader.Load() {
+		t.Fatal("new instance reused identity or took live assignment")
+	}
+	stale := job{Request: submission{Run: "abandoned", Session: "other"}}
 	if _, err = db.Exec(`INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id)
- VALUES('local','abandoned','other','','RUNNING',false,$1,'','[]',0,'a')`, jsonString(job{Request: submission{Run: "abandoned", Session: "other"}})); err != nil {
+ VALUES('local','abandoned','other','','RUNNING',false,$1,'','[]',0,$2)`, jsonString(stale), a.s.worker); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec("UPDATE harness_instances SET heartbeat=0 WHERE id=$1", a.s.worker); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.heartbeat(ctx); err != errExpired {
+		t.Fatal("renewed expired instance", err)
+	}
+	if err := a.s.finish(ctx, "local", stale, initial(stale, "COMPLETED")); err != errExpired {
+		t.Fatal("accepted expired completion before recovery", err)
+	}
+	recovered := make(chan error, 2)
+	for _, replica := range []*Server{b.s, c.s} {
+		go func() { recovered <- replica.reconcile(ctx) }()
+	}
+	for range 2 {
+		if err := <-recovered; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.s.feishu.checkLeader(ctx); err == nil || b.s.feishu.leader.Load() == c.s.feishu.leader.Load() {
+		t.Fatal("expected exactly one surviving Feishu owner")
+	}
+	if err := a.s.finish(ctx, "local", stale, initial(stale, "COMPLETED")); err != errExpired {
+		t.Fatal("accepted late completion", err)
+	}
 	stopA()
-	launch("a")
+	if events, _, err := b.s.events(ctx, "local", "other", "abandoned", 0); err != nil || len(events) != 1 || events[0].Type != "agent_error" {
+		t.Fatal("expected one interruption", events, err)
+	}
 	lost, err := getJob(ctx, db, "local", "abandoned")
 	if err != nil || lost.Status != "INTERRUPTED" {
 		t.Fatal(lost, err)
+	}
+}
+
+func TestRecoverAbandonedWork(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Server{db: db, worker: "survivor"}
+	if _, err := db.Exec(`INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id)
+ VALUES('local','exchange','desk','device','CLAIMED',false,'{}','','["tool"]',0,'dead')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"USER", reviewSource, dreamSource, repairSource} {
+		r := receipt{ID: source, Source: source, Session: source, Agent: primaryAgentID, Run: "run_" + source}
+		if err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+			return enqueue(ctx, tx, "local", r)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("UPDATE harness_inbox SET status='RUNNING',worker_id='dead'"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.recoverRuns(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recoverDecisions(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var held bool
+	if err := db.QueryRow(`SELECT phase='CLAIMED' AND worker_id='' AND device_id='device' AND pending='["tool"]'
+ FROM harness_runs WHERE id='exchange'`).Scan(&held); err != nil || !held {
+		t.Fatal("device claim or pending tools changed", err)
+	}
+	for _, source := range []string{reviewSource, dreamSource, repairSource} {
+		r, err := getReceipt(ctx, db, "local", source)
+		if err != nil || r.Status != "PENDING" || (r.Run != "run_"+source) != (source == repairSource) {
+			t.Fatalf("unexpected retry for %s: %+v, %v", source, r, err)
+		}
+	}
+	if r, err := getReceipt(ctx, db, "local", "USER"); err != nil || r.Status != "FAILED" {
+		t.Fatal(r, err)
+	}
+	if r, err := getReceipt(ctx, db, "local", "recovery_run_USER"); err != nil || r.Source != "RECOVERY" || r.Status != "PENDING" {
+		t.Fatal(r, err)
 	}
 }
 
@@ -286,7 +374,7 @@ func TestRestartReleasesDelegationsAndNotifiesRequester(t *testing.T) {
 	} {
 		j := job{Agent: tc.agent, Request: submission{Run: tc.run, Session: "work-" + tc.run}}
 		if _, err := db.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id)
-			VALUES('local',$1,$2,'','RUNNING',false,$3,'','[]',0,$4)`, tc.run, j.Request.Session, jsonString(j), s.worker); err != nil {
+			VALUES('local',$1,$2,'','RUNNING',false,$3,'','[]',0,$4)`, tc.run, j.Request.Session, jsonString(j), "dead"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO harness_delegations(owner,run,agent,conversation,task,read_only)
@@ -294,7 +382,7 @@ func TestRestartReleasesDelegationsAndNotifiesRequester(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			if err := s.interruptAbandoned(ctx); err != nil {
+			if err := s.recoverRuns(ctx); err != nil {
 				t.Fatal(err)
 			}
 		}

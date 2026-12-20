@@ -8,30 +8,24 @@ import (
 
 // Local notifications remain the fast path. Recheck ready work once per
 // instance, independent of the number of sleeping device connections.
-func (s *Server) startCoordination(stop context.CancelFunc) {
+func (s *Server) startCoordination() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer stop()
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
+		sweep := time.NewTicker(15 * time.Second)
+		defer sweep.Stop()
 		since := now()
 		for {
 			select {
 			case <-s.ctx.Done():
 				return
-			case <-tick.C:
-				if s.slot != nil {
-					ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
-					err := s.slot.PingContext(ctx)
-					cancel()
-					if err != nil {
-						if s.ctx.Err() == nil {
-							log.Print("lost replica lock: ", err)
-						}
-						return
-					}
+			case <-sweep.C:
+				if err := s.reconcile(s.ctx); err != nil && s.ctx.Err() == nil {
+					log.Printf("instance recovery: %v", err)
 				}
+			case <-tick.C:
 				current := now()
 				if err := s.refreshWork(s.ctx, since-1000); err != nil {
 					if s.ctx.Err() == nil {

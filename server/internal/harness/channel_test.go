@@ -33,7 +33,7 @@ func TestFeishuOutboxOnlyDeliversToPairedRecipient(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := &Server{ctx: ctx, db: db, model: model.Client{HTTP: &http.Client{Timeout: time.Second}}}
+	s := &Server{ctx: ctx, db: db, worker: testFeishuOwner(t, db), model: model.Client{HTTP: &http.Client{Timeout: time.Second}}}
 	k := channelKey{"u", "a"}
 	ch := &testChannel{}
 	f := feishuService{s: s, active: map[channelKey]*feishuConnection{k: {ctx: ctx, config: feishuConfig{AppID: "app", Recipient: "ou_1"}, status: "CONNECTED", channel: ch}}}

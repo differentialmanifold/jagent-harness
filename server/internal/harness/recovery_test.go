@@ -262,7 +262,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	r.output = str(ref, "outputId")
 	const run = "run_recovery_turns"
 	r.j = job{Agent: primaryAgentID, RepairTarget: r.target, Status: "RUNNING", Request: submission{Run: run, Session: work.ID, Messages: []input{{Role: "user", Content: "Continue the task"}}}}
-	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0)", owner, run, work.ID, jsonString(r.j)); err != nil {
+	if _, err = db.Exec("INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id) VALUES($1,$2,$3,'','RUNNING',false,$4,'','[]',0,$5)", owner, run, work.ID, jsonString(r.j), s.worker); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO harness_run_models(owner,id,config,timeout) VALUES($1,$2,$3,$4)", owner, run, jsonString(client.Config), int64(10*time.Second)); err != nil {
@@ -270,7 +270,7 @@ func newRecoveryTurnRig(t *testing.T, reply func(call int32) model.Message) *rec
 	}
 	const inbox = "inbox_recovery_turns"
 	receiptBody := receipt{ID: inbox, Agent: primaryAgentID, Session: work.ID, Source: "USER", Run: run, Text: "Continue the task"}
-	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6)", owner, inbox, primaryAgentID, work.ID, jsonString(receiptBody), run); err != nil {
+	if _, err = db.Exec("INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run,worker_id) VALUES($1,$2,$3,$4,'USER',$5,'RUNNING','','',0,$6,$7)", owner, inbox, primaryAgentID, work.ID, jsonString(receiptBody), run, s.worker); err != nil {
 		t.Fatal(err)
 	}
 	r.s = s

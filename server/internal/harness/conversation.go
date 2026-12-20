@@ -76,7 +76,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 	defer func() { s.mu.Lock(); delete(s.running, runKey); s.mu.Unlock(); cancel() }()
 	// Keep the device claim across tool calls, but allow only one model exchange.
 	if j.Device != "" {
-		claim, err := s.db.ExecContext(ctx, `UPDATE harness_runs SET worker_id=$1 WHERE owner=$2 AND id=$3 AND device_id=$4 AND phase='CLAIMED' AND worker_id=''`, s.worker, owner, j.Request.Run, j.Device)
+		claim, err := s.db.ExecContext(ctx, `UPDATE harness_runs SET worker_id=$1 WHERE owner=$2 AND id=$3 AND device_id=$4 AND phase='CLAIMED' AND worker_id='' AND EXISTS(SELECT 1 FROM harness_instances WHERE id=$1)`, s.worker, owner, j.Request.Run, j.Device)
 		if err != nil {
 			return result, err
 		}
@@ -89,9 +89,10 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 		}()
 	}
+	j.executing = true
 	var pending []call
 	turn := store.Secret("turn_")
-	err := store.Transaction(s.ctx, s.db, func(tx *sql.Tx) error {
+	err := s.runTx(s.ctx, owner, j, func(tx *sql.Tx) error {
 		var raw string
 		var stopped bool
 		if err := tx.QueryRowContext(s.ctx, "SELECT pending,cancelled FROM harness_runs WHERE owner=$1 AND id=$2", owner, j.Request.Run).Scan(&raw, &stopped); err != nil {
@@ -354,7 +355,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				result.Attachments = imageIDs(mid, images)
 			}
 		}
-		if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 			var chat string
 			e := tx.QueryRowContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2 RETURNING chat", owner, j.Request.Run).Scan(&chat)
 			if e == nil {
@@ -380,7 +381,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		for _, sc := range serverCalls {
 			// Check the durable stop flag before each side effect, including remote MCP.
 			var cancelled bool
-			if err = s.db.QueryRowContext(ctx, "SELECT cancelled FROM harness_runs WHERE owner=$1 AND id=$2", owner, j.Request.Run).Scan(&cancelled); err != nil {
+			if err = s.db.QueryRowContext(ctx, "SELECT cancelled FROM harness_runs WHERE owner=$1 AND id=$2 AND worker_id=$3", owner, j.Request.Run, s.worker).Scan(&cancelled); err != nil {
 				return result, err
 			}
 			if cancelled {
@@ -410,7 +411,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			if err != nil {
 				return result, err
 			}
-			err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+			err = s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 				details := obj{"status": status, "toolName": sc.Name}
 				if j.Agent != "" && toolErr == nil && (sc.Name == "skill" || sc.Name == "skills" && str(sc.Arguments, "action") == "read") {
 					details["skillPath"], _ = normalized(str(sc.Arguments, "path"))
@@ -439,10 +440,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}
 		if len(serverCalls) == 0 {
 			queued := false
-			err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-				if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase=phase WHERE owner=$1 AND id=$2", owner, j.Request.Run); err != nil {
-					return err
-				}
+			err := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_inputs WHERE owner=$1 AND run=$2 AND NOT applied)", owner, j.Request.Run).Scan(&queued); err != nil {
 					return err
 				}
@@ -461,7 +459,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 		}
 		turn = store.Secret("turn_")
-		if err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error { return s.applyInputs(ctx, tx, owner, j, turn) }); err != nil {
+		if err = s.runTx(ctx, owner, j, func(tx *sql.Tx) error { return s.applyInputs(ctx, tx, owner, j, turn) }); err != nil {
 			return result, err
 		}
 	}

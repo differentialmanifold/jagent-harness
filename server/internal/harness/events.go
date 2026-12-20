@@ -47,7 +47,13 @@ func addEvent(ctx context.Context, tx *sql.Tx, owner, session, run, turn, kind s
 }
 func (s *Server) event(ctx context.Context, owner string, j job, turn, kind string, payload obj) error {
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		return addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, kind, payload)
+		if err := addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, kind, payload); err != nil {
+			return err
+		}
+		if j.executing {
+			return s.checkRun(ctx, tx, owner, j.Request.Run)
+		}
+		return nil
 	})
 	if err == nil {
 		s.signal(key(owner, "session", j.Request.Session))
