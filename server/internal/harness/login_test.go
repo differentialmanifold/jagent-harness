@@ -2,6 +2,7 @@ package harness
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -99,9 +100,28 @@ func TestNamedAccountPasswordLifecycle(t *testing.T) {
 	d.request("POST", "access/setup", reset, login, 200)
 }
 
+func TestPasswordClientIP(t *testing.T) {
+	t.Setenv("JAGENT_TRUSTED_PROXY_IP", "192.0.2.1")
+	g := &newAuthFixture(t).s.passwords
+	r := httptest.NewRequest("POST", "/access/login", nil)
+	r.Header.Set("X-Real-IP", "2001:db8::1")
+	r.RemoteAddr = "192.0.2.2:1234"
+	if got := g.clientIP(r); got != "192.0.2.2" {
+		t.Fatal("accepted untrusted client header", got)
+	}
+	r.RemoteAddr = "192.0.2.1:1234"
+	if got := g.clientIP(r); got != "2001:db8::1" {
+		t.Fatal("lost client IP", got)
+	}
+	r.Header.Add("X-Real-IP", "192.0.2.3")
+	if got := g.clientIP(r); got != "192.0.2.1" {
+		t.Fatal("accepted ambiguous header", got)
+	}
+}
+
 func TestPasswordLimits(t *testing.T) {
 	s := newAuthFixture(t).s
-	const addr = "127.0.0.1:3456"
+	const addr = "127.0.0.1"
 	for range 10 {
 		if s.acquirePassword(t.Context(), addr, "alice") != nil {
 			t.Fatal("early rate limit")

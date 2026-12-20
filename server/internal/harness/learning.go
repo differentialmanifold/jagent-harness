@@ -60,6 +60,12 @@ func (s *Server) learningTx(ctx context.Context, owner string, r receipt, fn fun
 	})
 }
 
+// Only terminal transactions clear ownership. A Dream batch that leaves the
+// job running must never be replayed after an uncertain commit.
+func (s *Server) finishLearning(ctx context.Context, owner string, r receipt, fn func(*sql.Tx) error) error {
+	return persistResult(ctx, func() error { return s.learningTx(ctx, owner, r, fn) })
+}
+
 // Record failure and the earliest retry together, using completion time.
 func (s *Server) recordLearningFailure(ctx context.Context, owner string, r receipt, cause error, at time.Time) error {
 	r.ReviewOutcome = "failed"
@@ -70,7 +76,7 @@ func (s *Server) recordLearningFailure(ctx context.Context, owner string, r rece
 	} else if errors.As(cause, &bad) && bad.Status == 400 {
 		r.ReviewOutcome = "invalid_submission"
 	}
-	return s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
+	return s.finishLearning(ctx, owner, r, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',worker_id='',error=$1,body=$4 WHERE owner=$2 AND id=$3 AND status='RUNNING'", cause.Error(), owner, r.ID, jsonString(r))
 		if err == nil && r.Source == dreamSource {
 			return schedule.RetryDream(ctx, tx, owner, r.ID, at)
@@ -97,9 +103,7 @@ func (s *Server) startLearning(ctx context.Context, owner string, r receipt) err
 		release()
 		return err
 	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.startWorker(func() {
 		defer release()
 		var err error
 		if r.Source == dreamSource {
@@ -108,14 +112,13 @@ func (s *Server) startLearning(ctx context.Context, owner string, r receipt) err
 			_, err = s.review(reviewCtx, owner, r)
 		}
 
-		if err != nil {
+		if err != nil && !errors.Is(err, errExpired) {
 			if saveErr := s.recordLearningFailure(ctx, owner, r, err, time.Now()); saveErr != nil && ctx.Err() == nil {
 				log.Printf("record learning failure: %v", saveErr)
 			}
 		}
-		s.signal("personal-work")
 		s.signal(key(owner, "session", r.Session))
-	}()
+	})
 	return nil
 }
 
@@ -187,7 +190,7 @@ func (s *Server) finishReview(ctx context.Context, owner, target string, r recei
 
 	answer := "No durable change needed."
 	r.ReviewOutcome = "no_change"
-	err := s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
+	err := s.finishLearning(ctx, owner, r, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2", owner, target); err != nil {
 			return err
 		}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	"github.com/larksuite/oapi-sdk-go/v3/channel"
+	"github.com/larksuite/oapi-sdk-go/v3/channel/outbound"
 	"github.com/larksuite/oapi-sdk-go/v3/channel/types"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/scene/registration"
@@ -34,7 +36,6 @@ type feishuConnection struct {
 	status, problem, url, code string
 	expires                    int64
 	reactionWarning            bool
-	channel                    types.Channel
 	api                        *lark.Client
 }
 type feishuService struct {
@@ -126,7 +127,6 @@ func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfi
 	}
 	api := lark.NewClient(v.AppID, v.Secret, lark.WithOpenBaseUrl(domain))
 	ch := channel.NewChannel(api, newFeishuSocket(v.AppID, v.Secret, domain))
-	c.channel = ch
 	c.api = api
 	change := func(fn func()) {
 		f.mu.Lock()
@@ -300,8 +300,35 @@ func inheritReply(ctx context.Context, tx *sql.Tx, owner, parent, id string) err
 	_, err := tx.ExecContext(ctx, "INSERT INTO harness_reply_target(owner,id,app,recipient) SELECT owner,$1,app,recipient FROM harness_reply_target WHERE owner=$2 AND id=$3 ON CONFLICT DO NOTHING", id, owner, parent)
 	return err
 }
+
+// A send can succeed just before the owner loses its database connection.
+// Use the same Feishu UUID for each chunk on every retry and replica.
+func (c *feishuConnection) sendReply(owner, run, recipient, text string) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+	defer cancel()
+	kind, err := outbound.DetectReceiveIdType(recipient)
+	if err != nil {
+		return err
+	}
+	index := 0
+	for chunk := range slices.Chunk([]rune(text), 3500) {
+		id := store.Hash(key(owner, run, fmt.Sprint(index)))[:32]
+		body := im.NewCreateMessageReqBodyBuilder().ReceiveId(recipient).MsgType("text").
+			Content(jsonString(obj{"text": string(chunk)})).Uuid(id).Build()
+		resp, err := c.api.Im.V1.Message.Create(ctx, im.NewCreateMessageReqBuilder().ReceiveIdType(string(kind)).Body(body).Build())
+		if err != nil {
+			return err
+		}
+		if !resp.Success() {
+			return fmt.Errorf("Feishu send failed: %d", resp.Code)
+		}
+		index++
+	}
+	return nil
+}
+
 func (f *feishuService) deliver(ctx context.Context) error {
-	rows, err := f.s.db.QueryContext(ctx, `SELECT t.owner,i.agent,t.id,t.app,t.recipient,t.attempts,i.answer,i.error FROM harness_reply_target t JOIN harness_inbox i ON i.owner=t.owner AND i.run=t.id JOIN harness_users u ON u.id=t.owner AND u.active WHERE i.status IN ('DONE','FAILED') AND i.source NOT IN ('AGENT','LEARNING') AND NOT t.delivered AND t.attempts<5 AND t.next_at<=$1 ORDER BY t.next_at,t.owner,t.id LIMIT 32`, now())
+	rows, err := f.s.db.QueryContext(ctx, `SELECT t.owner,i.agent,t.id,t.app,t.recipient,t.attempts,i.answer,i.error FROM harness_reply_target t JOIN harness_inbox i ON i.owner=t.owner AND i.run=t.id JOIN harness_users u ON u.id=t.owner AND u.active WHERE i.status IN ('DONE','FAILED') AND i.source!='AGENT' AND NOT t.delivered AND t.attempts<5 AND t.next_at<=$1 ORDER BY t.next_at,t.owner,t.id LIMIT 32`, now())
 	if err != nil {
 		return err
 	}
@@ -340,7 +367,6 @@ func (f *feishuService) deliver(ctx context.Context) error {
 			continue
 		}
 		match := c.config.AppID == i.app && c.config.Recipient == i.recipient
-		transport := c.channel
 		f.mu.Unlock()
 		message := strings.TrimSpace(i.answer + "\n" + i.problem)
 		var deliveryErr error
@@ -348,13 +374,7 @@ func (f *feishuService) deliver(ctx context.Context) error {
 		if !match {
 			issue = "The linked Feishu account changed. The reply is available in the Console."
 		} else if message != "" {
-			call, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-			result, err := transport.Send(call, &types.SendInput{ReceiveID: i.recipient, Text: message})
-			cancel()
-			deliveryErr = err
-			if err == nil && result != nil {
-				deliveryErr = result.Error
-			}
+			deliveryErr = c.sendReply(i.k.owner, i.id, i.recipient, message)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

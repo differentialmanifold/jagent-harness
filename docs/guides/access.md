@@ -54,6 +54,8 @@ Host the Console and `/api/` under one public origin. Preserve cookies and the o
 
 At the public ingress, overwrite `X-Forwarded-Proto` with the browser-facing scheme (`http` or `https`). Only the ingress should be able to reach the Harness or any intermediate Console relay in this deployment. The Harness uses a single valid header value, falling back to the connection's TLS state when the header is missing or ambiguous.
 
+Password attempt limits are shared across replicas. By default, the Harness counts attempts by username and by the connecting IP. If a single reverse proxy connects directly to the Harness, set `JAGENT_TRUSTED_PROXY_IP` to that proxy’s IP on each replica and configure it to overwrite `X-Real-IP` with the client’s IP. Only set this when the proxy controls that header. Missing, malformed or repeated values fall back to the connecting IP.
+
 On the new computer, [install the matching CLI](../../QUICK_START.md#use-a-remote-harness) and run the following in an interactive terminal.
 
 ```sh

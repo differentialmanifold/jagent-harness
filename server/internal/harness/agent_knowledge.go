@@ -345,7 +345,7 @@ func (s *Server) agentKnowledgeRoutes() {
 		return obj{"id": id}, err
 	})
 	s.personalRoute("GET "+base+"/reviews", func(c *request, p agentProfile) (any, error) {
-		rows, err := s.db.QueryContext(c.Context(), "SELECT i.body,i.status,i.answer,i.error FROM harness_inbox i LEFT JOIN harness_review_chats rv ON rv.owner=i.owner AND rv.session=i.session WHERE i.owner=$1 AND ((i.source='LEARNING' AND i.agent=$2) OR (i.source='KNOWLEDGE_REVIEW' AND rv.agent=$2)) ORDER BY i.created DESC LIMIT 10", c.id(), p.ID)
+		rows, err := s.db.QueryContext(c.Context(), "SELECT i.body,i.status,i.answer,i.error FROM harness_inbox i JOIN harness_review_chats rv ON rv.owner=i.owner AND rv.session=i.session WHERE i.owner=$1 AND i.source='KNOWLEDGE_REVIEW' AND rv.agent=$2 ORDER BY i.created DESC LIMIT 10", c.id(), p.ID)
 		if err != nil {
 			return nil, err
 		}

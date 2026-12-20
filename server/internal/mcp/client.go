@@ -77,11 +77,12 @@ type Tool struct {
 	Schema      map[string]any `json:"inputSchema"`
 }
 type Client struct {
-	Config Config
-	client *http.Client
-	seq    atomic.Uint64
-	mu     sync.Mutex
-	tools  []Tool
+	Config  Config
+	client  *http.Client
+	seq     atomic.Uint64
+	mu      sync.Mutex
+	tools   []Tool
+	expires time.Time
 }
 
 func New(config Config) *Client {
@@ -204,13 +205,16 @@ func (c *Client) KnownTools() []Tool {
 		return nil
 	}
 	defer c.mu.Unlock()
+	if !time.Now().Before(c.expires) {
+		return nil
+	}
 	return slices.Clone(c.tools)
 }
 
 func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.tools != nil {
+	if time.Now().Before(c.expires) {
 		return Version, c.tools, nil
 	}
 	var cursor string
@@ -247,6 +251,7 @@ func (c *Client) Discover(ctx context.Context) (string, []Tool, error) {
 		seen[cursor] = true
 	}
 	c.tools = tools
+	c.expires = time.Now().Add(time.Minute)
 	return Version, tools, nil
 }
 func (c *Client) Call(ctx context.Context, name string, args map[string]any) (json.RawMessage, error) {

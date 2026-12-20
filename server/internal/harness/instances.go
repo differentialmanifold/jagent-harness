@@ -140,6 +140,27 @@ func checkHeartbeat(row *sql.Row) error {
 	return nil
 }
 
+// Retry only the final database transaction. Each attempt checks ownership
+// again, so an ambiguous commit cannot execute the model or tools twice.
+func persistResult(ctx context.Context, save func() error) error {
+	// Give a database outage one heartbeat lifetime. If heartbeats still
+	// work but this result keeps failing, let the caller record a failure.
+	deadline := time.Now().Add(instanceTTL)
+	for delay := 200 * time.Millisecond; ; delay = min(5*time.Second, 2*delay) {
+		err := save()
+		var p *problem
+		if err == nil || errors.As(err, &p) || errors.Is(err, sql.ErrNoRows) || ctx.Err() != nil || time.Now().After(deadline) {
+			return err
+		}
+		log.Printf("saving result failed, retrying in %v: %v", delay, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
 // Serialize model commits with recovery. Never hold a transaction while
 // waiting for a model or tool. Callbacks from the device use its own claim.
 func (s *Server) runTx(ctx context.Context, owner string, j job, fn func(*sql.Tx) error) error {
@@ -265,8 +286,6 @@ func (s *Server) recoverDecision(ctx context.Context, owner, id, old string) err
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET run=$1,body=$2,status='PENDING',error='' WHERE owner=$3 AND id=$4", r.Run, jsonString(r), owner, r.ID)
 			return err
-		case "LEARNING":
-			return nil
 		}
 		return enqueue(ctx, tx, owner, receipt{Parent: r.Run, ID: "recovery_" + r.Run, Agent: r.Agent, Session: r.Session, Model: r.Model, Source: "RECOVERY", Text: "The previous decision was interrupted. Inspect the saved results and any existing Project runs before resuming the goal."})
 	})

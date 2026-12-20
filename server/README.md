@@ -42,9 +42,13 @@ Use SQLite for a single process or a shared PostgreSQL database for multiple rep
 Start identical replicas behind a load balancer. Send client, Runner and Feishu settings requests to any replica. Each process generates a new `instanceId` at startup. You can add, remove or replace replicas without assigning IDs or changing routes.
 
 - Each process updates one heartbeat every 10 seconds. Replicas check for expired instances at startup and every 15 seconds. After 30 seconds without a heartbeat, the instance loses ownership. A process that cannot renew in time stops serving. An orderly shutdown retires its ID after local workers stop.
+- `JAGENT_MAX_CONCURRENT_RUNS` sets the number of slots per replica (positive integer, default `128`). Agent decisions and server-side Project runs share these slots. The Harness takes up to 32 items per database batch and immediately fetches another batch while slots remain. Excess work waits in the database.
+- Direct and Feishu chats go first when a slot opens. Messages in each conversation stay in order. Other Agent decisions and Projects follow in arrival order, then Review and Dream. Running work continues uninterrupted. Recovery and context repair can proceed even when all slots are busy. Runner tools execute on the device.
+- Workers retry failed result writes without repeating model or tool calls. If a queued chat refers to a removed or disabled model, that message fails and other chats continue.
 - A survivor marks unfinished server runs `INTERRUPTED`, releases reservations and notifies the requesting Agent. JAgent checks prior progress before resuming. Context repair resumes from a checkpoint. Review and Dream return to the queue. Claimed device jobs stay with the Runner and its [local journal](../sdk/node/README.md).
 - One replica manages [Feishu](../docs/guides/feishu.md) sockets and delivery. Another automatically restores enabled connections after it leaves. All replicas need outbound Feishu access if you use this channel.
-- Replicas check for cross-instance cancellations and events every half second. Scheduled work and recovery use batches of up to 32 per queue.
+- Replicas with active work or listeners check for cross-instance cancellations and events every half second. Scheduled work and recovery use batches of up to 32 per queue.
+- Behind a reverse proxy, configure [client addresses for login limits](../docs/guides/access.md#remote-harness-and-frontend-local-runner).
 
 To exercise three independent connection pools, set `JAGENT_TEST_POSTGRES_URL` to a test database and run `go test -race -run TestReplicas ./internal/harness` from `server/`. The test creates and drops its own schema.
 

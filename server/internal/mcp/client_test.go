@@ -67,6 +67,31 @@ func TestStatelessHTTPAndPagination(t *testing.T) {
 	}
 }
 
+func TestToolCacheExpires(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ ID int }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"resultType":"complete","tools":[{"name":"tool%d","inputSchema":{"type":"object"}}]}}`, req.ID, req.ID)
+	}))
+	defer server.Close()
+	c := New(Config{URL: server.URL, Connect: 5, Timeout: 5})
+	for _, want := range []string{"tool1", "tool1", "tool2"} {
+		if want == "tool2" {
+			c.expires = time.Now().Add(-time.Second)
+			if c.KnownTools() != nil {
+				t.Fatal("expired tools still advertised")
+			}
+		}
+		_, tools, err := c.Discover(t.Context())
+		if err != nil || len(tools) != 1 || tools[0].Name != want {
+			t.Fatal(want, tools, err)
+		}
+	}
+}
+
 func TestMCPKeepsProgressingResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

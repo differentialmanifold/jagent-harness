@@ -57,7 +57,7 @@ The Harness stores the original files. Before executing local tools, the Runner 
 
 ## Link a Skill to MCP
 
-Use an [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) Streamable HTTP endpoint. The Harness sends self-contained `tools/list` and `tools/call` requests. Servers that require an initialization handshake or a session ID are unsupported.
+Use an [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) Streamable HTTP endpoint. The Harness sends self-contained `tools/list` and `tools/call` requests. Servers that require an initialization handshake or a session ID are unsupported. Each Harness replica caches the tool list for one minute and refreshes it on the next use after expiry.
 
 In **MCP servers**, configure a server with **Load with skill**. Replace the example URL. Only the built-in `local` account can use Harness environment variables such as `${MERCHANT_MCP_TOKEN}` in headers. For other accounts, enter the token directly in the Console. Omit `headers` for a service without authentication.
 

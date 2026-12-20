@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net"
+	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -30,14 +32,29 @@ func username(raw string, local bool) (string, error) {
 
 // Bound memory-heavy password verification locally. Count attempts across
 // replicas in the same transaction, rolling back both counters on denial.
-type passwordGuard struct{ active atomic.Int32 }
+type passwordGuard struct {
+	active atomic.Int32
+	proxy  netip.Addr
+}
 
-func (s *Server) acquirePassword(ctx context.Context, addr, name string) error {
+// Only an explicitly trusted direct peer can supply the client address.
+func (g *passwordGuard) clientIP(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if g.proxy.IsValid() && host == g.proxy.String() {
+		if values := r.Header.Values("X-Real-IP"); len(values) == 1 {
+			if ip, err := netip.ParseAddr(values[0]); err == nil && ip.Zone() == "" {
+				return ip.Unmap().String()
+			}
+		}
+	}
+	return host
+}
+
+func (s *Server) acquirePassword(ctx context.Context, host, name string) error {
 	if s.passwords.active.Add(1) > 4 {
 		s.passwords.release()
 		return tooManyPasswords()
 	}
-	host, _, _ := net.SplitHostPort(addr)
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		at := now()
 		for _, item := range []struct {
@@ -111,7 +128,7 @@ func (s *Server) registerAccount(c *request) (any, error) {
 	if err := validatePassword(b.Password); err != nil {
 		return nil, err
 	}
-	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+	if err := s.acquirePassword(c.Context(), s.passwords.clientIP(c.Request), name); err != nil {
 		return nil, err
 	}
 	defer s.passwords.release()
@@ -131,7 +148,7 @@ func (s *Server) login(c *request) (any, error) {
 	if !usernamePattern.MatchString(name) || len(b.Password) > 1024 {
 		return nil, denied()
 	}
-	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+	if err := s.acquirePassword(c.Context(), s.passwords.clientIP(c.Request), name); err != nil {
 		return nil, err
 	}
 	defer s.passwords.release()
@@ -174,7 +191,7 @@ func (s *Server) updatePassword(c *request) (any, error) {
 	if err := validatePassword(b.Password); err != nil {
 		return nil, err
 	}
-	if err := s.acquirePassword(c.Context(), c.RemoteAddr, name); err != nil {
+	if err := s.acquirePassword(c.Context(), s.passwords.clientIP(c.Request), name); err != nil {
 		return nil, err
 	}
 	defer s.passwords.release()
