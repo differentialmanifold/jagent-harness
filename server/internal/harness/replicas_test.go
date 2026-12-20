@@ -273,6 +273,46 @@ func TestReplicas(t *testing.T) {
 	}
 }
 
+func TestRestartReleasesDelegationsAndNotifiesRequester(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Server{db: db, worker: "replacement"}
+	for _, tc := range []struct{ run, agent, source string }{
+		{"project", "", "PROJECT"}, {"peer", "assistant", "AGENT_REPLY"},
+	} {
+		j := job{Agent: tc.agent, Request: submission{Run: tc.run, Session: "work-" + tc.run}}
+		if _, err := db.ExecContext(ctx, `INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id)
+			VALUES('local',$1,$2,'','RUNNING',false,$3,'','[]',0,$4)`, tc.run, j.Request.Session, jsonString(j), s.worker); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO harness_delegations(owner,run,agent,conversation,task,read_only)
+			VALUES('local',$1,'requester','origin','task',false)`, tc.run); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := s.interruptAbandoned(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := getReceipt(ctx, db, "local", "result_"+tc.run)
+		if err != nil || r.Session != "origin" || r.Agent != "requester" || r.Source != tc.source || r.Task != "task" || !strings.Contains(r.Text, "INTERRUPTED") {
+			t.Fatalf("missing interruption callback for %s: %+v, %v", tc.run, r, err)
+		}
+		events, _, err := s.events(ctx, "local", j.Request.Session, tc.run, 0)
+		if err != nil || len(events) != 1 || events[0].Type != "agent_error" {
+			t.Fatalf("unexpected terminal events: %+v, %v", events, err)
+		}
+	}
+	var reservations, callbacks int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*),(SELECT COUNT(*) FROM harness_inbox) FROM harness_delegations").Scan(&reservations, &callbacks); err != nil || reservations != 0 || callbacks != 2 {
+		t.Fatalf("reservations %d, callbacks %d: %v", reservations, callbacks, err)
+	}
+}
+
 func TestDueTasksBatch(t *testing.T) {
 	ctx := t.Context()
 	db, err := store.Open(ctx, "sqlite::memory:")

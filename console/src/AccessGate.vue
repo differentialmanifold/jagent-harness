@@ -1,7 +1,7 @@
 <template>
   <div class="access-root">
     <div v-if="insecure" class="transport-notice" role="status">HTTP sends credentials and messages unencrypted. Use HTTPS for remote access.</div>
-    <App v-if="ready" :key="user?.userId" />
+    <WorkspaceApp v-if="ready" :key="user?.userId" />
     <main v-else class="access-welcome">
       <section>
         <strong>JAgentHarness</strong>
@@ -47,7 +47,6 @@
 import { onMounted, onUnmounted, provide, ref } from 'vue'
 import { accessStatus, post, type Account } from './api/access.ts'
 import { errorText } from './api/http.ts'
-import App from './App.vue'
 import PasswordForm from './components/PasswordForm.vue'
 import { setStorageUser } from './utils/storage.ts'
 
@@ -139,6 +138,31 @@ async function login() {
 onMounted(() => refresh())
 onUnmounted(() => { disposed = true; cancel() })
 </script>
+
+<style>
+:root {
+  color: #18212f;
+  background: #eef1f5;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --el-color-primary: #1f6feb;
+  --el-border-radius-base: 6px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+</style>
 
 <style scoped>
 .access-root { height: 100%; display: flex; flex-direction: column; }

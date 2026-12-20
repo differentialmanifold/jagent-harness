@@ -18,7 +18,10 @@ Use **Projects** when you want to direct the work yourself. For planning and fol
 ## Work with conversations
 
 - Create separate conversations for separate lines of work. They share the project workspace and configuration, but not conversation history.
-- Use the conversation menu to rename or delete a chat. Switch between conversations to inspect messages and tool output; independent conversations can run concurrently.
+- On narrow screens, tap **Projects** with the project count beside **Add new project** to show the list. Selecting a chat closes the list. Use the conversation menu to rename or delete a chat.
+- Switch between conversations to inspect messages and tool output. Independent conversations can run concurrently. Open **Worked for…** or **View work** above a completed reply to inspect tool details. **ERR** indicates failure. **UNKNOWN** means the Runner could not confirm the outcome. Check the actual files or process before trying again.
+- Send a follow-up during a run to queue it. If the run ends before the Agent receives the follow-up, the open Console puts its text above any newer draft and restores images up to the attachment limits. Review the draft before sending. Reloading the page clears local drafts.
+- During a connection loss, wait for **Connecting to conversation…** to clear. The Console catches up on saved events without sending your message again.
 - Stop a running conversation from Chat when you need to intervene. Closing the browser does not cancel accepted work. Inspect local effects after interruption before repeating commands.
 - Concurrent project chats can modify the same files. Give them independent directories when writes should not overlap; worktrees are not created automatically.
 
@@ -29,7 +32,7 @@ By default, each tool can return up to 128 KiB of text inline. Larger results in
 | To inspect | Use |
 | --- | --- |
 | A file on the device | `grep` for a keyword, then `read` for nearby lines. Results include the path, line and one-based UTF-8 byte column. |
-| A saved output | `tool_output` with a literal `query` or byte `offset` and `limit`. Continue at `nextOffset`. |
+| A saved output | `tool_output` with a literal `query` or byte `offset` and `limit`. Continue at `nextOffset`. The Runner reports offsets in the original bytes even if it displays invalid UTF-8 as replacement characters. |
 | Messages in an Agent’s Project | `projects inspect` with a case-insensitive literal `query`. Refine the phrase if `truncated` is true. Omit `query` and pass `beforeMessageId` to page through history. |
 
 `grep` returns 10 matching lines by default, up to 20, with an excerpt of up to 512 bytes around each first match. To count matching lines exactly, run `rg -c -F 'requestId=abc123' service.log` on the original file. A message search returns up to 10 matching messages.

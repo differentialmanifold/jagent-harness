@@ -1,47 +1,44 @@
 import type { SessionState } from '../chat/session.ts'
-import type { Session, AgentEvent, PendingInput, Metadata, ImageAttachment, Message } from '../types.ts'
+import type { Session, PendingInput, Metadata, ImageAttachment, Message } from '../types.ts'
 import {
   normalizePendingInput,
   removePendingInputs,
   restoreDraft,
-  createInputId,
-  normalizeUsage,
   createSessionRuntimeState,
-  clearStopFallback,
   cancelRuntimeInputSubmission
 } from '../chat/session.ts'
 import {
   cancelDeltaFlush,
   markMessagesChanged,
   appendLocalErrorMessage,
-  waitForBrowserPaint,
   resetTransientRunState
 } from '../chat/messages.ts'
-import {
-  replayTimelineEvents,
-  handleAgentEvent
-} from '../chat/events.ts'
 
 import { retryInput } from '../utils/failedTurn.ts'
-import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { clientId } from '../utils/clientId.ts'
+import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { errorText, request } from '../api/http.ts'
 import { toImageRequest } from '../utils/images.ts'
 import { addDraftImages, removeDraftImage } from '../chat/attachments.ts'
 import { createSessionObserver } from '../chat/observer.ts'
 import { useProjectDirectory } from './useProjectDirectory.ts'
 
-export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } = {}) {
+export function useAgentHarness({ autoStart = true, active = ref(true), originDeviceId = ref('') } = {}) {
   const sessions = ref<Session[]>([])
   const currentSession = ref<Session | null>(null)
   const sessionRuntimeStates = reactive(new Map<string, SessionState>())
   const emptySessionState = reactive(createSessionRuntimeState(''))
   const provider = ref<Metadata | null>(null)
+  const observers = new Map<string, ReturnType<typeof createSessionObserver>>()
   let sessionSelectionVersion = 0
+  let directoryVersion = 0
+  let disposed = false
 
   const currentRuntimeState = computed(() => {
     const sessionId = currentSession.value?.sessionId
     return sessionId ? runtimeState(sessionId) : emptySessionState
   })
+  const historyReady = computed(() => currentRuntimeState.value.historyReady)
   const messages = computed(() => currentRuntimeState.value.messages)
   const draft = computed({
     get: () => currentRuntimeState.value.draft,
@@ -66,20 +63,19 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   const directory = useProjectDirectory({
     originDeviceId,
     currentSession, sessions, anyRunning, loadSessions,
-    selectSession, clearSelection, isRunning: id => runtimeState(id).running, forgetSession: id => sessionRuntimeStates.delete(id),
+    selectSession, clearSelection, isRunning: id => !!sessionRuntimeStates.get(id)?.running, forgetSession,
   })
-  const { loadDevices, firstVisibleSession, currentProjectLabel, shouldAutoNameChat, renameChatFromPrompt, ...projectControls } = directory
+  const { firstVisibleSession, currentProjectLabel, shouldAutoNameChat, renameChatFromPrompt, ...projectControls } = directory
 
   const statusText = computed(() => {
     if (!currentSession.value) return 'Create or select a session to begin'
     const state = currentRuntimeState.value
-    const runningTool = state.messages.find((message) => message.role === 'tool' && message.running)
-    const thinking = state.messages.find((message) => message.role === 'assistant' && message.thinking)
+    if (!state.historyReady) return 'Connecting to conversation…'
+    const runningTool = state.messages.findLast((message) => message.role === 'tool' && message.running)
+    const thinking = state.messages.findLast((message) => message.role === 'assistant' && message.thinking)
     const pendingCount = state.pendingInputs.length
     const prefix = state.stopping
       ? 'Stopping agent run'
-      : state.finishing
-        ? 'Finishing agent run'
       : state.running && !state.stopReady
         ? 'Starting agent run'
       : runningTool
@@ -87,18 +83,20 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
       : thinking
         ? 'Agent is thinking'
       : state.running
-        ? 'Agent loop is streaming events'
-        : `${state.messages.length} messages`
+        ? 'Working on your request…'
+        : `${state.messages.length} ${state.messages.length === 1 ? 'message' : 'messages'}`
     const pendingLabel = pendingCount > 0 ? ` | ${pendingCount} queued` : ''
     return `${prefix}${pendingLabel} | ${currentProjectLabel(currentSession.value.workspacePath)}`
   })
-  const observer = createSessionObserver({ onMissing: invalidateSession })
   let refreshTimer: number, refreshing = false
   onMounted(() => {
     if (!autoStart) return
-    bootstrap()
+    watch(active, visible => {
+      if (visible) void bootstrap().catch(error => console.warn('Could not open Projects', errorText(error)))
+      else releaseInactiveMessageHistory()
+    }, { immediate: true })
     refreshTimer = window.setInterval(async () => {
-      if (refreshing || document.hidden) return
+      if (!active.value || refreshing || document.hidden) return
       refreshing = true
       try { await loadSessions() } catch (error) { console.debug('Project refresh deferred', errorText(error)) }
       finally { refreshing = false }
@@ -106,62 +104,77 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   })
   onBeforeUnmount(() => {
     window.clearInterval(refreshTimer)
-    observer.stop()
+    disposed = true
+    for (const observer of observers.values()) observer.stop()
     for (const state of sessionRuntimeStates.values()) {
-      clearStopFallback(state)
       cancelDeltaFlush(state)
       cancelRuntimeInputSubmission(state)
-      if (state.streamController) {
-        state.streamController.abort()
-      }
     }
   })
 
   async function bootstrap() {
-    await Promise.all([loadProvider(), loadSessions(), loadDevices()])
-    const first = firstVisibleSession()
-    if (!currentSession.value && first) {
-      await selectSession(first.sessionId)
-    }
+    const version = sessionSelectionVersion
+    void loadProvider().catch(error => console.warn('Could not load model settings', errorText(error)))
+    await loadSessions()
+    if (!active.value || disposed || version !== sessionSelectionVersion) return
+    const session = currentSession.value || firstVisibleSession()
+    if (session) await selectSession(session.sessionId)
   }
   async function loadProvider() {
     provider.value = await request('/api/v1/providers')
   }
 
   async function loadSessions() {
+    const version = ++directoryVersion
     const rows = await request<Session[]>('/api/v1/sessions?ownerAgentId=*')
+    if (disposed || version !== directoryVersion) return
     sessions.value = rows
-    if (currentSession.value && !rows.some(row => row.sessionId === currentSession.value?.sessionId)) {
-      invalidateSession(currentSession.value.sessionId)
+    if (currentSession.value) {
+      const current = rows.find(row => row.sessionId === currentSession.value?.sessionId)
+      if (current) currentSession.value = current
+      else invalidateSession(currentSession.value.sessionId)
     }
   }
+
   function clearSelection() {
-    observer.stop()
     ++sessionSelectionVersion
     currentSession.value = null
+    releaseInactiveMessageHistory()
   }
 
   async function selectSession(id: string) {
-    const selectionVersion = ++sessionSelectionVersion
+    const version = ++sessionSelectionVersion
+    if (!sessions.value.some(row => row.sessionId === id)) await loadSessions()
+    if (disposed || version !== sessionSelectionVersion) return
+    const session = sessions.value.find(row => row.sessionId === id)
+    if (!session) return
+    currentSession.value = session
+    releaseInactiveMessageHistory()
+    if (observers.has(id)) return
     const state = runtimeState(id)
-    const details = await request<{ session: Session; events: AgentEvent[]; latestUsage?: Metadata }>('/api/v1/sessions/detail', {
-      method: 'POST',
-      body: JSON.stringify({ sessionId: id })
+    const observer = createSessionObserver({
+      onMissing: invalidateSession,
+      onIdle: () => releaseIfInactive(state),
     })
-    if (selectionVersion !== sessionSelectionVersion) return
-    currentSession.value = details.session
-    state.contextUsage = normalizeUsage(details.latestUsage)
-    if (!state.running) {
-      replayTimelineEvents(details.events || [], state)
-    }
-    releaseInactiveMessageHistory(id)
+    observers.set(id, observer)
     observer.observe(state)
   }
 
-  function invalidateSession(sessionId: string) {
-    if (currentSession.value?.sessionId !== sessionId) return
-    clearSelection()
-    sessions.value = sessions.value.filter(row => row.sessionId !== sessionId)
+  function forgetSession(id: string) {
+    observers.get(id)?.stop()
+    observers.delete(id)
+    const state = sessionRuntimeStates.get(id)
+    if (state) {
+      cancelDeltaFlush(state)
+      cancelRuntimeInputSubmission(state)
+      sessionRuntimeStates.delete(id)
+    }
+  }
+
+  function invalidateSession(id: string) {
+    forgetSession(id)
+    if (currentSession.value?.sessionId === id) clearSelection()
+    sessions.value = sessions.value.filter(row => row.sessionId !== id)
   }
 
   async function retryMessage(failure: Message) {
@@ -174,8 +187,8 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
   async function sendMessage(override: { content: string; images: ImageAttachment[] } | null = null) {
     if (!currentSession.value) return
     const sessionId = currentSession.value.sessionId
-    const chatEndpoint = '/api/v1/chat'
     const state = runtimeState(sessionId)
+    if (!state.historyReady || state.addingImages) return
     const content = override ? override.content : state.draft
     const images = override ? override.images : state.draftImages.slice()
     if (!content.trim() && images.length === 0) return
@@ -183,6 +196,7 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
       await submitRuntimeInput(content, images, state)
       return
     }
+    const runId = `run_${clientId()}`
     const autoName = shouldAutoNameChat(currentSession.value, state.messages)
     if (!override) {
       state.draft = ''
@@ -192,59 +206,43 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     state.running = true
     state.stopping = false
     state.stopReady = false
-    state.stopRequested = false
-    state.finishing = false
     resetTransientRunState(state)
-    state.activeRunId = null
-    state.streamController = markRaw(new AbortController())
-    state.pendingUserMessageId = `local-user:${crypto.randomUUID()}`
+    const messageId = `local-user:${runId}`
+    state.activeRunId = runId
+    state.pendingUserMessageId = messageId
     state.messages.push({
-      messageId: state.pendingUserMessageId,
-      sessionId, role: 'user', content, images,
+      messageId, runId, sessionId, role: 'user', content, images,
       createdAt: new Date().toISOString()
     })
     markMessagesChanged(state)
-    // Naming must not delay sending or displaying the first message.
     if (autoName) void renameChatFromPrompt(sessionId, content, images)
-    let requestAccepted = false
+    // The session subscription owns the entire timeline, including other
+    // clients' runs. Its terminal event can arrive before this receipt.
     try {
-      await streamRequest(
-        chatEndpoint,
-        {
-          sessionId,
-          runId: `run_${crypto.randomUUID()}`,
-          modelId: state.modelId || null,
+      await request('/api/v1/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'respond-async' },
+        body: JSON.stringify({
+          sessionId, runId, modelId: state.modelId || null,
           messages: [{ role: 'user', content, images: toImageRequest(images) }]
-        },
-        state,
-        () => { requestAccepted = true }
-      )
-      await loadSessions()
+        })
+      })
+      if (state.activeRunId === runId) state.stopReady = true
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError' && state.stopRequested)) {
-        if (!requestAccepted) {
-          const index = state.messages.findIndex(message => message.messageId === state.pendingUserMessageId)
-          if (index >= 0) state.messages.splice(index, 1)
-          if (!override) restoreDraft(state, content, images)
-        }
-        appendLocalErrorMessage(state, errorText(error), error instanceof Error && 'runDurationMillis' in error ? Number(error.runDurationMillis) : undefined)
+      // A lost acknowledgement can follow a successful agent_start.
+      if (state.runStartTimes.has(runId)) return
+      const index = state.messages.findIndex(message => message.messageId === messageId)
+      if (index < 0) return
+      state.messages.splice(index, 1)
+      if (state.pendingUserMessageId === messageId) state.pendingUserMessageId = null
+      if (state.activeRunId === runId) {
+        state.activeRunId = null
+        state.running = false
+        state.stopReady = false
       }
-    } finally {
-      state.pendingUserMessageId = null
-      clearStopFallback(state)
-      cancelRuntimeInputSubmission(state)
-      state.pendingInputs.splice(0)
-      state.streamController = null
-      state.stopRequested = false
-      state.stopping = false
-      state.stopReady = false
-      state.running = false
-      state.finishing = false
-      state.activeRunId = null
-      state.runStartTimes.clear()
-      if (currentSession.value?.sessionId !== state.sessionId) {
-        releaseMessageHistory(state)
-      }
+      if (!override) restoreDraft(state, content, images)
+      appendLocalErrorMessage(state, errorText(error))
+      releaseIfInactive(state)
     }
   }
 
@@ -259,7 +257,7 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     const controller = markRaw(new AbortController())
     const requestImages = toImageRequest(images)
 
-    const inputId = createInputId()
+    const inputId = `input_${clientId()}`
     const input = {
       inputId,
       content,
@@ -283,7 +281,7 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
         signal: controller.signal
       })
       if (receipt.status === 'REJECTED' || receipt.status === 'CANCELLED') {
-        throw new Error('This run no longer accepts messages. Your message has been restored; send it as a new turn.')
+        throw new Error('This run no longer accepts messages. Your message is back in the draft.')
       }
       if (state.runtimeInputController !== controller || state.activeRunId !== runId) return
       const pending = state.pendingInputs.find((item) => item.inputId === inputId)
@@ -315,104 +313,29 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     if (!state.running || state.stopping || !state.stopReady || !state.activeRunId) return
     const runId = state.activeRunId
     state.stopping = true
-    state.stopRequested = true
-    cancelRuntimeInputSubmission(state)
-    state.stopFallbackTimer = window.setTimeout(() => {
-      if (state.streamController) {
-        state.streamController.abort()
-      }
-    }, 3000)
     try {
-      await request(`/api/v1/runs/${encodeURIComponent(runId)}/stop`, {
-        method: 'POST'
-      })
+      await request(`/api/v1/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST' })
     } catch (error) {
-      clearStopFallback(state)
-      state.stopRequested = false
+      if (state.activeRunId !== runId) return
       state.stopping = false
       appendLocalErrorMessage(state, `Failed to stop agent: ${errorText(error)}`)
     }
   }
 
-  async function streamRequest(url: string, body: { runId: string; sessionId: string; modelId: string | null; messages: Metadata[] }, state: SessionState, onAccepted = () => {}) {
-    state.responseReceived = false
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify(body),
-      signal: state.streamController?.signal
-    })
-    if (!response.ok || !response.body) {
-      const error = await response.json().catch(() => ({ message: response.statusText }))
-      throw new Error(error.message || response.statusText)
-    }
-    onAccepted()
-    state.activeRunId = body.runId
-    if (!state.activeRunId) {
-      throw new Error('Chat stream response is missing X-Run-Id')
-    }
-    state.stopReady = true
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      buffer = await consumeSseBuffer(buffer, state)
-    }
-    buffer += decoder.decode()
-    await consumeSseBuffer(`${buffer}\n\n`, state)
-    if (!state.responseReceived) throw new Error("Stream ended before the committed response; inspect session state before starting another run")
+  function releaseInactiveMessageHistory() {
+    for (const id of observers.keys()) releaseIfInactive(runtimeState(id))
   }
 
-  async function consumeSseBuffer(buffer: string, state: SessionState) {
-    const normalized = buffer.replace(/\r\n/g, '\n')
-    const blocks = normalized.split('\n\n')
-    const rest = blocks.pop() || ''
-    for (const block of blocks) {
-      await consumeSseBlock(block, state)
-    }
-    return rest
-  }
-
-  async function consumeSseBlock(block: string, state: SessionState) {
-    const lines = block.split('\n')
-    let eventName = 'message'
-    const data = []
-    for (const line of lines) {
-      if (line.startsWith('event:')) eventName = line.slice(6).trim()
-      if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
-    }
-    if (data.length === 0) return
-    const event = JSON.parse(data.join('\n'))
-    if (event.sessionId && event.sessionId !== state.sessionId) return
-    if (eventName === 'error') throw new Error(event.message || 'Agent request failed')
-    if (eventName === 'response') {
-      state.responseReceived = true
-      if (event.status !== 'COMPLETED' && event.status !== 'CANCELLED') appendLocalErrorMessage(state, `Run ${event.status}: ${event.answer || 'Inspect session state before retrying'}`)
-      return
-    }
-    const type = event.type || eventName
-    handleAgentEvent(eventName, event, state)
-    if (currentSession.value?.sessionId === state.sessionId && type === 'tool_execution_start') {
-      await waitForBrowserPaint()
-    }
-  }
-  function releaseInactiveMessageHistory(activeSessionId: string) {
-    for (const [sessionId, state] of sessionRuntimeStates.entries()) {
-      if (sessionId !== activeSessionId && !state.running) {
-        releaseMessageHistory(state)
-      }
-    }
-  }
-
-  function releaseMessageHistory(state: SessionState) {
+  function releaseIfInactive(state: SessionState) {
+    if (state.running || (active.value && currentSession.value?.sessionId === state.sessionId)) return
+    observers.get(state.sessionId)?.stop()
+    observers.delete(state.sessionId)
+    resetTransientRunState(state)
     state.messages.splice(0)
     state.turns.clear()
     state.runStartTimes.clear()
   }
+
   function runtimeState(sessionId: string) {
     if (!sessionRuntimeStates.has(sessionId)) {
       sessionRuntimeStates.set(sessionId, createSessionRuntimeState(sessionId))
@@ -423,6 +346,7 @@ export function useAgentHarness({ autoStart = true, originDeviceId = ref('') } =
     ...projectControls,
     sessions,
     currentSession,
+    historyReady,
     messages,
     provider,
     draft,

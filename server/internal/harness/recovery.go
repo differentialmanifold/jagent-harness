@@ -101,8 +101,9 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 }
 
 func (s *Server) waitRepair(ctx context.Context, owner string, j job) error {
+	wake, unsubscribe := s.listen("personal-work")
+	defer unsubscribe()
 	for {
-		wake := s.listen("personal-work")
 		var state, problem string
 		var enabled bool
 		err := s.db.QueryRowContext(ctx, "SELECT i.status,i.error,a.enabled FROM harness_context_recoveries c JOIN harness_inbox i ON i.owner=c.owner AND i.id=c.receipt JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent WHERE c.owner=$1 AND c.run=$2", owner, j.Request.Run).Scan(&state, &problem, &enabled)

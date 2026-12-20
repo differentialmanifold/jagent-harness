@@ -1,8 +1,8 @@
 <template>
   <div class="completed-reply">
-    <details class="reply-process">
+    <details class="reply-process" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
       <summary>{{ duration ? `Worked for ${duration}` : 'View work' }}</summary>
-      <div class="reply-process-messages">
+      <div v-if="expanded" class="reply-process-messages">
         <MessageItem v-for="message in entry.process" :key="message.messageId" :message="message" />
       </div>
     </details>
@@ -11,11 +11,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import MessageItem from './MessageItem.vue'
 import { formatDuration } from '../utils/format.ts'
 
 const props = defineProps({ entry: { type: Object, required: true } })
+const expanded = ref(false)
 const duration = computed(() => formatDuration(props.entry.duration))
 </script>
 

@@ -131,6 +131,16 @@ test('Desktop supports pairing, local tools, session management and self-registr
     assert.match(result.stream, /read by desktop/)
     assert.equal(result.cookie, '')
     assert.equal(result.node, 'undefined')
+    // The fixture deliberately returns the same tool call ID on each turn.
+    await writeFile(join(dir, 'check.txt'), 'updated by desktop')
+    await page.getByRole('button', { name: 'Projects', exact: true }).click()
+    const project = page.locator('.project-workspace')
+    await project.locator('.reply-process summary').first().click({ timeout: 8000 })
+    await project.locator('.tool-run summary').first().click()
+    await project.locator('.reply-process-messages').getByText('read by desktop', { exact: false }).first().waitFor({ timeout: 5000 })
+    await project.locator('textarea.composer-input').fill('Read check.txt again')
+    await project.getByRole('button', { name: 'Send message' }).click()
+    await project.locator('.message.assistant').filter({ hasText: 'updated by desktop' }).first().waitFor({ timeout: 8000 })
     const exit = app.waitForEvent('close', { timeout: 10000 })
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.isVisible())!.close())
     await exit

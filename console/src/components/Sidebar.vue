@@ -1,10 +1,16 @@
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" :class="{ 'directory-open': directoryOpen }">
     <div class="session-sidebar-header">
-      <div>
+      <div class="project-count">
         <h2>Projects</h2>
-        <p>{{ projectGroups.length }} projects</p>
+        <p>{{ projectGroups.length }} {{ projectGroups.length === 1 ? 'project' : 'projects' }}</p>
       </div>
+      <button type="button" class="directory-toggle" aria-controls="project-directory"
+        :aria-expanded="directoryOpen" :disabled="!projectGroups.length" @click="directoryOpen = !directoryOpen">
+        <el-icon><FolderOpened v-if="directoryOpen" /><Folder v-else /></el-icon>
+        Projects ({{ projectGroups.length }})
+        <el-icon><ArrowUp v-if="directoryOpen" /><ArrowDown v-else /></el-icon>
+      </button>
     </div>
 
     <div class="project-actions">
@@ -14,14 +20,14 @@
     </div>
 
     <el-scrollbar class="projects-scroll">
-      <nav class="projects" aria-label="Projects">
+      <nav id="project-directory" class="projects" aria-label="Projects">
         <section
           v-for="project in projectGroups"
           :key="project.key"
           :class="['project-group', { active: project.key === currentProjectKey, collapsed: isCollapsed(project.key) }]"
         >
           <div class="project-header">
-            <button class="project-title" :title="projectTitle(project)" @click="toggleProject(project)">
+            <button class="project-title" :aria-expanded="!isCollapsed(project.key)" :title="projectTitle(project)" @click="toggleProject(project)">
               <el-icon class="project-icon" aria-hidden="true">
                 <Folder v-if="isCollapsed(project.key)" />
                 <FolderOpened v-else />
@@ -69,7 +75,7 @@ import type { Project, Session, Metadata } from '../types.ts'
 import type { PropType } from 'vue'
 import { ref, watch } from 'vue'
 import ChatActions from './ChatActions.vue'
-import { Folder, FolderOpened, MoreFilled, Plus } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Folder, FolderOpened, MoreFilled, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { writeClipboard } from '../utils/clipboard.ts'
 
@@ -92,9 +98,12 @@ const emit = defineEmits([
 ])
 
 const collapsedProjectKeys = ref<string[]>([])
+const directoryOpen = ref(false)
+
+watch(() => props.currentSession?.sessionId, () => { directoryOpen.value = false })
 
 watch(
-  () => [props.currentProjectKey, props.projectGroups],
+  () => props.currentProjectKey,
   () => {
     if (!props.currentProjectKey) return
     collapsedProjectKeys.value = collapsedProjectKeys.value.filter((key) => key !== props.currentProjectKey)
@@ -112,6 +121,7 @@ function toggleProject(project: Project) {
 }
 
 function selectSession(sessionId: string) {
+  directoryOpen.value = false
   const project = props.projectGroups.find((item) => item.sessions.some((session) => session.sessionId === sessionId))
   if (project) {
     collapsedProjectKeys.value = collapsedProjectKeys.value.filter((key) => key !== project.key)

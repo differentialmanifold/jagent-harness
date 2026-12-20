@@ -25,6 +25,8 @@ In **Settings → Models**, configure **Model**, **Base URL** and **API key**, m
 
 Under **More options**, leave **Output token limit** blank to use the provider’s default. If the provider accepts `max_completion_tokens`, set a positive limit below **Context window (tokens)** to reserve that much space for each response. A larger reserve leaves less room for input. Save the change before starting a new run. See [conversation recovery](projects.md#conversation-recovery) if responses keep getting cut off.
 
+When a provider reports token counts, hover over or focus the ring beside the model selector in Chat to see **Last reported usage**. It shows the total for that call against the model’s configured context window, with input and output counts when available. The next request can include new tool results or a compacted history. For streamed replies, enable **Include token usage** if your provider supports it.
+
 The model beside **Send** applies to the next run. Agents and Projects do not have a permanent model. For delegated work, an explicit configured name or ID takes priority; unknown or ambiguous names are rejected. Otherwise ordinary work uses the default. For visual inspection, the Harness uses the default if it supports images, or the first enabled image-capable model in the list. An explicit text-only selection or an empty vision catalog produces an error instead of silently substituting a model. Runs keep their selected configuration across Runner exchanges.
 
 A text-only model receives attachment references, not pixels. It can return an image or pass it to a Project session or another Agent for inspection. Original images selected for a final web reply remain in that conversation after the Runner disconnects.

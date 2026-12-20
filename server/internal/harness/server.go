@@ -44,7 +44,7 @@ type Server struct {
 	mux     *http.ServeMux
 	ctx     context.Context
 	mu      sync.Mutex
-	waiting map[string]chan struct{}
+	waiting map[string]map[chan struct{}]struct{}
 	running map[string]context.CancelFunc
 	wg      sync.WaitGroup
 	Source  Source
@@ -90,7 +90,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		return nil, err
 	}
 	ctx, stop := context.WithCancel(ctx)
-	s := &Server{worker: worker, slot: slot, registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), waiting: map[string]chan struct{}{}, running: map[string]context.CancelFunc{}}
+	s := &Server{worker: worker, slot: slot, registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), running: map[string]context.CancelFunc{}}
 	started := false
 	defer func() {
 		if !started {
@@ -360,22 +360,40 @@ func (s *Server) defaultDeviceOnline(ctx context.Context, user string) (bool, er
 	return online, err
 }
 
+// Notifications only tell readers to recheck durable state. Coalesce changes
+// while a reader is busy and release even idle keys on disconnect.
 func (s *Server) signal(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ch := s.waiting[key]; ch != nil {
-		close(ch)
-		delete(s.waiting, key)
+	for ch := range s.waiting[key] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
 }
-func (s *Server) listen(key string) <-chan struct{} {
+
+func (s *Server) listen(key string) (<-chan struct{}, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.waiting[key] == nil {
-		s.waiting[key] = make(chan struct{})
+	if s.waiting == nil {
+		s.waiting = make(map[string]map[chan struct{}]struct{})
 	}
-	return s.waiting[key]
+	if s.waiting[key] == nil {
+		s.waiting[key] = make(map[chan struct{}]struct{})
+	}
+	ch := make(chan struct{}, 1)
+	s.waiting[key][ch] = struct{}{}
+	return ch, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.waiting[key], ch)
+		if len(s.waiting[key]) == 0 {
+			delete(s.waiting, key)
+		}
+	}
 }
+
 func key(user, kind, id string) string { return user + "\x00" + kind + "\x00" + id }
 func jsonString(v any) string {
 	b, err := json.Marshal(v)

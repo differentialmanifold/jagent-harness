@@ -84,8 +84,10 @@ sequenceDiagram
     participant R as Desktop Runner
 
     R->>S: Register local tools and start long polling
-    UI->>S: POST /api/v1/chat with the session and message
-    S-->>UI: Keep SSE open for progress
+    UI->>S: GET /api/v1/sessions/{id}/events
+    S-->>UI: Send history and keep the session stream open
+    UI->>S: POST /api/v1/chat with Prefer: respond-async
+    S-->>UI: Return a run receipt (HTTP 202)
     S-->>R: Return the conversation task in the poll response
 
     R->>S: POST /api/v1/device/chat with the claimed job
@@ -98,7 +100,7 @@ sequenceDiagram
     S-->>R: Return more tool calls or the final answer
 
     R->>S: Report task completion
-    S-->>UI: Send the final result and close SSE
+    S-->>UI: Send the terminal event on the session stream
 ```
 
 </details>

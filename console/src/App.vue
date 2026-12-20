@@ -1,5 +1,5 @@
 <template>
-  <div :class="['app-shell', { 'chat-home': activeView === 'chat' }]">
+  <div class="app-shell" :class="{ 'chat-home': activeView === 'chat', 'project-chat': activeView === 'projects' && projectView === 'chat' }">
     <header class="app-header">
       <div class="brand"><h1>JAgent</h1></div>
 
@@ -40,6 +40,8 @@
           v-model:model-id="modelId"
           :current-session="currentSession"
           :messages="messages"
+          :history-ready="historyReady"
+          :disabled="!historyReady"
           :provider="provider"
           :status-text="statusText"
           :running="running"
@@ -100,7 +102,7 @@
 
 <script setup lang="ts">
 import type { Project, EditorPanel } from './types.ts'
-import { defineAsyncComponent, h, inject, ref } from 'vue'
+import { computed, defineAsyncComponent, h, inject, ref } from 'vue'
 import { ElRadioButton, ElRadioGroup } from 'element-plus'
 import PersonalAgentsPanel from './components/PersonalAgentsPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
@@ -129,6 +131,7 @@ async function changeProjectView(view?: string | number | boolean) {
 }
 const {
   currentSession,
+  historyReady,
   messages,
   provider,
   draft,
@@ -179,7 +182,7 @@ const {
   sendMessage,
   retryMessage,
   stopMessage
-} = useAgentHarness({ originDeviceId: inject('originDeviceId', ref('')) })
+} = useAgentHarness({ active: computed(() => activeView.value === 'projects'), originDeviceId: inject('originDeviceId', ref('')) })
 
 async function beforeProjectChange() {
   return projectView.value !== 'configuration' || await projectConfigurationRef.value?.beforeLeave?.() !== false
@@ -199,7 +202,6 @@ async function changeActiveView(view: View) {
   if (activeView.value === 'projects' && !await beforeProjectChange()) return
   if (await personalPanelRef.value?.beforeLeave?.() === false) return
   activeView.value = view
-  if (view === 'projects') await loadSessions()
 }
 
 async function openAgentProject(sessionId: string) {
@@ -211,6 +213,10 @@ async function openAgentProject(sessionId: string) {
 <style scoped>
 .project-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .project-view-tabs { display: flex; align-items: center; gap: 20px; padding: 10px 22px; border-bottom: 1px solid var(--el-border-color); background: #fff; }
-.project-view-tabs span { font-size: 13px; color: var(--el-text-color-secondary); }
+.project-view-tabs span { font-size: 13px; color: var(--el-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-view-tabs .el-radio-group { flex-shrink: 0; }
+@media (max-width: 980px) {
+  .project-view-tabs { padding: 8px 12px; gap: 12px; }
+}
 
 </style>

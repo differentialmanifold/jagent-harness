@@ -368,7 +368,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				return err
 			}
 			if reply.Usage != nil {
-				if err := addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "context_usage", obj{"inputTokens": reply.Usage.Prompt, "outputTokens": reply.Usage.Completion, "totalTokens": reply.Usage.Total}); err != nil {
+				if err := addEvent(ctx, tx, owner, j.Request.Session, j.Request.Run, turn, "context_usage", contextUsage(client.Config, reply.Usage)); err != nil {
 					return err
 				}
 			}

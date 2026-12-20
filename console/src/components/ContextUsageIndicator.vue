@@ -23,17 +23,15 @@
     </button>
     <template #content>
       <div class="context-usage-popover">
-        <div class="context-usage-title">Next context baseline</div>
-        <div class="context-usage-primary">{{ percentText }} used ({{ remainingText }} left)</div>
-        <div class="context-usage-primary">{{ formatTokens(usedTokens) }} / {{ formatTokens(contextWindowTokens) }} tokens used</div>
+        <div class="context-usage-title">{{ hasActual ? 'Last reported usage' : 'Estimated context usage' }}</div>
+        <div class="context-usage-primary">{{ percentText }} of the context window</div>
+        <div class="context-usage-primary">{{ formatTokens(usedTokens) }} / {{ formatTokens(contextWindowTokens) }} tokens</div>
         <div class="context-usage-details">
-          <span v-if="hasActual">Actual baseline: {{ formatTokens(usage.actualContextTokens) }}</span>
-          <span>Estimated baseline: {{ formatTokens(usage.estimatedTokens) }}</span>
-          <span v-if="hasActual">Prompt: {{ formatTokens(usage.promptTokens) }}</span>
-          <span v-if="hasActual">Completion: {{ formatTokens(usage.completionTokens) }}</span>
-          <span v-if="hasActual">Reasoning: {{ formatTokens(usage.reasoningTokens) }}</span>
-          <span v-if="hasActual">Cached: {{ formatTokens(usage.cachedTokens) }}</span>
-          <span>{{ sourceLabel }}</span>
+          <span v-if="usage.model">{{ usage.model }}</span>
+          <span v-if="usage.promptTokens">Input {{ formatTokens(usage.promptTokens) }}</span>
+          <span v-if="usage.completionTokens">Output {{ formatTokens(usage.completionTokens) }}</span>
+          <span v-if="usage.reasoningTokens">Reasoning {{ formatTokens(usage.reasoningTokens) }}</span>
+          <span v-if="usage.cachedTokens">Cached {{ formatTokens(usage.cachedTokens) }}</span>
         </div>
       </div>
     </template>
@@ -70,10 +68,8 @@ const progressStyle = computed(() => ({
   strokeDasharray: `${circumference}px`,
   strokeDashoffset: `${circumference * (1 - percentage.value / 100)}px`
 }))
-const percentText = computed(() => `${percentage.value}%`)
-const remainingText = computed(() => `${Math.max(0, 100 - percentage.value)}%`)
-const tooltipTitle = computed(() => `Context window ${percentText.value} used`)
-const sourceLabel = computed(() => 'Estimated independently from the full context')
+const percentText = computed(() => percentage.value === 0 ? '<1%' : `${percentage.value}%`)
+const tooltipTitle = computed(() => `${hasActual.value ? 'Last reported' : 'Estimated'} context usage ${percentText.value}`)
 
 function positiveNumber(value: number) {
   const number = Number(value)
@@ -83,13 +79,6 @@ function positiveNumber(value: number) {
 function formatTokens(value: number) {
   const number = positiveNumber(value)
   if (!number) return '-'
-  if (number >= 1000000) return `${trimDecimal(number / 1000000)}m`
-  if (number >= 1000) return `${trimDecimal(number / 1000)}k`
-  return `${number}`
-}
-
-function trimDecimal(value: number) {
-  const rounded = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10
-  return Number.isInteger(rounded) ? `${rounded}` : `${rounded.toFixed(1)}`
+  return number.toLocaleString()
 }
 </script>

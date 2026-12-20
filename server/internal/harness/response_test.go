@@ -82,13 +82,19 @@ func TestCorrectRejectedStreamBeforeDispatch(t *testing.T) {
 		t.Fatal("invalid event history", err)
 	}
 	var retries []obj
+	var usage obj
 	for _, event := range events {
 		switch event.Type {
+		case "context_usage":
+			usage = event.Payload
 		case "model_retry":
 			retries = append(retries, event.Payload)
 		case "tool_execution_start", "agent_requires_action", "agent_error":
 			t.Fatal("rejected batch was dispatched", event.Type)
 		}
+	}
+	if usage["model"] != "fixture" || asInt(usage["contextWindowTokens"]) != 128000 || asInt(usage["outputTokens"]) != 32 {
+		t.Fatal("context usage does not match the configured model and provider report", usage)
 	}
 	if len(retries) != 2 || retries[0]["code"] != "MODEL_OUTPUT_TRUNCATED" || retries[0]["finishReason"] != "length" ||
 		retries[1]["code"] != "INVALID_TOOL_JSON" || asInt(retries[1]["jsonOffset"]) == 0 {

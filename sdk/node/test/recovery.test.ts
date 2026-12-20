@@ -9,6 +9,48 @@ import { join } from 'node:path'
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { AgentRunner, success } from '../dist/index.js'
+import { Journal } from '../dist/files.js'
+
+test('a repeated tool ID only replays its saved result in the original turn', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'jagent-turns-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const journal = new Journal(dir)
+  let effects = 0
+  const execute = async () => success(++effects)
+  const first = { turnId: 'one', toolCallId: 'read', name: 'read', arguments: { path: 'a' } }
+  const second = { ...first, turnId: 'two' }
+  const changed = { ...second, arguments: { path: 'b' } }
+  assert.deepEqual(await journal.execute('s', first, execute), success(1))
+  assert.deepEqual(await journal.execute('s', second, execute), success(2))
+  assert.deepEqual(await new Journal(dir).execute('s', first, execute), success(1))
+  await assert.rejects(journal.execute('s', changed, execute), /different arguments/)
+  assert.deepEqual(await journal.execute('s', { ...changed, turnId: 'three' }, execute), success(3))
+  assert.equal(effects, 3)
+})
+
+test('only recovery of a pre-upgrade receipt can use a session-wide result', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'jagent-old-turn-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const journal = new Journal(dir)
+  const call = { turnId: 'one', toolCallId: 'check', name: 'read', arguments: {} }
+  const key = createHash('sha256').update('s:check').digest('hex')
+  await mkdir(join(dir, 'results'))
+  await writeFile(join(dir, 'results', key + '.json'), JSON.stringify({
+    tool: 'read', arguments: {}, result: success('saved'),
+  }))
+  await mkdir(join(dir, 'jobs'))
+  await writeFile(journal.jobFile('old'), JSON.stringify({ started: true }))
+  const old = await journal.job('old')
+  assert.equal(old?.legacy, true)
+  assert.deepEqual(await journal.recorded('s', call, old?.legacy), success('saved'))
+  await journal.saveJob('old', { started: true })
+  assert.deepEqual(await new Journal(dir).recorded('s', call), success('saved'))
+  await journal.saveJob('new', { started: true })
+  const current = await journal.job('new')
+  const next = { ...call, turnId: 'two' }
+  assert.equal(await journal.recorded('s', next, current?.legacy), undefined)
+  assert.deepEqual(await journal.execute('s', next, async () => success('fresh')), success('fresh'))
+})
 
 test(
   'a lost tool response and redelivered job survive restart without repeating the effect',

@@ -93,7 +93,7 @@
             v-if="allowImages"
             class="composer-image-trigger"
             type="button"
-            :disabled="!currentSession || addingImages || stopping"
+            :disabled="!currentSession || disabled || addingImages || stopping"
             :aria-label="addingImages ? 'Adding images' : 'Add images'"
             :title="addingImages ? 'Adding images' : 'Add images'"
             @click="openImagePicker"
@@ -137,7 +137,7 @@
 <script setup lang="ts">
 import type { Metadata, ImageAttachment, Message, PendingInput } from '../types.ts'
 import type { PropType } from 'vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Close, Picture, Top } from '@element-plus/icons-vue'
 import ContextUsageIndicator from './ContextUsageIndicator.vue'
 import ModelSelector from './ModelSelector.vue'
@@ -204,6 +204,14 @@ let restoring = false
 const autoFollowMessages = ref(!saved)
 let scrollFrame: number | null = null
 let lastScrollTop = 0
+let viewport: ResizeObserver | undefined
+
+onMounted(() => {
+  // Opening the project list or resizing the composer changes the available
+  // height without changing the message revision.
+  viewport = new ResizeObserver(() => scrollMessagesToBottom())
+  if (messagesEl.value) viewport.observe(messagesEl.value)
+})
 
 const visibleMessages = computed(() => props.messages.filter((message) => {
   const isToolOnlyAssistant = message.role === 'assistant'
@@ -317,6 +325,7 @@ watch(() => props.active, async (active) => {
 })
 
 onBeforeUnmount(() => {
+  viewport?.disconnect()
   rememberPosition()
   cancelRestore()
   if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame)
@@ -338,7 +347,7 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 function openImagePicker() {
-  if (!props.currentSession || props.addingImages || props.stopping) return
+  if (!props.currentSession || props.disabled || props.addingImages || props.stopping) return
   imageInputEl.value?.click()
 }
 
@@ -358,7 +367,7 @@ function handlePaste(event: ClipboardEvent) {
   const files = Array.from(event.clipboardData?.files || [])
     .filter((file) => String(file.type || '').startsWith('image/'))
   if (files.length === 0) return
-  if (!props.currentSession || props.addingImages || props.stopping) return
+  if (!props.currentSession || props.disabled || props.addingImages || props.stopping) return
   event.preventDefault()
   emit('addImages', files)
 }

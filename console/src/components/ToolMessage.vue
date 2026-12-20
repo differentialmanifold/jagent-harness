@@ -79,6 +79,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { Metadata } from '../types.ts'
 import { Loading } from '@element-plus/icons-vue'
 import {
   diffHunkKey,
@@ -95,6 +96,7 @@ import {
   toolMessageSubtitle,
   toolMessageTitle,
   toolRunningSubtitle,
+  toolResult,
   toolResultItems,
   toolStatusLabel,
   toolStderr,
@@ -106,6 +108,8 @@ const props = defineProps({
   message: { type: Object, required: true }
 })
 
+// Parse large JSON results once for the title, status and detail fields.
+const message = computed<Metadata>(() => ({ ...props.message, content: toolResult(props.message) }))
 const now = ref(Date.now())
 let timer: number | null = null
 

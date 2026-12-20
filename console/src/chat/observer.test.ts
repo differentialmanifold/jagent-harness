@@ -101,3 +101,103 @@ test('response recovery discards the partial draft and replays only the accepted
   assert.deepEqual(state.messages.map(m => m.content), expected)
   observer.stop()
 })
+
+test('opening an active chat restores only the unfinished attempt and merges its final reply', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  const turn = { ...start, turnId: 't' }
+  const events = [
+    start,
+    { ...turn, type: 'message_start' },
+    { ...turn, type: 'message_update', payload: { delta: 'discarded' } },
+    { ...turn, type: 'model_retry', payload: { resetOutput: true, nextAttempt: 2, maxAttempts: 3 } },
+    { ...turn, type: 'message_start' },
+    { ...turn, type: 'message_reasoning_update', payload: { delta: 'thinking' } },
+    { ...turn, type: 'message_update', payload: { delta: 'par' } },
+    { ...turn, type: 'message_update', payload: { delta: 'tial' } },
+  ].map((event, i) => ({ ...event, eventId: String(i) }))
+  sources[0].emit('snapshot', { events })
+  assert.equal(state.messages.length, 2)
+  assert.equal(state.messages[1].content, 'partial')
+  assert.equal(state.messages[1].reasoningContent, 'thinking')
+  assert.equal(state.messages[1].streaming, true)
+  sources[0].emit('event', { ...turn, type: 'context_message_repaired', eventId: 'repair', payload: {
+    message: { messageId: 'old', role: 'assistant', turnId: 'earlier', content: 'shorter' }
+  } })
+  assert.equal(state.messages[1].content, 'partial')
+  sources[0].emit('event', { ...turn, type: 'message_end', eventId: 'final', payload: {
+    message: { messageId: 'answer', role: 'assistant', turnId: 't', runId: 'job', content: 'partial answer' }
+  } })
+  assert.equal(state.messages.length, 3)
+  assert.equal(state.messages[1].content, 'partial answer')
+  observer.stop()
+})
+
+test('a stopped partial reply no longer shows a streaming cursor', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  sources[0].emit('event', start)
+  sources[0].emit('event', { ...start, type: 'message_start', eventId: '2', turnId: 't' })
+  state.pendingContentDelta = 'partial'
+  sources[0].emit('event', { ...start, type: 'agent_stopped', eventId: '3' })
+  assert.equal(state.messages[0].content, 'partial')
+  assert.equal(state.messages[0].stopReason, 'aborted')
+  assert.equal(state.messages[0].streaming, false)
+  assert.equal(state.running, false)
+  observer.stop()
+})
+
+test('tool cards retain their name and outcome when IDs repeat and a start event is missing', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  const toolCallId = 'call_1'
+  const events = [start, ...['first', 'second'].flatMap((turnId, index) => {
+    const name = index ? 'read' : 'write'
+    const base = { ...start, type: 'message_end', turnId }
+    const message = { role: 'tool', messageId: 'result-' + turnId, toolCallId, turnId, runId: start.runId,
+      status: index ? 'FAILED' : 'UNKNOWN', content: 'File unavailable' }
+    return [
+      { ...base, payload: { message: { role: 'assistant', messageId: turnId, turnId,
+        toolCalls: [{ name, toolCallId, arguments: { path: 'demo.txt' } }] } } },
+      ...index ? [] : [{ ...base, type: 'tool_execution_start', payload: { toolCallId, toolName: name } }],
+      { ...base, payload: { message } },
+      { ...base, type: 'tool_execution_end', payload: { toolCallId, toolName: name, status: message.status } },
+    ]
+  })].map((event, i) => ({ ...event, eventId: String(i) }))
+  sources[0].emit('snapshot', { events })
+  const tools = state.messages.filter(m => m.role === 'tool')
+  assert.deepEqual(tools.map(m => [m.toolName, m.status]), [['write', 'UNKNOWN'], ['read', 'FAILED']])
+  assert.equal(tools[0].argumentsJson, '{"path":"demo.txt"}')
+  assert.equal(tools[1].argumentsJson, '{"path":"demo.txt"}')
+  sources[0].emit('event', { ...start, eventId: 'repair', type: 'context_message_repaired',
+    payload: { message: { messageId: 'result-first', role: 'tool', toolCallId, content: 'shorter' } } })
+  assert.equal(state.messages.filter(m => m.role === 'tool').length, 2)
+  assert.equal(tools[0].content, 'shorter')
+  assert.equal(tools[0].toolName, 'write')
+  assert.equal(tools[1].content, 'File unavailable')
+  observer.stop()
+})
+
+test('context usage uses the window of the model that handled the call', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  const usage = { model: 'fixture', contextWindowTokens: 8000, inputTokens: 800, outputTokens: 200, totalTokens: 1000 }
+  sources[0].emit('snapshot', { events: [{ ...start, type: 'context_usage', payload: usage }] })
+  assert.equal(state.contextUsage?.actualContextTokens, 1000)
+  assert.equal(state.contextUsage?.promptTokens, 800)
+  assert.equal(state.contextUsage?.completionTokens, 200)
+  assert.equal(state.contextUsage?.contextWindowTokens, 8000)
+  sources[0].emit('event', { ...start, eventId: '2', type: 'context_usage', payload: { ...usage, totalTokens: 0, inputTokens: 600 } })
+  assert.equal(state.contextUsage?.actualContextTokens, 800)
+  sources[0].emit('event', { ...start, eventId: '3', type: 'context_usage', payload: { ...usage, contextWindowTokens: 0 } })
+  assert.equal(state.contextUsage, null)
+  observer.stop()
+})

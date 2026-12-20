@@ -120,7 +120,7 @@
             <h3>{{ selectedProject.name }}</h3>
             <p><strong>Device:</strong> {{ selectedProject.sessions?.[0]?.deviceId || 'Server tools only' }}</p>
             <p><strong>Workspace:</strong> <code>{{ selectedProject.workspacePath || 'No local workspace' }}</code></p>
-            <p>{{ selectedProject.sessions.length }} chats share this project's environment and configuration.</p>
+            <p>{{ selectedProject.sessions.length }} {{ selectedProject.sessions.length === 1 ? 'chat uses' : 'chats use' }} this project's environment and configuration.</p>
             <el-button @click="$emit('rename-project', selectedProject)">Rename project</el-button>
           </template>
           <el-empty v-else description="Choose or create a project first." />
@@ -144,6 +144,8 @@
           v-else-if="activeResource === 'built-in-tools'"
           ref="activePanelRef"
           :session-id="selectedSessionId"
+          :project-id="selectedProject?.projectId"
+          :device-id="selectedProject?.deviceId"
           :server-editable="mode !== 'project'"
           @changed="$emit('changed')"
         />

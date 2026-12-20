@@ -1,4 +1,5 @@
 import type { ImageAttachment } from '../types.ts'
+import { clientId } from './clientId.ts'
 export const MAX_IMAGE_COUNT = 4
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
@@ -96,7 +97,7 @@ export function readImageAttachment(file: File) {
         return
       }
       resolve({
-        imageId: createImageId(),
+        imageId: `image_${clientId()}`,
         name: String(file?.name || 'Image'),
         mediaType: String(file?.type || '').toLowerCase(),
         size: normalizedSize(file?.size),
@@ -120,11 +121,4 @@ function imageBytes(images: Pick<ImageAttachment, 'size' | 'name'>[]) {
 function normalizedSize(size: unknown) {
   const value = Number(size)
   return Number.isFinite(value) && value > 0 ? value : 0
-}
-
-function createImageId() {
-  if (globalThis.crypto?.randomUUID) {
-    return `image_${globalThis.crypto.randomUUID()}`
-  }
-  return `image_${Date.now()}_${Math.random().toString(36).slice(2)}`
 }

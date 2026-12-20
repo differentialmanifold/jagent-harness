@@ -34,9 +34,7 @@ export function removePendingInputs(state: SessionState, inputIds: string[]) {
 }
 
 export function restoreDraft(state: SessionState, content: string, images: ImageAttachment[]) {
-  if (!state.draft.trim()) {
-    state.draft = content
-  }
+  if (content) state.draft = [content, state.draft].filter(Boolean).join('\n\n')
 
   const existingKeys = new Set(state.draftImages.map((image) => image.imageId || image.url))
   let totalBytes = state.draftImages.reduce(
@@ -46,9 +44,11 @@ export function restoreDraft(state: SessionState, content: string, images: Image
   for (const image of images) {
     const key = image.imageId || image.url
     const size = Number(image.size) || 0
-    if (existingKeys.has(key)
-        || state.draftImages.length >= MAX_IMAGE_COUNT
-        || totalBytes + size > MAX_TOTAL_IMAGE_BYTES) continue
+    if (existingKeys.has(key)) continue
+    if (state.draftImages.length >= MAX_IMAGE_COUNT || totalBytes + size > MAX_TOTAL_IMAGE_BYTES) {
+      state.imageError = 'Some images exceeded the draft limit. Reattach them in a separate message.'
+      continue
+    }
     state.draftImages.push(image)
     existingKeys.add(key)
     totalBytes += size
@@ -62,12 +62,6 @@ export function eventTurnId(event: AgentEvent, payload: Metadata) {
   return event.turnId || payload.turnId || ''
 }
 
-export function createInputId() {
-  if (globalThis.crypto?.randomUUID) {
-    return `input_${globalThis.crypto.randomUUID()}`
-  }
-  return `input_${Date.now()}_${Math.random().toString(36).slice(2)}`
-}
 export function updateContextUsage(payload: Metadata, state: SessionState) {
   state.contextUsage = normalizeUsage(payload)
 }
@@ -75,24 +69,21 @@ export function updateContextUsage(payload: Metadata, state: SessionState) {
 export function normalizeUsage(usage: Metadata | undefined) {
   if (!usage) return null
   const contextWindowTokens = numberOrNull(usage.contextWindowTokens)
-  const usedTokens = numberOrNull(usage.actualContextTokens) || numberOrNull(usage.estimatedTokens)
-  if (!contextWindowTokens || !usedTokens) return null
+  const promptTokens = numberOrNull(usage.inputTokens ?? usage.promptTokens)
+  const completionTokens = numberOrNull(usage.outputTokens ?? usage.completionTokens)
+  const actualContextTokens = numberOrNull(usage.actualContextTokens) || numberOrNull(usage.totalTokens)
+    || (promptTokens && promptTokens + (completionTokens || 0))
+  const estimatedTokens = numberOrNull(usage.estimatedTokens)
+  if (!contextWindowTokens || !(actualContextTokens || estimatedTokens)) return null
   return {
-    usageId: usage.usageId || '',
-    messageId: usage.messageId || '',
-    provider: usage.provider || '',
     model: usage.model || '',
     contextWindowTokens,
-    thresholdTokens: numberOrNull(usage.thresholdTokens),
-    estimateSource: usage.estimateSource || '',
-    estimatedTokens: numberOrNull(usage.estimatedTokens),
-    actualContextTokens: numberOrNull(usage.actualContextTokens),
-    promptTokens: numberOrNull(usage.promptTokens),
-    completionTokens: numberOrNull(usage.completionTokens),
+    estimatedTokens,
+    actualContextTokens,
+    promptTokens,
+    completionTokens,
     reasoningTokens: numberOrNull(usage.reasoningTokens),
     cachedTokens: numberOrNull(usage.cachedTokens),
-    totalTokens: numberOrNull(usage.totalTokens),
-    createdAt: usage.createdAt || ''
   }
 }
 
@@ -114,18 +105,14 @@ export function createSessionRuntimeState(sessionId: string) {
     running: false,
     stopping: false,
     stopReady: false,
-    stopRequested: false,
-    finishing: false,
-    responseReceived: false,
+    historyReady: false,
     activeRunId: null as string | null,
     activeTurnId: null as string | null,
     activeStreamId: null as string | null,
     pendingUserMessageId: null as string | null,
-    streamController: null as AbortController | null,
     runtimeInputController: null as AbortController | null,
     runtimeInputId: null as string | null,
     appliedRuntimeInputId: null as string | null,
-    stopFallbackTimer: null as number | null,
     contextUsage: null as ReturnType<typeof normalizeUsage>,
     pendingToolMessages: new Map<string, string>(),
     runStartTimes: markRaw(new Map<string, number>()),
@@ -142,13 +129,6 @@ export function createSessionRuntimeState(sessionId: string) {
     messageRevision: 0
   }
 }
-export function clearStopFallback(state: SessionState) {
-  if (state.stopFallbackTimer) {
-    window.clearTimeout(state.stopFallbackTimer)
-    state.stopFallbackTimer = null
-  }
-}
-
 export function cancelRuntimeInputSubmission(state: SessionState) {
   const controller = state.runtimeInputController
   state.runtimeInputController = null

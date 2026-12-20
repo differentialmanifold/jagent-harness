@@ -1,59 +1,22 @@
-import { createApp } from 'vue'
-import {
-  ElAlert,
-  ElButton,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElDialog,
-  ElDropdown,
-  ElDropdownItem,
-  ElDropdownMenu,
-  ElEmpty,
-  ElForm,
-  ElFormItem,
-  ElIcon,
-  ElInput,
-  ElPopconfirm,
-  ElRadioButton,
-  ElRadioGroup,
-  ElScrollbar,
-  ElTabPane,
-  ElTabs,
-  ElTag,
-  ElTree,
-  ElUpload
-} from 'element-plus'
-import 'element-plus/dist/index.css'
-import App from './AccessGate.vue'
-import './styles.css'
+import { createApp, defineAsyncComponent, h } from 'vue'
+import { ElAlert, ElButton, ElInput } from 'element-plus'
+import 'element-plus/es/components/alert/style/css'
+import 'element-plus/es/components/button/style/css'
+import 'element-plus/es/components/input/style/css'
+import AccessGate from './AccessGate.vue'
 
-const app = createApp(App)
+const app = createApp(AccessGate)
+app.use(ElAlert).use(ElButton).use(ElInput)
 
-;[
-  ElAlert,
-  ElButton,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElDialog,
-  ElDropdown,
-  ElDropdownItem,
-  ElDropdownMenu,
-  ElEmpty,
-  ElForm,
-  ElFormItem,
-  ElIcon,
-  ElInput,
-  ElPopconfirm,
-  ElRadioButton,
-  ElRadioGroup,
-  ElScrollbar,
-  ElTabPane,
-  ElTabs,
-  ElTag,
-  ElTree,
-  ElUpload
-].forEach((component) => {
-  app.use(component)
-})
+// The Desktop sign-in window never opens the workspace.
+app.component('WorkspaceApp', defineAsyncComponent({
+  loader: async () => {
+    const { Workspace, components } = await import('./workspace.ts')
+    for (const component of components) app.use(component)
+    return Workspace
+  },
+  loadingComponent: () => h('p', { role: 'status' }, 'Loading JAgent…'),
+  errorComponent: () => h('p', { role: 'alert' }, 'Could not load JAgent. Check the connection and reload the page.'),
+}))
 
 app.mount('#app')

@@ -142,6 +142,7 @@
 </template>
 <script setup lang="ts">
 import type { Model, ModelCatalog } from "../types.ts";
+import { clientId } from "../utils/clientId.ts";
 import { computed, onMounted, ref } from "vue";
 import {
   ElMessage,
@@ -181,7 +182,7 @@ async function load() {
 }
 function add() {
   config.value.models.push({
-    id: `model_${crypto.randomUUID().replaceAll("-", "")}`,
+    id: `model_${clientId().replaceAll("-", "")}`,
     name: "",
     model: "",
     provider: "openai-compatible",

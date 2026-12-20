@@ -100,8 +100,9 @@ func (s *Server) startPersonal() error {
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
 		checkDue := true
+		wake, unsubscribe := s.listen("personal-work")
+		defer unsubscribe()
 		for {
-			wake := s.listen("personal-work")
 			if err := s.personalTick(ctx, checkDue); err != nil && ctx.Err() == nil {
 				log.Printf("personal worker: %v", err)
 			}
@@ -231,6 +232,12 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 			}
 		}
 	}
+	return finishDelegation(ctx, tx, owner, j, result)
+}
+
+// Release the task and workspace reservation in the same transaction that
+// delivers the result, including when the previous worker died mid-run.
+func finishDelegation(ctx context.Context, tx *sql.Tx, owner string, j job, result response) error {
 	var agent, session, task string
 	err := tx.QueryRowContext(ctx, "DELETE FROM harness_delegations WHERE owner=$1 AND run=$2 RETURNING agent,conversation,task", owner, j.Request.Run).Scan(&agent, &session, &task)
 	if errors.Is(err, sql.ErrNoRows) {

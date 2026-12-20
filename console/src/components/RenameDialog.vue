@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="open"
     :title="title"
-    width="480px"
+    width="min(480px, calc(100vw - 24px))"
     align-center
     @close="$emit('close')"
   >

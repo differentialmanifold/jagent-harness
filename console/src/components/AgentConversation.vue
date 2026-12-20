@@ -58,6 +58,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { Agent, Session } from '../types.ts'
 import { errorText, request } from '../api/http.ts'
+import { clientId } from '../utils/clientId.ts'
 import { createSessionObserver } from '../chat/observer.ts'
 import { createSessionRuntimeState } from '../chat/session.ts'
 import { archivedMessages } from '../chat/events.ts'
@@ -160,7 +161,7 @@ async function send() {
     const text = chat.draft
     const images = chat.draftImages.slice()
     await request(path, { method: 'POST', body: JSON.stringify({
-      text, modelId: chat.modelId || null, images: toImageRequest(images), messageId: crypto.randomUUID()
+      text, modelId: chat.modelId || null, images: toImageRequest(images), messageId: clientId()
     }) })
     if (chat.draft === text) chat.draft = ''
     chat.draftImages = chat.draftImages.filter(image => !images.includes(image))
