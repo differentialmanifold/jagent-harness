@@ -651,6 +651,7 @@
             "pattern": "^[A-Za-z0-9_-]{1,128}$"
           }
         },
+        "knowledgeRequest": {"$ref": "#/definitions/KnowledgeRequest"},
         "outputRequest": {"$ref": "#/definitions/OutputRequest"},
         "workspaceRequest": {
           "anyOf": [
@@ -702,6 +703,36 @@
         "offset": {"type": "integer"},
         "content": {"type": "string", "maxLength": 32768},
         "nextOffset": {"type": "integer"}
+      }
+    },
+    "KnowledgeFiles": {
+      "type": "object", "minProperties": 1, "maxProperties": 2048,
+      "additionalProperties": {"type": "string"},
+      "description": "Relative file names mapped to UTF-8 text, up to 32 MiB in total."
+    },
+    "KnowledgeRequest": {
+      "type": "object",
+      "required": ["requestId", "path", "action", "scope"],
+      "properties": {
+        "requestId": {"type": "string"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "action": {"enum": ["import", "export"]},
+        "scope": {"enum": ["all", "memory", "skills"]},
+        "files": {"$ref": "#/definitions/KnowledgeFiles"}
+      },
+      "if": {"properties": {"action": {"const": "export"}}},
+      "then": {"required": ["files"]},
+      "else": {"not": {"required": ["files"]}}
+    },
+    "KnowledgeResult": {
+      "type": "object",
+      "required": ["requestId"],
+      "oneOf": [{"required": ["path"]}, {"required": ["error"]}],
+      "properties": {
+        "requestId": {"type": "string"},
+        "path": {"type": "string", "minLength": 1},
+        "files": {"$ref": "#/definitions/KnowledgeFiles"},
+        "error": {"type": "string", "minLength": 1}
       }
     },
     "WorkspaceRequest": {

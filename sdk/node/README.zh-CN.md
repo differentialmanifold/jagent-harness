@@ -56,6 +56,8 @@ Project 执行期间，Runner 会继续轮询取消请求、新任务和读取�
 
 遇到中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
 
+桌面版和命令行 Runner 都声明了 `knowledge-transfer` 能力。可以告诉 JAgent 在指定设备路径[导入或导出记忆和 Skill](../../docs/guides/knowledge.md#share-memory-and-skills)。Runner 使用本地用户的权限读写文件。自定义 Runner 仅在需要此文件访问权限时启用该能力。
+
 ## 接入自己的工具
 
 调用 `AgentRunner.create` 时传入 Harness 地址、已登录的用户 ID 和设备工具。首次连接用 `enroll()` 注册设备，再调用 `serve()` 接收任务。[SDK 示例](README.md#embed-your-own-tools)

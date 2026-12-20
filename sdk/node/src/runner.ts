@@ -1,5 +1,6 @@
 import { readdir, rm } from 'node:fs/promises'
 import { stageSkills, syncSource } from './source.js'
+import { transferKnowledge } from './knowledge.js'
 import { SshTunnel } from './ssh.js'
 import { deferred } from './deferred.js'
 import { hostname, homedir } from 'node:os'
@@ -356,11 +357,14 @@ export class AgentRunner {
     await this.complete(response, !job.resumeContext && saved?.legacy)
   }
   private async answerRequest(poll: Poll, signal: AbortSignal) {
-    const request = poll.outputRequest ?? poll.workspaceRequest
+    const request = poll.knowledgeRequest ?? poll.outputRequest ?? poll.workspaceRequest
     if (!request) return
     let result
     try {
-      if ('outputId' in request) {
+      if (poll.knowledgeRequest) {
+        if (!this.options.capabilities?.includes('knowledge-transfer')) throw new Error('Knowledge transfer unavailable')
+        result = await transferKnowledge(poll.knowledgeRequest, signal)
+      } else if ('outputId' in request) {
         result = await readSnapshot(join(this.journal.dir, 'outputs'), request, signal)
       } else {
         if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
@@ -369,7 +373,14 @@ export class AgentRunner {
     } catch (e) {
       result = { error: errorText(e) }
     }
-    await this.http.request('device/requests/result', { ...result, requestId: request.requestId }, signal)
+    const route = poll.knowledgeRequest ? 'device/requests/knowledge' : 'device/requests/result'
+    const requestId = request.requestId
+    try {
+      await this.http.request(route, { ...result, requestId }, signal)
+    } catch (e) {
+      if (!poll.knowledgeRequest || !(e instanceof HttpError) || e.status !== 413) throw e
+      await this.http.request(route, { requestId, error: 'Import exceeds the Harness request limit' }, signal)
+    }
   }
   async serve() {
     if (this.closed || this.running) throw new Error('Runner is closed or already active')

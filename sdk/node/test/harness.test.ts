@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, writeFile, readdir, rm, access, realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, readdir, rm, access, realpath } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -177,6 +177,13 @@ test(
             },
           })
         } else reply = { role: 'assistant', content: 'Ready to resume.' }
+      }
+      if (last.role === 'user' && ['knowledge.export', 'knowledge.import'].includes(last.content)) {
+        reply = toolCall('transfer', 'harness', {
+          action: 'execute', operation: last.content, arguments: { path: join(dir, 'shared') },
+        })
+      } else if (last.tool_call_id === 'transfer') {
+        reply = toolCall('done', 'reply_to_user', { state: 'answered', reply: last.content })
       }
       if (last.role === 'user' && /^parallel-test-[AB][123]$/.test(last.content)) {
         personalCalls.push(last.content)
@@ -495,6 +502,35 @@ test(
     const reviewRows = await api('personal/agents/agent_primary/reviews')
     assert.ok(reviewRows.some((row: WireRow) => row.reviewChat))
     const chatBase = 'personal/agents/agent_primary/conversations'
+    const transfer = async (operation: string) => {
+      const chat = chatBase + '/' + (await api(chatBase, { title: operation })).sessionId
+      await api(chat, { text: operation, messageId: operation.replace('.', '_') })
+      const row = await until(async () => {
+        const message = (await api(chat)).messages.find((m: WireRow) => m.source === 'USER')
+        assert.notEqual(message?.status, 'FAILED', message?.error)
+        return message?.status === 'DONE' && message
+      })
+      return JSON.parse(row.answer)
+    }
+    const exported = await transfer('knowledge.export')
+    assert.equal(exported.deviceId, runner.deviceId)
+    assert.equal(exported.exported, 3)
+    const exportedSkill = join(dir, 'shared', 'skills', 'check')
+    assert.match(await readFile(join(exportedSkill, 'scripts/verify.sh'), 'utf8'), /SCRIPT-BODY-ONLY/)
+    await writeFile(join(exportedSkill, 'data/value.txt'), 'never overwrite existing Skills')
+    await mkdir(join(dir, 'shared', 'memory'))
+    await writeFile(join(dir, 'shared', 'memory', 'lesson.md'), 'Use a copper bearing.')
+    // A script larger than the normal device reply limit must travel outside model context.
+    const sharedSkill = join(dir, 'shared', 'skills', 'shared-check')
+    await mkdir(join(sharedSkill, 'scripts'), { recursive: true })
+    await writeFile(join(sharedSkill, 'SKILL.md'), '# Shared method')
+    await writeFile(join(sharedSkill, 'scripts', 'test.sh'), '# SCRIPT-BODY-ONLY' + 'x'.repeat(5 * 1024 * 1024))
+    const imported = await transfer('knowledge.import')
+    assert.equal(imported.imported, 3)
+    assert.equal(imported.skipped, 3)
+    const savedFiles = (await api(skillApi)).files
+    assert.ok(savedFiles.some((f: WireRow) => f.path === 'skills/shared-check/scripts/test.sh'))
+    assert.equal((await api('personal/agents/agent_primary/wiki?q=copper')).entries[0].path, 'lesson.md')
     const chatA = chatBase + '/' + (await api(chatBase, { title: 'Parallel A' })).sessionId
     const chatB = chatBase + '/' + (await api(chatBase, { title: 'Parallel B' })).sessionId
     const send = (chat: string, text: string) => api(chat, { text, messageId: text })

@@ -115,6 +115,9 @@ func (s *Server) manage(ctx context.Context, owner string, j job, action obj) (a
 		return s.manageModels(ctx, owner, name, args)
 	}
 	if resource == "knowledge" {
+		if name == "knowledge.export" || name == "knowledge.import" {
+			return s.transferKnowledge(ctx, owner, j, name, args)
+		}
 		scope := str(args, "scope")
 		if scope == "project" {
 			ss, err := getSession(ctx, s.db, owner, str(args, "sessionId"))

@@ -195,6 +195,12 @@ A workspace-capable Runner may advertise `workspaceRoot`, an absolute path on it
 
 The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=...`. The server places a `workspaceRequest` (`requestId`, `path`) in the runner's next poll. The runner performs a read-only lookup and posts a `WorkspaceListing` to `POST /api/v1/device/requests/result`, with its secret. An empty path lists the runner user's home. Native absolute paths are preserved, including Windows paths. Results contain `path`, `parent`, filesystem `roots`, child `directories`, and `truncated`; failures use `error`. The browser request times out after 10 seconds. This optional lookup requires no model call, persistent job, or inbound port.
 
+### Knowledge transfer
+
+A device advertising `knowledge-transfer` can receive a [knowledgeRequest](fixtures/runner-knowledge-poll.json) when the user asks JAgent to [import or export knowledge](../docs/guides/knowledge.md#share-memory-and-skills). Resolve the requested path on that device. The scope is `all`, `memory` or `skills`. For export, write the supplied relative UTF-8 file map to a new or empty directory without overwriting existing files. For import, read only the requested material and reject symbolic links, binary data and paths that escape the folder.
+
+Send `requestId` and the resolved `path` to `POST /api/v1/device/requests/knowledge` using device authentication. Include the [files map](fixtures/runner-knowledge-result.json) for import. On failure send `requestId` and `error`. Only the selected device’s first matching reply within 60 seconds is accepted. Poll requests may repeat. The configured Harness body limit applies to the JSON reply. File contents stay out of the model’s tool result.
+
 ### Interruptions and recovery
 
 Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Use `GET /api/v1/runs/{runId}/events` to replay the run’s saved events and follow its progress through the final response. `POST /api/v1/runs/{runId}/stop` also flags the remote job for cancellation.

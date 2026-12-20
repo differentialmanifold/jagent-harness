@@ -1,0 +1,7 @@
+{
+  "requestId": "req_import",
+  "path": "/home/sam/jagent-export",
+  "files": {
+    "memory/examples.md": "Use short examples."
+  }
+}

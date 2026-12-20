@@ -118,7 +118,8 @@ func (s *Server) runnerRoutes() {
 	})
 	s.route("GET /device/poll", deviceOnly, s.poll)
 	s.route("GET /devices/{id}/workspaces", business, s.browse)
-	s.route("POST /device/requests/result", deviceOnly, s.deviceResult)
+	s.route("POST /device/requests/result", deviceOnly, func(c *request) (any, error) { return s.deviceResult(c, false) })
+	s.route("POST /device/requests/knowledge", deviceOnly, func(c *request) (any, error) { return s.deviceResult(c, true) })
 }
 func (s *Server) register(c *request) (any, error) {
 	var r device

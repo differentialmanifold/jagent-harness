@@ -56,6 +56,8 @@ The Runner polls for cancellations, new work and read requests while Projects ru
 
 For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 
+The Desktop and CLI Runner advertise `knowledge-transfer`. Ask JAgent to [share memory and Skills](../../docs/guides/knowledge.md#share-memory-and-skills) at a device path. The Runner reads or writes these files with the local user’s permissions. Only enable this capability on a custom Runner if it should have this filesystem access.
+
 ## Embed your own tools
 
 The package exports a typed SDK. Supply the tools available on the device. Add `workspaces` only if Projects choose a local directory.

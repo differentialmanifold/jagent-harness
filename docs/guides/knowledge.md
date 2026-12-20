@@ -14,6 +14,31 @@ Each Agent chooses which Skills to send to a Project chat. Manage its files unde
 
 To organize a file, choose **New file** or **Edit**, enter a relative path such as `projects/atlas/release.md`, and give a reason for the change. Enter one keyword per line. Saving opens the file in its directory. Click a keyword to find related files, **All files** to return to the tree, or **Refresh** to pick up changes from another session.
 
+## Share memory and Skills
+
+Ask JAgent in **Chat**. For example, try one of these requests.
+
+> Export your memory and Skills to `~/Documents/jagent-export` on this computer.
+
+> Export only your Skills to `~/Documents/shared-methods` on my Mac.
+
+> Import the knowledge from `/home/sam/jagent-export` on my Linux device.
+
+Use an absolute path or `~/` on an online [Runner](../../sdk/node/README.md). Desktop defaults to the device that sent the message. Web chat uses JAgent’s assigned device. Name a different device when needed. The destination must be new or empty. The Runner transfers files directly with the Harness. Chat receives a path and counts.
+
+| File or directory | Contents |
+| --- | --- |
+| `memory/` | Account wiki entries at their relative Markdown paths |
+| `memory.json` | Topics and search keywords for those entries |
+| `insights.md` | Shared Dream insights, when available |
+| `skills/<name>/` | JAgent’s available custom Skills, including `SKILL.md`, scripts and references |
+
+You can transfer just memory or just Skills. Review the folder before sharing it. Memory can include private preferences and facts, and scripts may contain sensitive text. Built-in Skills, other Agents’ private Skills, conversations, model credentials and MCP configuration are excluded.
+
+To share, copy the folder to the recipient’s device. They can import the whole folder, just its `memory/` or `skills/` directory, one Markdown file, or one Skill directory containing `SKILL.md`. Use the whole folder to preserve the wiki’s topics and keywords. New wiki entries are searchable immediately. Existing wiki paths, nonempty Dream insights and entire Skills with an existing name are skipped. Validation errors roll back the import. Review unfamiliar Skills before using them. Importing runs no scripts.
+
+A transfer supports up to 2,048 UTF-8 files and 32 MiB of text. The encoded import must also fit the [Harness request size limit](../../server/README.md#runtime-settings). Use smaller groups if needed. Symbolic links and binary files are rejected.
+
 ## Review and correct knowledge
 
 | View | Use it to… |
