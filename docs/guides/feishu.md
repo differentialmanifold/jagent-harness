@@ -28,6 +28,6 @@ Feishu messages and final replies appear in the same conversation on the web. De
 
 Project results and scheduled checks wake the Agent automatically. It reports meaningful progress, results, failures or questions to the originating conversation and Feishu channel. A check with nothing to report can stay quiet. Work started on the web stays on the web, even if the Agent has Feishu connected.
 
-If delivery fails, the reply remains visible in the Console. Fix the connection and use **Retry delivery**. A retry after an uncertain network outcome may deliver a message twice.
+If delivery fails, the reply remains visible in the Console. Fix the connection and use **Retry delivery**. Retries and failover reuse the same Feishu message identifier for each part of a reply. After Feishu’s deduplication window expires, retrying a message with an uncertain outcome can still deliver it twice.
 
 Credentials are stored separately from Agent instructions and memory and are not included in model input. Protect the server database as application credentials.

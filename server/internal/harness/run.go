@@ -249,12 +249,16 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 	return j, err
 }
 
-// Direct Project submissions join the durable queue. Any replica may win the claim.
-func (s *Server) dispatchProjects(ctx context.Context) error {
+// Claim the oldest available Projects in one update. Other replicas may have
+// taken some of the Projects seen when allocating slots.
+func (s *Server) dispatchProjects(ctx context.Context, slots int) error {
+	if slots == 0 {
+		return nil
+	}
 	rows, err := s.db.QueryContext(ctx, `UPDATE harness_runs SET phase='RUNNING',worker_id=$1
  WHERE phase='QUEUED' AND NOT cancelled AND device_id='' AND EXISTS (SELECT 1 FROM harness_instances WHERE id=$1) AND (owner,id) IN (
  SELECT owner,id FROM harness_runs WHERE phase='QUEUED' AND NOT cancelled AND device_id=''
- ORDER BY started_at,owner,id LIMIT 32) RETURNING owner,job`, s.worker)
+ ORDER BY started_at,owner,id LIMIT $2) RETURNING owner,job`, s.worker, slots)
 	if err != nil {
 		return err
 	}
@@ -291,9 +295,7 @@ func (s *Server) startJob(owner string, j job) {
 		return
 	}
 	if j.Device == "" {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		s.startWorker(func() {
 			in := j.Request.Messages
 			if j.ResumeContext {
 				in = nil
@@ -306,10 +308,16 @@ func (s *Server) startJob(owner string, j job) {
 				res = initial(j, "INTERRUPTED")
 				res.Answer = problemFor(err).Message
 			}
-			if err := s.finish(s.ctx, owner, j, res); err != nil && !errors.Is(err, context.Canceled) {
-				log.Print(err)
+			save := func() error { return s.finish(s.ctx, owner, j, res) }
+			if err := persistResult(s.ctx, save); err != nil && s.ctx.Err() == nil && !errors.Is(err, errExpired) {
+				// A permanently invalid result must still release the session.
+				res = initial(j, "INTERRUPTED")
+				res.Answer = problemFor(err).Message
+				if err := persistResult(s.ctx, save); err != nil {
+					log.Printf("interrupt run %s: %v", j.Request.Run, err)
+				}
 			}
-		}()
+		})
 	} else {
 		s.signal(key(owner, "device", j.Device))
 	}
@@ -342,8 +350,12 @@ func (s *Server) finish(ctx context.Context, owner string, j job, res response) 
 		}
 		return s.finishTx(ctx, tx, owner, current, res)
 	})
-	s.signal(key(owner, "session", j.Request.Session))
-	s.signal("personal-work")
+	if err == nil {
+		s.signal(key(owner, "session", j.Request.Session))
+		if j.Device != "" {
+			s.signal("personal-work")
+		}
+	}
 	return err
 }
 

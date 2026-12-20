@@ -182,7 +182,14 @@ func contextMessages(system, summary string, recent []contextMessage, images boo
 	}
 	messages := []model.Message{{Role: "system", Content: system}}
 	var staged []imageRef
+	// A crash or Stop can leave an assistant call without its result. Fill
+	// only those gaps in the model input. Never replay a tool or edit the journal.
+	var pending []model.Call
 	flush := func() {
+		for _, call := range pending {
+			messages = append(messages, model.Message{Role: "tool", CallID: call.ID, Content: "Execution interrupted. Outcome unknown. Check existing results before retrying."})
+		}
+		pending = nil
 		if len(staged) > 0 {
 			messages = append(messages, visualMessage("Images from tool results above.", staged))
 			staged = nil
@@ -192,6 +199,9 @@ func contextMessages(system, summary string, recent []contextMessage, images boo
 		m := r.message
 		if m.Role != "tool" {
 			flush()
+			pending = slices.Clone(m.Calls)
+		} else {
+			pending = slices.DeleteFunc(pending, func(c model.Call) bool { return c.ID == m.CallID })
 		}
 		if len(r.images) > 0 {
 			text := messageText(m)

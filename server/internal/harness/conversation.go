@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"slices"
 
@@ -84,9 +83,10 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, fail(409, "RUN_ACTIVE", "Another exchange is advancing this run")
 		}
 		defer func() {
-			if _, err := s.db.ExecContext(s.ctx, "UPDATE harness_runs SET worker_id='' WHERE owner=$1 AND id=$2 AND worker_id=$3", owner, j.Request.Run, s.worker); err != nil && s.ctx.Err() == nil {
-				log.Printf("release exchange: %v", err)
-			}
+			_ = persistResult(s.ctx, func() error {
+				_, err := s.db.ExecContext(s.ctx, "UPDATE harness_runs SET worker_id='' WHERE owner=$1 AND id=$2 AND worker_id=$3", owner, j.Request.Run, s.worker)
+				return err
+			})
 		}()
 	}
 	j.executing = true

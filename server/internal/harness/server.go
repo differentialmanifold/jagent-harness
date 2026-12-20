@@ -10,11 +10,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
@@ -38,12 +40,15 @@ type Server struct {
 	compaction          contextPolicy
 	mcp                 map[string]cachedMCP
 
+	maxConcurrentRuns int64
+	activeRuns        atomic.Int64
+
 	db      *sql.DB
 	model   model.Client
 	mux     *http.ServeMux
 	ctx     context.Context
 	mu      sync.Mutex
-	waiting map[string]map[chan struct{}]struct{}
+	waiting map[string]subscribers
 	running map[string]context.CancelFunc
 	wg      sync.WaitGroup
 	Source  Source
@@ -62,6 +67,13 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 	if err != nil {
 		return nil, err
 	}
+	maxRuns := int64(128)
+	if value := os.Getenv("JAGENT_MAX_CONCURRENT_RUNS"); value != "" {
+		maxRuns, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || maxRuns < 1 {
+			return nil, errors.New("JAGENT_MAX_CONCURRENT_RUNS must be a positive integer")
+		}
+	}
 	registration := true
 	if value := os.Getenv("JAGENT_REGISTRATION_ENABLED"); value != "" {
 		registration, err = strconv.ParseBool(value)
@@ -78,7 +90,12 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		origins[origin] = true
 	}
 	ctx, stop := context.WithCancel(ctx)
-	s := &Server{worker: store.Secret("instance_"), registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), running: map[string]context.CancelFunc{}}
+	s := &Server{
+		worker: store.Secret("instance_"), maxConcurrentRuns: maxRuns,
+		registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy,
+		ctx: ctx, db: db, model: provider, Source: source,
+		mux: http.NewServeMux(), running: map[string]context.CancelFunc{},
+	}
 	started := false
 	defer func() {
 		if !started {
@@ -86,6 +103,13 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 			s.Wait()
 		}
 	}()
+	if address := os.Getenv("JAGENT_TRUSTED_PROXY_IP"); address != "" {
+		proxy, err := netip.ParseAddr(address)
+		if err != nil {
+			return nil, fmt.Errorf("JAGENT_TRUSTED_PROXY_IP: %w", err)
+		}
+		s.passwords.proxy = proxy.Unmap()
+	}
 	if err := s.registerInstance(stop); err != nil {
 		return nil, err
 	}
@@ -342,12 +366,21 @@ func (s *Server) defaultDeviceOnline(ctx context.Context, user string) (bool, er
 	return online, err
 }
 
+// A device poll lists the runs it is already handling. Other listeners
+// accept all notifications for their key.
+type subscribers map[chan struct{}]map[string]bool
+
 // Notifications only tell readers to recheck durable state. Coalesce changes
 // while a reader is busy and release even idle keys on disconnect.
-func (s *Server) signal(key string) {
+func (s *Server) signal(key string) { s.notify(key, "") }
+
+func (s *Server) notify(key, availableRun string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for ch := range s.waiting[key] {
+	for ch, active := range s.waiting[key] {
+		if availableRun != "" && active[availableRun] {
+			continue
+		}
 		select {
 		case ch <- struct{}{}:
 		default:
@@ -356,16 +389,20 @@ func (s *Server) signal(key string) {
 }
 
 func (s *Server) listen(key string) (<-chan struct{}, func()) {
+	return s.subscribe(key, nil)
+}
+
+func (s *Server) subscribe(key string, active map[string]bool) (<-chan struct{}, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.waiting == nil {
-		s.waiting = make(map[string]map[chan struct{}]struct{})
+		s.waiting = make(map[string]subscribers)
 	}
 	if s.waiting[key] == nil {
-		s.waiting[key] = make(map[chan struct{}]struct{})
+		s.waiting[key] = make(subscribers)
 	}
 	ch := make(chan struct{}, 1)
-	s.waiting[key][ch] = struct{}{}
+	s.waiting[key][ch] = active
 	return ch, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

@@ -210,7 +210,7 @@ func newConversation(ctx context.Context, tx *sql.Tx, owner, agent, title string
 
 const conversationsSQL = `SELECT c.id,c.agent,s.title,c.created,
  EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.status IN ('RUNNING','WAITING_REPAIR')),
- COALESCE((SELECT i.status='FAILED' FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source!='LEARNING' AND i.status IN ('FAILED','DONE') ORDER BY i.created DESC,i.id DESC LIMIT 1),false)
+ COALESCE((SELECT i.status='FAILED' FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.status IN ('FAILED','DONE') ORDER BY i.created DESC,i.id DESC LIMIT 1),false)
  , CASE WHEN rv.session IS NOT NULL THEN 'review'
  WHEN EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source='WIKI_DREAM') THEN 'dream'
  WHEN EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source='CONTEXT_REPAIR') THEN 'recovery' ELSE '' END
@@ -501,7 +501,7 @@ func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 }
 func (s *Server) inboxPage(c *request, p agentProfile) (any, error) {
 	id := c.PathValue("session")
-	query := "SELECT i.body,i.status,i.answer,i.error,COALESCE(t.app,''),COALESCE(t.recipient,''),COALESCE(t.delivered,true),COALESCE(t.attempts,0),COALESCE(t.problem,'') FROM harness_inbox i LEFT JOIN harness_reply_target t ON t.owner=i.owner AND t.id=i.run WHERE i.owner=$1 AND i.session=$2 AND i.source!='LEARNING'"
+	query := "SELECT i.body,i.status,i.answer,i.error,COALESCE(t.app,''),COALESCE(t.recipient,''),COALESCE(t.delivered,true),COALESCE(t.attempts,0),COALESCE(t.problem,'') FROM harness_inbox i LEFT JOIN harness_reply_target t ON t.owner=i.owner AND t.id=i.run WHERE i.owner=$1 AND i.session=$2"
 	args := []any{c.id(), id}
 	if before := c.URL.Query().Get("before"); before != "" {
 		r, err := getReceipt(c.Context(), s.db, c.id(), before)
@@ -546,7 +546,6 @@ func (s *Server) inboxPage(c *request, p agentProfile) (any, error) {
 		next = messages[39].ID
 	}
 	slices.Reverse(messages)
-	messages = slices.DeleteFunc(messages, func(r receipt) bool { return r.Source == "LEARNING" })
 	return obj{"messages": messages, "nextBefore": next}, nil
 }
 func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
@@ -556,7 +555,7 @@ func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
 		return nil, err
 	}
 	out := obj{"agentId": p.ID, "sessionId": session, "title": conv.Title, "enabled": p.Enabled, "queuedMessages": 0, "runningMessages": 0, "completedMessages": 0, "failedMessages": 0, "pendingProjectRuns": 0, "openTasks": 0, "completedTasks": 0, "cancelledTasks": 0, "nextCheckAt": 0, "latestFailure": nil}
-	rows, err := s.db.QueryContext(c.Context(), "SELECT status,COUNT(*) FROM harness_inbox WHERE owner=$1 AND session=$2 AND source!='LEARNING' GROUP BY status", c.id(), session)
+	rows, err := s.db.QueryContext(c.Context(), "SELECT status,COUNT(*) FROM harness_inbox WHERE owner=$1 AND session=$2 GROUP BY status", c.id(), session)
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +583,7 @@ func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
 	}
 	out["pendingProjectRuns"] = pending
 	if n := out["failedMessages"].(int); n > 0 {
-		r, err := scanReceipt(s.db.QueryRowContext(c.Context(), "SELECT body,status,answer,error FROM harness_inbox WHERE owner=$1 AND session=$2 AND status='FAILED' AND source!='LEARNING' ORDER BY created DESC,id DESC LIMIT 1", c.id(), session))
+		r, err := scanReceipt(s.db.QueryRowContext(c.Context(), "SELECT body,status,answer,error FROM harness_inbox WHERE owner=$1 AND session=$2 AND status='FAILED' ORDER BY created DESC,id DESC LIMIT 1", c.id(), session))
 		if err != nil {
 			return nil, err
 		}

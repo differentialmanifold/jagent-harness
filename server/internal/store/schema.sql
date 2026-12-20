@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS harness_runs (
 CREATE UNIQUE INDEX IF NOT EXISTS harness_active_session ON harness_runs(owner,session)
     WHERE phase IN ('QUEUED','CLAIMED','RUNNING');
 CREATE INDEX IF NOT EXISTS harness_run_worker ON harness_runs(worker_id) WHERE phase IN ('RUNNING','CLAIMED');
+CREATE INDEX IF NOT EXISTS harness_ready_device ON harness_runs(owner,device_id,id)
+    WHERE device_id<>'' AND phase IN ('QUEUED','CLAIMED') AND worker_id='' AND NOT cancelled;
 CREATE INDEX IF NOT EXISTS harness_device_jobs ON harness_runs(owner,device_id,phase,started_at);
 CREATE TABLE IF NOT EXISTS harness_messages (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, id TEXT NOT NULL,
@@ -200,8 +202,10 @@ CREATE INDEX IF NOT EXISTS harness_schedule_retry ON harness_schedules(retry_at)
 
 -- Only unfinished work participates in periodic dispatch.
 CREATE INDEX IF NOT EXISTS harness_pending_inbox ON harness_inbox(owner,session,created,id) WHERE status='PENDING';
-CREATE INDEX IF NOT EXISTS harness_ready_inbox ON harness_inbox(
-    (CASE WHEN source IN ('LEARNING','KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 1 ELSE 0 END),created,id
+DROP INDEX IF EXISTS harness_ready_inbox;
+CREATE INDEX IF NOT EXISTS harness_inbox_priority ON harness_inbox(
+    (CASE WHEN source='CONTEXT_REPAIR' THEN 0 WHEN source IN ('USER','FEISHU') THEN 1
+          WHEN source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 ELSE 2 END),created,owner,id
 ) WHERE status='PENDING';
 CREATE INDEX IF NOT EXISTS harness_due_tasks ON harness_tasks(due,owner,id) WHERE due>0;
 CREATE INDEX IF NOT EXISTS harness_due_replies ON harness_reply_target(next_at,owner,id) WHERE NOT delivered AND attempts<5;

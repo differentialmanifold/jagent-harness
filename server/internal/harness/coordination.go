@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -40,28 +41,46 @@ func (s *Server) startCoordination() {
 }
 
 func (s *Server) refreshWork(ctx context.Context, since int64) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT owner,'device',device_id,'' FROM harness_runs WHERE phase='QUEUED' AND device_id<>''
- UNION ALL SELECT owner,'device',device_id,'' FROM harness_device_requests WHERE result='' AND expires>$1 AND retry_at<=$1
- UNION ALL SELECT owner,'session',id,'' FROM harness_sessions WHERE updated_at >= $2
- UNION ALL SELECT owner,'run',id,device_id FROM harness_runs WHERE cancelled AND phase IN ('RUNNING','CLAIMED')
+	// Skip work that has no local consumer. A released exchange remains
+	// CLAIMED while the device reconciles its journal.
+	s.mu.Lock()
+	running := len(s.running) > 0
+	var devices, streams bool
+	for k := range s.waiting {
+		devices = devices || strings.Contains(k, "\x00device\x00")
+		streams = streams || strings.Contains(k, "\x00session\x00")
+		if devices && streams {
+			break
+		}
+	}
+	s.mu.Unlock()
+	if !running && !devices && !streams {
+		return nil
+	}
+
+	rows, err := s.db.QueryContext(ctx, `SELECT owner,'device',device_id,id FROM harness_runs
+ WHERE $3 AND device_id<>'' AND phase IN ('QUEUED','CLAIMED') AND worker_id='' AND NOT cancelled
+ UNION ALL SELECT owner,'device',device_id,'' FROM harness_device_requests WHERE $3 AND result='' AND expires>$1 AND retry_at<=$1
+ UNION ALL SELECT owner,'session',id,'' FROM harness_sessions WHERE $4 AND updated_at >= $2
+ UNION ALL SELECT owner,'run',id,device_id FROM harness_runs WHERE ($3 OR $5) AND cancelled AND phase IN ('RUNNING','CLAIMED')
  UNION ALL SELECT i.owner,'run',i.run,'' FROM harness_inbox i JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent
- WHERE i.status IN ('RUNNING','WAITING_REPAIR') AND NOT a.enabled`, now(), since)
+ WHERE $5 AND i.status IN ('RUNNING','WAITING_REPAIR') AND NOT a.enabled`, now(), since, devices, streams, running)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var owner, kind, id, device string
-		if err := rows.Scan(&owner, &kind, &id, &device); err != nil {
+		var owner, kind, id, related string
+		if err := rows.Scan(&owner, &kind, &id, &related); err != nil {
 			return err
 		}
 		if kind != "run" {
-			s.signal(key(owner, kind, id))
+			s.notify(key(owner, kind, id), related)
 			continue
 		}
 		s.cancelRun(owner, id)
-		if device != "" {
-			s.signal(key(owner, "device", device))
+		if related != "" {
+			s.signal(key(owner, "device", related))
 		}
 	}
 	return rows.Err()

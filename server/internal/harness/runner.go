@@ -254,7 +254,7 @@ func (s *Server) poll(c *request) (any, error) {
 	k := key(c.id(), "device", id)
 	timer := time.NewTimer(25 * time.Second)
 	defer timer.Stop()
-	wake, unsubscribe := s.listen(k)
+	wake, unsubscribe := s.subscribe(k, active)
 	defer unsubscribe()
 	for {
 		// A device may have been revoked or the account suspended during long polling.

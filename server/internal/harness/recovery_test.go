@@ -98,6 +98,10 @@ func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 				}
 				return s, cancel
 			}
+			if mode == "preflight" {
+				// The conversation needs a repair while holding the only slot.
+				t.Setenv("JAGENT_MAX_CONCURRENT_RUNS", "1")
+			}
 			s, cancel := start()
 			defer func() { cancel(); s.Wait() }()
 			if err = s.ensurePrimaryAgent(ctx, owner); err != nil {

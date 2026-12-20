@@ -89,6 +89,7 @@ The launcher reads `.env.local` from its state directory. Shell variables take p
 | `JAGENT_MODEL_AUTH_EXEC` | Absolute path to a credential plugin on the Harness host. When unset and no static key is configured, Harness looks for `jagent-model-auth` on its `PATH`. An empty value disables discovery. |
 | `JAGENT_MODEL_MAX_COMPLETION_TOKENS` | Optional initial output limit. Leave unset for the provider default. See [model options](docs/guides/configuration.md#models-and-execution-environments) |
 | `JAGENT_MODEL_TIMEOUT_SECONDS` | Initial model idle limit in seconds, default 120. Chats, background reviews and Dream may keep streaming while data arrives |
+| `JAGENT_MAX_CONCURRENT_RUNS` | Agent decisions and server-side Project runs share [128 slots per Harness instance](server/README.md#horizontal-scaling) by default |
 | `JAGENT_REGISTRATION_ENABLED` | Defaults to `true`. Set to `false` to restrict sign-in to existing and operator-created accounts |
 | `JAGENT_PERSONAL_LEARNING_ENABLED` | Set to `false` to disable automatic reviews and Dream. Other schedules keep running |
 | `TZ` | Harness host timezone for five-field cron expressions, including Dream’s default `0 3 * * *` |

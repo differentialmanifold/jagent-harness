@@ -19,13 +19,12 @@ import (
 
 // With JAGENT_TEST_POSTGRES_URL each replica uses a separate pool in an
 // isolated test schema. The default fixture shares a serialized SQLite handle.
-func TestReplicas(t *testing.T) {
+func replicaDB(t *testing.T) (*sql.DB, func() *sql.DB) {
+	t.Helper()
 	ctx := t.Context()
-	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
 	t.Setenv("JAGENT_APPLICATION_ID", store.Secret("replica-test-"))
 	address := os.Getenv("JAGENT_TEST_POSTGRES_URL")
-	postgres := address != ""
-	if !postgres {
+	if address == "" {
 		address = "sqlite::memory:"
 	}
 	open := func() *sql.DB {
@@ -37,17 +36,25 @@ func TestReplicas(t *testing.T) {
 		return db
 	}
 	db := open()
-	if postgres {
-		var schema string
-		if err := db.QueryRow("SELECT current_schema()").Scan(&schema); err != nil || !strings.HasPrefix(schema, "jagent_") {
-			t.Fatal("expected isolated schema", schema, err)
-		}
-		t.Cleanup(func() {
-			if _, err := db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
-				t.Error(err)
-			}
-		})
+	if address == "sqlite::memory:" {
+		return db, func() *sql.DB { return db }
 	}
+	var schema string
+	if err := db.QueryRow("SELECT current_schema()").Scan(&schema); err != nil || !strings.HasPrefix(schema, "jagent_") {
+		t.Fatal("expected isolated schema", schema, err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	return db, open
+}
+
+func TestReplicas(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
+	db, open := replicaDB(t)
 	const token = "replica-test"
 	if _, err := db.Exec("INSERT INTO harness_users(id,name,active,token_hash,created_at) VALUES('local','Local',true,$1,0)", store.Hash(token)); err != nil {
 		t.Fatal(err)
@@ -67,10 +74,7 @@ func TestReplicas(t *testing.T) {
 	t.Cleanup(provider.Close)
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Attempts: 1, Window: 128000}, HTTP: provider.Client()}
 	launch := func() (*authFixture, func()) {
-		pool := db
-		if postgres {
-			pool = open()
-		}
+		pool := open()
 		lifetime, cancel := context.WithCancel(ctx)
 		s, err := New(lifetime, pool, client, Source{})
 		if err != nil {
@@ -108,12 +112,12 @@ func TestReplicas(t *testing.T) {
 		t.Fatal(code, string(body))
 	}
 	for i := 0; i < 10; i++ {
-		if err := a.s.acquirePassword(ctx, "127.0.0.1:42", "guest"); err != nil {
+		if err := a.s.acquirePassword(ctx, "127.0.0.1", "guest"); err != nil {
 			t.Fatal(err)
 		}
 		a.s.passwords.release()
 	}
-	if err := b.s.acquirePassword(ctx, "127.0.0.1:43", "guest"); err == nil || problemFor(err).Code != "LOGIN_BUSY" {
+	if err := b.s.acquirePassword(ctx, "127.0.0.1", "guest"); err == nil || problemFor(err).Code != "LOGIN_BUSY" {
 		t.Fatal("rate limit", err)
 	}
 	if a.s.worker == "" || b.s.worker == "" || a.s.worker == b.s.worker {
@@ -342,6 +346,20 @@ func TestRecoverAbandonedWork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Another replica can have a parked device poll. Only the idle poll
+	// needs a wakeup, even though both see a CLAIMED row.
+	other := Server{db: db}
+	device := key("local", "device", "device")
+	idle, closeIdle := other.listen(device)
+	defer closeIdle()
+	active, closeActive := other.subscribe(device, map[string]bool{"exchange": true})
+	defer closeActive()
+	if err := other.refreshWork(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(idle) != 1 || len(active) != 0 {
+		t.Fatal("unexpected device wakeups", len(idle), len(active))
+	}
 	var held bool
 	if err := db.QueryRow(`SELECT phase='CLAIMED' AND worker_id='' AND device_id='device' AND pending='["tool"]'
  FROM harness_runs WHERE id='exchange'`).Scan(&held); err != nil || !held {
@@ -398,6 +416,189 @@ func TestRestartReleasesDelegationsAndNotifiesRequester(t *testing.T) {
 	var reservations, callbacks int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*),(SELECT COUNT(*) FROM harness_inbox) FROM harness_delegations").Scan(&reservations, &callbacks); err != nil || reservations != 0 || callbacks != 2 {
 		t.Fatalf("reservations %d, callbacks %d: %v", reservations, callbacks, err)
+	}
+}
+
+func TestRetryCompletionAfterWriteFailure(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Server{ctx: ctx, db: db, worker: testWorker(t, db)}
+	j := job{Request: submission{Run: "run", Session: "chat"}}
+	if _, err := db.Exec(`INSERT INTO harness_runs(owner,id,session,device_id,phase,cancelled,job,response,pending,started_at,worker_id)
+ VALUES('local','run','chat','','RUNNING',false,$1,'','[]',0,$2)`, jsonString(j), s.worker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER lose_result BEFORE UPDATE OF response ON harness_runs BEGIN SELECT RAISE(FAIL,'database unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	err = persistResult(ctx, func() error {
+		attempts++
+		if attempts == 2 {
+			if _, err := db.Exec("DROP TRIGGER lose_result"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return s.finish(ctx, "local", j, initial(j, "COMPLETED"))
+	})
+	if err != nil || attempts != 2 {
+		t.Fatal(attempts, err)
+	}
+	events, _, err := s.events(ctx, "local", "chat", "run", 0)
+	if err != nil || len(events) != 1 || events[0].Type != "agent_end" {
+		t.Fatal(events, err)
+	}
+	if err := persistResult(ctx, func() error { return s.finish(ctx, "local", j, initial(j, "INTERRUPTED")) }); err != errExpired {
+		t.Fatal("late write accepted", err)
+	}
+}
+
+func TestConcurrentRunsSetting(t *testing.T) {
+	for _, value := range []string{"0", "-1", "abc"} {
+		t.Setenv("JAGENT_MAX_CONCURRENT_RUNS", value)
+		if _, err := New(t.Context(), nil, model.Client{}, Source{}); err == nil || !strings.Contains(err.Error(), "JAGENT_MAX_CONCURRENT_RUNS") {
+			t.Fatalf("value %q: %v", value, err)
+		}
+	}
+	for value, want := range map[string]int64{"": 128, "7": 7} {
+		t.Setenv("JAGENT_MAX_CONCURRENT_RUNS", value)
+		if n := newAuthFixture(t).s.maxConcurrentRuns; n != want {
+			t.Fatalf("value %q: got %d, want %d", value, n, want)
+		}
+	}
+}
+
+// Drive the dispatcher one batch at a time and hold model replies until released.
+func dispatchFixture(t *testing.T, limit int64) (*Server, func()) {
+	t.Helper()
+	t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", "false")
+	ctx := t.Context()
+	db, _ := replicaDB(t)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-gate
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	t.Cleanup(provider.Close)
+	s := &Server{db: db, ctx: ctx, worker: testWorker(t, db), maxConcurrentRuns: limit, compaction: contextPolicy{recent: 20}, running: map[string]context.CancelFunc{},
+		model: model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()}}
+	t.Cleanup(s.wg.Wait)
+	t.Cleanup(release)
+	for _, owner := range []string{"alice", "bob"} {
+		if _, err := db.Exec("INSERT INTO harness_users(id,name,active,created_at) VALUES($1,$1,true,0)", owner); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ensurePrimaryAgent(ctx, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, release
+}
+
+func TestSharedRunBudgetPrioritizesChats(t *testing.T) {
+	const limit = dispatchBatchSize + 1
+	s, release := dispatchFixture(t, limit)
+	ctx := s.ctx
+	// Fill an entire batch with older Projects before the chats arrive.
+	for range dispatchBatchSize {
+		ss, err := s.newProjectSession(ctx, "alice", "", sessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := submission{Session: ss.ID, Run: store.Secret("run_"), Messages: []input{{Role: "user", Content: "work"}}}
+		if _, err := s.enqueueRun(ctx, "alice", req, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		for _, source := range []string{"SCHEDULED", "USER", "FEISHU"} {
+			chat, err := newConversation(ctx, tx, "bob", primaryAgentID, "chat")
+			if err != nil {
+				return err
+			}
+			r := receipt{ID: source, Agent: primaryAgentID, Session: chat.ID, Text: "hi", Source: source, Created: now() + 1}
+			if err := enqueue(ctx, tx, "bob", r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wake, unsubscribe := s.listen("personal-work")
+	defer unsubscribe()
+	dispatch := func(want int64) {
+		t.Helper()
+		if err := s.dispatchRuns(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.activeRuns.Load(); got != want {
+			t.Fatalf("active runs = %d, want %d", got, want)
+		}
+	}
+	dispatch(dispatchBatchSize)
+	for source, want := range map[string]string{"USER": "RUNNING", "FEISHU": "RUNNING", "SCHEDULED": "PENDING"} {
+		if r, err := getReceipt(ctx, s.db, "bob", source); err != nil || r.Status != want {
+			t.Fatal(source, r.Status, err)
+		}
+	}
+	select {
+	case <-wake:
+	default:
+		t.Fatal("free slot after a full batch should trigger another dispatch")
+	}
+	dispatch(limit)
+	dispatch(limit)
+	release()
+	s.wg.Wait()
+	if err := s.dispatchRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.wg.Wait()
+	var completed int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM harness_runs WHERE phase='COMPLETED'").Scan(&completed); err != nil || completed != dispatchBatchSize+3 {
+		t.Fatal(completed, err)
+	}
+}
+
+func TestBadModelDoesNotBlockOtherChats(t *testing.T) {
+	s, release := dispatchFixture(t, 128)
+	release()
+	ctx, db := s.ctx, s.db
+	if err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+		for i := 0; i <= dispatchBatchSize; i++ {
+			owner, modelID := "alice", "removed"
+			if i == dispatchBatchSize {
+				owner, modelID = "bob", "default"
+			}
+			chat, err := newConversation(ctx, tx, owner, primaryAgentID, "chat")
+			if err != nil {
+				return err
+			}
+			r := receipt{ID: chat.ID, Agent: primaryAgentID, Session: chat.ID, Text: "hi", Source: "USER", Model: modelID, Created: int64(i + 1)}
+			if err := enqueue(ctx, tx, owner, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.personalTick(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.wg.Wait()
+	var failed, done int
+	if err := db.QueryRow(`SELECT COUNT(*),(SELECT COUNT(*) FROM harness_inbox WHERE owner='bob' AND status='DONE')
+ FROM harness_inbox WHERE owner='alice' AND status='FAILED' AND error='Unknown or disabled model'`).Scan(&failed, &done); err != nil || failed != dispatchBatchSize || done != 1 {
+		t.Fatal(failed, done, err)
 	}
 }
 

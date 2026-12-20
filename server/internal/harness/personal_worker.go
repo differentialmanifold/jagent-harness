@@ -32,7 +32,7 @@ func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r 
 	if n == 0 {
 		return errDecisionUnavailable
 	}
-	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, r.ID, s.worker)
+	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2 AND status='PENDING' AND run=$4", owner, r.ID, s.worker, r.Run)
 	if err != nil {
 		return err
 	}
@@ -41,6 +41,18 @@ func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r 
 		return errDecisionUnavailable
 	}
 	return err
+}
+
+const dispatchBatchSize = 32
+
+// Count a run from dispatch through saving its result.
+func (s *Server) startWorker(run func()) {
+	s.activeRuns.Add(1)
+	s.wg.Go(func() {
+		defer s.signal("personal-work")
+		defer s.activeRuns.Add(-1)
+		run()
+	})
 }
 
 func (s *Server) startPersonal() {
@@ -83,39 +95,71 @@ func (s *Server) personalTick(ctx context.Context, checkDue bool) error {
 		// A burst of chat completions should not repeatedly scan the schedules.
 		scheduleErr = errors.Join(schedule.DispatchDue(ctx, s.db, time.Now(), learningEnabled(), s.dispatchSchedule), s.dueTasks(ctx))
 	}
-	if err := s.dispatchProjects(ctx); err != nil {
-		return errors.Join(scheduleErr, err)
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT i.owner,i.id FROM harness_inbox i JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND a.enabled JOIN harness_users u ON u.id=i.owner AND u.active
- WHERE i.status='PENDING'
+	return errors.Join(scheduleErr, s.dispatchRuns(ctx), s.queueFinishedReviews(ctx))
+}
+
+// One dispatcher per replica admits new work. A running conversation can be
+// waiting for its own context repair, even when all slots are occupied.
+func (s *Server) dispatchRuns(ctx context.Context) error {
+	free := s.maxConcurrentRuns - s.activeRuns.Load()
+	limit := max(1, min(dispatchBatchSize, free))
+	// Keep each conversation in order. Merge at most one batch from each
+	// queue, giving chats priority and breaking ties by arrival time.
+	rows, err := s.db.QueryContext(ctx, `WITH decisions AS (
+ SELECT i.owner,i.id,i.created,
+   CASE WHEN i.source='CONTEXT_REPAIR' THEN 0 WHEN i.source IN ('USER','FEISHU') THEN 1
+        WHEN i.source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 ELSE 2 END AS priority
+ FROM harness_inbox i
+ JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND a.enabled
+ JOIN harness_users u ON u.id=i.owner AND u.active
+ WHERE i.status='PENDING' AND ($1 OR i.source='CONTEXT_REPAIR')
  AND NOT EXISTS (SELECT 1 FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status IN ('RUNNING','WAITING_REPAIR'))
  AND i.id=(SELECT x.id FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING' ORDER BY x.created,x.id LIMIT 1)
- ORDER BY CASE WHEN i.source IN ('LEARNING','KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 1 ELSE 0 END,i.created,i.id LIMIT 32`)
+ ORDER BY priority,i.created,i.owner,i.id LIMIT $2
+), projects AS (
+ SELECT owner,id,started_at FROM harness_runs
+ WHERE $1 AND phase='QUEUED' AND NOT cancelled AND device_id=''
+ ORDER BY started_at,owner,id LIMIT $2
+)
+SELECT owner,id,project FROM (
+ SELECT owner,id,false AS project,priority,created FROM decisions
+ UNION ALL
+ SELECT owner,id,true,2,started_at FROM projects
+) ready ORDER BY priority,created,owner,id LIMIT $2`, free > 0, limit)
 	if err != nil {
 		return err
 	}
-	var ready [][2]string
+	type decision struct{ owner, id string }
+	var decisions []decision
+	var projects int
 	for rows.Next() {
-		var v [2]string
-		if err = rows.Scan(&v[0], &v[1]); err != nil {
-			break
+		var d decision
+		var project bool
+		if err := rows.Scan(&d.owner, &d.id, &project); err != nil {
+			rows.Close()
+			return err
 		}
-		ready = append(ready, v)
+		if project {
+			projects++
+		} else {
+			decisions = append(decisions, d)
+		}
 	}
 	rows.Close()
-	if err != nil {
-		return err
-	}
-	if err = rows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return err
 	}
 	var dispatchErr error
-	for _, v := range ready {
-		if err := s.dispatchDecision(ctx, v[0], v[1]); err != nil && !errors.Is(err, errDecisionUnavailable) {
+	for _, d := range decisions {
+		if err := s.dispatchDecision(ctx, d.owner, d.id); err != nil && !errors.Is(err, errDecisionUnavailable) {
 			dispatchErr = errors.Join(dispatchErr, err)
 		}
 	}
-	return errors.Join(scheduleErr, dispatchErr, s.queueFinishedReviews(ctx))
+	dispatchErr = errors.Join(dispatchErr, s.dispatchProjects(ctx, projects))
+	if dispatchErr == nil && len(decisions)+projects == dispatchBatchSize && s.activeRuns.Load() < s.maxConcurrentRuns {
+		s.signal("personal-work")
+	}
+	return dispatchErr
 }
 
 func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
@@ -123,14 +167,11 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 	if err != nil {
 		return err
 	}
+	if r.Status != "PENDING" {
+		return nil
+	}
 	if r.Source == reviewSource || r.Source == dreamSource {
 		return s.startLearning(ctx, owner, r)
-	}
-	if r.Source == "LEARNING" {
-		// Legacy checkpoints mixed unrelated turns and predate explicit final
-		// answers. Keep their audit record without replaying that evidence.
-		_, err := s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',answer='Skipped legacy review without a confirmed problem boundary.' WHERE owner=$1 AND id=$2 AND status='PENDING'", owner, r.ID)
-		return err
 	}
 	msg := r.Text
 	if r.Source != "USER" {
@@ -140,7 +181,26 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 		return s.claimDecision(ctx, tx, owner, r)
 	})
 	if err != nil {
-		return err
+		// A model may have been removed while this message was queued. A
+		// permanent rejection must not occupy a slot in every replica's batch.
+		var p *problem
+		if !errors.As(err, &p) || p.Status != 400 {
+			return err
+		}
+		return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(ctx, `UPDATE harness_inbox SET status='FAILED',error=$1
+ WHERE owner=$2 AND id=$3 AND run=$4 AND status='PENDING'`, p.Message, owner, id, r.Run)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
+				return err
+			}
+			failed := job{Agent: r.Agent, Request: submission{Run: r.Run, Session: r.Session}}
+			result := initial(failed, "INTERRUPTED")
+			result.Answer = p.Message
+			return finishDelegation(ctx, tx, owner, failed, result)
+		})
 	}
 	s.startJob(owner, j)
 	return nil

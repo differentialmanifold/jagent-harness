@@ -210,7 +210,7 @@ func (s *Server) dream(ctx context.Context, owner string, r receipt) (string, er
 		}
 	}
 	answer := "Dreaming complete."
-	err = s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
+	err = s.finishLearning(ctx, owner, r, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',worker_id='',answer=$1 WHERE owner=$2 AND id=$3", answer, owner, r.ID)
 		return err
 	})

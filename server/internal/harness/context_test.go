@@ -16,6 +16,24 @@ import (
 	"time"
 )
 
+func TestInterruptedToolBatch(t *testing.T) {
+	recent := []contextMessage{
+		{message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "lost"}, {ID: "saved"}}}},
+		{message: model.Message{Role: "tool", CallID: "saved", Content: "done"}},
+		{message: model.Message{Role: "user", Content: "Continue"}},
+	}
+	for _, n := range []int{2, 3} {
+		got := contextMessages("", "", recent[:n], false)
+		if len(got) != n+2 || got[2].CallID != "saved" || got[2].Content != "done" || got[3].Role != "tool" ||
+			got[3].CallID != "lost" || !strings.Contains(messageText(got[3]), "unknown") {
+			t.Fatal(got)
+		}
+	}
+	if recent[0].message.Calls[1].ID != "saved" {
+		t.Fatal("history changed")
+	}
+}
+
 func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "db"))
