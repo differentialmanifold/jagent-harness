@@ -893,6 +893,28 @@
     }
   } ],
   "knowledge" : [ {
+    "operation": "knowledge.export",
+    "description": "On explicit request, export the account wiki, Dream insights and JAgent's custom Skills to a new or empty directory on an online device. Files go directly to the Runner. Choose skills to share methods without private memory.",
+    "argumentsSchema": {
+      "type": "object", "required": ["path"], "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "description": "Absolute device directory or ~/path."},
+        "deviceId": {"type": "string", "description": "Defaults to the originating device, then JAgent's assigned device."},
+        "scope": {"type": "string", "enum": ["all", "memory", "skills"], "description": "Defaults to all."}
+      }
+    }
+  }, {
+    "operation": "knowledge.import",
+    "description": "On explicit request, import a knowledge directory from an online device. Also accepts a memory/ or skills/ subdirectory, one Markdown file or a Skill directory containing SKILL.md. Existing wiki paths, Skill names and Dream insights are preserved. Importing never executes scripts.",
+    "argumentsSchema": {
+      "type": "object", "required": ["path"], "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "description": "Absolute device path or ~/path."},
+        "deviceId": {"type": "string", "description": "Defaults to the originating device, then JAgent's assigned device."},
+        "scope": {"type": "string", "enum": ["all", "memory", "skills"], "description": "Defaults to all."}
+      }
+    }
+  }, {
     "operation" : "knowledge.list",
     "description" : "List shared or Project-specific AGENTS.md instructions.",
     "argumentsSchema" : {

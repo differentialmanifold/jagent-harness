@@ -9,19 +9,23 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-// Directory listings and output slices are read-only. Any replica may receive
-// the reply, and a lost delivery may safely be retried until the deadline.
+// Any replica may receive the reply. File transfers get a longer deadline
+// and the Runner must never overwrite files on a repeated delivery.
 func (s *Server) deviceRequest(ctx context.Context, owner, device, kind string, payload obj) (obj, error) {
+	wait := 10 * time.Second
+	if kind == "knowledgeRequest" {
+		wait = time.Minute
+	}
 	id := store.Secret("req_")
 	payload["requestId"] = id
 	_, err := s.db.ExecContext(ctx, `INSERT INTO harness_device_requests(owner,device_id,id,kind,payload,retry_at,expires,result)
- VALUES($1,$2,$3,$4,$5,0,$6,'')`, owner, device, id, kind, jsonString(payload), now()+10000)
+ VALUES($1,$2,$3,$4,$5,0,$6,'')`, owner, device, id, kind, jsonString(payload), now()+wait.Milliseconds())
 	if err != nil {
 		return nil, err
 	}
 	defer s.db.ExecContext(s.ctx, "DELETE FROM harness_device_requests WHERE owner=$1 AND device_id=$2 AND id=$3", owner, device, id)
 	s.signal(key(owner, "device", device))
-	timeout := time.NewTimer(10 * time.Second)
+	timeout := time.NewTimer(wait)
 	defer timeout.Stop()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -48,7 +52,7 @@ func (s *Server) deviceRequest(ctx context.Context, owner, device, kind string, 
 				return nil, err
 			}
 			if message := str(out, "error"); message != "" {
-				return nil, invalid(message)
+				return nil, invalid(boundedText(message, 1024))
 			}
 			if kind == "outputRequest" {
 				content, hasContent := out["content"].(string)
@@ -79,13 +83,14 @@ func (s *Server) pollRequest(c *request, out obj) error {
 	return nil
 }
 
-func (s *Server) deviceResult(c *request) (any, error) {
+func (s *Server) deviceResult(c *request, knowledge bool) (any, error) {
 	var out obj
 	if err := c.body(&out); err != nil {
 		return nil, err
 	}
 	res, err := s.db.ExecContext(c.Context(), `UPDATE harness_device_requests SET result=$1
- WHERE owner=$2 AND device_id=$3 AND id=$4 AND expires>$5 AND result=''`, jsonString(out), c.id(), c.device, str(out, "requestId"), now())
+ WHERE owner=$2 AND device_id=$3 AND id=$4 AND expires>$5 AND result=''
+ AND (kind='knowledgeRequest')=$6`, jsonString(out), c.id(), c.device, str(out, "requestId"), now(), knowledge)
 	if err != nil {
 		return nil, err
 	}

@@ -82,7 +82,15 @@ export interface OutputRequest {
   limit: number
   query: string
 }
+export interface KnowledgeRequest {
+  requestId: string
+  path: string
+  scope: 'all' | 'memory' | 'skills'
+  action: 'export' | 'import'
+  files?: Record<string, string>
+}
 export interface Poll {
+  knowledgeRequest?: KnowledgeRequest
   outputRequest?: OutputRequest
   job?: Job
   cancelledRuns?: string[]

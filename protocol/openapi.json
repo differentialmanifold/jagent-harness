@@ -869,6 +869,23 @@
         }
       }
     },
+    "/device/requests/knowledge": {
+      "post": {
+        "operationId": "reportKnowledgeTransfer",
+        "summary": "Return imported files, an export acknowledgement or a transfer error",
+        "security": [{"device": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "schema.json#/definitions/KnowledgeResult"}}
+          }
+        },
+        "responses": {
+          "200": {"description": "Returns accepted=true only for the first matching device reply within 60 seconds"},
+          "413": {"description": "Encoded transfer exceeds the configured request body limit"}
+        }
+      }
+    },
     "/device/requests/result": {
       "post": {
         "operationId": "reportDeviceResult",

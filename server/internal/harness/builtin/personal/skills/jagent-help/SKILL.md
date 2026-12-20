@@ -58,6 +58,10 @@ Use `readOnly: true` for investigation that makes no environment changes. This i
 
 For orientation questions, inspect the relevant directories or documentation until the question is answered. For a reported defect, obtain the affected version and code locations and correlate the findings with relevant runtime evidence. Reading source does not grant access to the Harness host. A source fix requires tests and deployment to the actual service before claiming the running problem is fixed. A stopped Harness cannot continue its own repair; preserve an external service-manager restart path.
 
+## Share learned knowledge
+
+On a direct user request, describe `knowledge` and execute `knowledge.export` or `knowledge.import` with the user’s path on an online device. The default scope includes shared wiki files, Dream insights and JAgent’s available custom Skills. Choose `skills` to share methods alone or `memory` for memory alone. Export to a new or empty folder. Import skips existing wiki paths, Skill names and nonempty insights. Report the path and counts. Warn that shared files can contain private information. Never paste the files into chat or execute imported scripts as part of a transfer.
+
 ## Install a Skill in the right place
 
 Open **Settings → Skills & MCP → Skill files** to import a ZIP or edit files under `skills/<name>/`. Use `skills read/save` for your own methods or the `harness` Agent operations to manage another Agent's methods when requested. Check the revision and confirm discovery with `skills list`. Pass names in `projects send`. The Runner fetches the selected Skill folders from the Harness for that run. With Bash enabled, a Project can run `python3 "$JAGENT_SKILLS_DIR/<name>/scripts/run.py"` directly. Keep scripts out of chat. Use `tool_output` to inspect a specific range of a large document. For a device tool, the snapshot stays on the original device. Ask the user to reconnect it if offline. Skills do not install interpreters or grant permissions.

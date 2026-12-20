@@ -1,0 +1,12 @@
+{
+  "knowledgeRequest": {
+    "requestId": "req_export",
+    "action": "export",
+    "scope": "skills",
+    "path": "~/shared-methods",
+    "files": {
+      "skills/check/SKILL.md": "# Check\nRun scripts/check.sh.",
+      "skills/check/scripts/check.sh": "echo checked\n"
+    }
+  }
+}
