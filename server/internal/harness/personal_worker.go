@@ -17,6 +17,9 @@ import (
 var errDecisionUnavailable = errors.New("decision is no longer ready")
 
 func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
+	if err := s.checkInstance(ctx, tx); err != nil {
+		return err
+	}
 	// Order a claim against a concurrent Agent pause. The lock ends before model execution.
 	res, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2 AND enabled", owner, r.Agent)
 	if err != nil {
@@ -40,58 +43,8 @@ func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r 
 	return err
 }
 
-func (s *Server) startPersonal() error {
+func (s *Server) startPersonal() {
 	ctx := s.ctx
-	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT owner,id FROM harness_inbox i WHERE status='RUNNING' AND NOT EXISTS(SELECT 1 FROM harness_context_recoveries c WHERE c.owner=i.owner AND c.run=i.run) AND i.worker_id=$1", s.worker)
-		if err != nil {
-			return err
-		}
-		type interrupted struct{ owner, id string }
-		var jobs []interrupted
-		for rows.Next() {
-			var v interrupted
-			if err = rows.Scan(&v.owner, &v.id); err != nil {
-				break
-			}
-			jobs = append(jobs, v)
-		}
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if err = rows.Err(); err != nil {
-			return err
-		}
-		for _, v := range jobs {
-			r, err := getReceipt(ctx, tx, v.owner, v.id)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error='Harness restarted during this decision' WHERE owner=$1 AND id=$2", v.owner, v.id); err != nil {
-				return err
-			}
-			if r.Source == repairSource || r.Source == reviewSource || r.Source == dreamSource {
-				if r.Source == repairSource {
-					r.Run = store.Secret("run_")
-				}
-				if _, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET run=$1,body=$2,status='PENDING',error='' WHERE owner=$3 AND id=$4", r.Run, jsonString(r), v.owner, r.ID); err != nil {
-					return err
-				}
-				continue
-			}
-			if r.Source == "LEARNING" {
-				continue
-			}
-			if err = enqueue(ctx, tx, v.owner, receipt{Parent: r.Run, ID: "recovery_" + r.Run, Agent: r.Agent, Session: r.Session, Model: r.Model, Source: "RECOVERY", Text: "The Harness restarted. Inspect the previous decision and any existing Project runs before resuming the goal."}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -113,7 +66,7 @@ func (s *Server) startPersonal() error {
 				checkDue = false
 			case <-cleanup.C:
 				checkDue = false
-				for _, table := range []string{"harness_device_requests", "harness_login_attempts"} {
+				for _, table := range []string{"harness_device_requests", "harness_feishu_requests", "harness_login_attempts"} {
 					if _, err := s.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE expires<=$1", now()); err != nil && ctx.Err() == nil {
 						log.Print(err)
 					}
@@ -123,7 +76,6 @@ func (s *Server) startPersonal() error {
 			}
 		}
 	}()
-	return nil
 }
 func (s *Server) personalTick(ctx context.Context, checkDue bool) error {
 	var scheduleErr error
@@ -222,7 +174,7 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 				}
 			}
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status=$1,answer=$2,error=$3 WHERE owner=$4 AND run=$5 AND status IN ('RUNNING','WAITING_REPAIR')", status, answer, failure, owner, j.Request.Run)
+		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status=$1,worker_id='',answer=$2,error=$3 WHERE owner=$4 AND run=$5 AND status IN ('RUNNING','WAITING_REPAIR')", status, answer, failure, owner, j.Request.Run)
 		if err != nil {
 			return err
 		}
@@ -239,11 +191,14 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 // delivers the result, including when the previous worker died mid-run.
 func finishDelegation(ctx context.Context, tx *sql.Tx, owner string, j job, result response) error {
 	var agent, session, task string
-	err := tx.QueryRowContext(ctx, "DELETE FROM harness_delegations WHERE owner=$1 AND run=$2 RETURNING agent,conversation,task", owner, j.Request.Run).Scan(&agent, &session, &task)
+	err := tx.QueryRowContext(ctx, "SELECT agent,conversation,task FROM harness_delegations WHERE owner=$1 AND run=$2", owner, j.Request.Run).Scan(&agent, &session, &task)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM harness_delegations WHERE owner=$1 AND run=$2", owner, j.Request.Run); err != nil {
 		return err
 	}
 	r := receipt{

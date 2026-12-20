@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
-	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +29,7 @@ type reader interface {
 
 type Server struct {
 	worker              string
-	slot                *sql.Conn
+	feishu              *feishuService
 	adminHash           string
 	registrationEnabled bool
 	passwords           passwordGuard
@@ -78,19 +77,8 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		}
 		origins[origin] = true
 	}
-	worker := os.Getenv("JAGENT_INSTANCE_ID")
-	if worker == "" {
-		worker = "local"
-	}
-	if !identifier.MatchString(worker) {
-		return nil, errors.New("invalid JAGENT_INSTANCE_ID")
-	}
-	slot, err := store.ReserveWorker(ctx, db, worker)
-	if err != nil {
-		return nil, err
-	}
 	ctx, stop := context.WithCancel(ctx)
-	s := &Server{worker: worker, slot: slot, registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), running: map[string]context.CancelFunc{}}
+	s := &Server{worker: store.Secret("instance_"), registrationEnabled: registration, bodyLimit: limit, cors: origins, compaction: policy, ctx: ctx, db: db, model: provider, Source: source, mux: http.NewServeMux(), running: map[string]context.CancelFunc{}}
 	started := false
 	defer func() {
 		if !started {
@@ -98,8 +86,7 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 			s.Wait()
 		}
 	}()
-	// Direct requests lost their worker. Claimed Runner jobs retain their owner and journal.
-	if err := s.interruptAbandoned(ctx); err != nil {
+	if err := s.registerInstance(stop); err != nil {
 		return nil, err
 	}
 	s.mcp = make(map[string]cachedMCP)
@@ -130,28 +117,23 @@ func New(ctx context.Context, db *sql.DB, provider model.Client, source Source) 
 		_, err := c.w.Write(source.Archive)
 		return served, err
 	})
-	if err := s.startFeishu(); err != nil {
+	s.feishu = &feishuService{s: s, active: map[channelKey]*feishuConnection{}}
+	s.feishu.routes()
+	if err := s.reconcile(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.startPersonal(); err != nil {
-		return nil, err
-	}
-	if err = s.restartContextWaits(ctx); err != nil {
-		return nil, err
-	}
+	s.startPersonal()
+	s.startCoordination()
 	started = true
-	s.startCoordination(stop)
 	return s, nil
 }
 func (s *Server) Done() <-chan struct{} { return s.ctx.Done() }
 func (s *Server) Wait() {
 	s.wg.Wait()
-	if s.slot != nil {
-		// Closing a pooled connection alone would preserve a session lock.
-		s.slot.Raw(func(any) error { return driver.ErrBadConn })
-		s.slot.Close()
-		s.db.SetMaxOpenConns(s.db.Stats().MaxOpenConnections - 1)
-		s.slot = nil
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM harness_instances WHERE id=$1", s.worker); err != nil {
+		log.Printf("retire instance: %v", err)
 	}
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

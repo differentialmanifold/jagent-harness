@@ -44,6 +44,22 @@ func reviewAction(op obj) (string, error) {
 	return action, nil
 }
 
+// Keep each knowledge change and its ownership check in the same transaction.
+// An expired worker must not write into a retry of the same review or dream.
+func (s *Server) learningTx(ctx context.Context, owner string, r receipt, fn func(*sql.Tx) error) error {
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status=status WHERE owner=$1 AND id=$2", owner, r.ID); err != nil {
+			return err
+		}
+		if err := checkHeartbeat(tx.QueryRowContext(ctx, `SELECT i.heartbeat,CURRENT_TIMESTAMP FROM harness_inbox m
+ JOIN harness_instances i ON i.id=m.worker_id
+ WHERE m.owner=$1 AND m.id=$2 AND m.worker_id=$3 AND m.run=$4 AND m.source=$5 AND m.status='RUNNING'`, owner, r.ID, s.worker, r.Run, r.Source)); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
 // Record failure and the earliest retry together, using completion time.
 func (s *Server) recordLearningFailure(ctx context.Context, owner string, r receipt, cause error, at time.Time) error {
 	r.ReviewOutcome = "failed"
@@ -54,8 +70,8 @@ func (s *Server) recordLearningFailure(ctx context.Context, owner string, r rece
 	} else if errors.As(cause, &bad) && bad.Status == 400 {
 		r.ReviewOutcome = "invalid_submission"
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',error=$1,body=$4 WHERE owner=$2 AND id=$3 AND status='RUNNING'", cause.Error(), owner, r.ID, jsonString(r))
+	return s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='FAILED',worker_id='',error=$1,body=$4 WHERE owner=$2 AND id=$3 AND status='RUNNING'", cause.Error(), owner, r.ID, jsonString(r))
 		if err == nil && r.Source == dreamSource {
 			return schedule.RetryDream(ctx, tx, owner, r.ID, at)
 		}
@@ -171,15 +187,7 @@ func (s *Server) finishReview(ctx context.Context, owner, target string, r recei
 
 	answer := "No durable change needed."
 	r.ReviewOutcome = "no_change"
-	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
-		// Keep the knowledge edit, its audit message and the terminal receipt atomic.
-		var current string
-		if err := tx.QueryRowContext(ctx, "SELECT status FROM harness_inbox WHERE owner=$1 AND id=$2 AND run=$3 AND source=$4", owner, r.ID, r.Run, reviewSource).Scan(&current); err != nil {
-			return err
-		}
-		if current != "RUNNING" {
-			return errDecisionUnavailable
-		}
+	err := s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2", owner, target); err != nil {
 			return err
 		}
@@ -219,7 +227,7 @@ func (s *Server) finishReview(ctx context.Context, owner, target string, r recei
 		if err := record(ctx, tx, owner, j, r.Run, model.Message{Role: "assistant", Content: answer}, obj{}); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',answer=$1,error='',body=$4 WHERE owner=$2 AND id=$3", answer, owner, r.ID, jsonString(r))
+		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',worker_id='',answer=$1,error='',body=$4 WHERE owner=$2 AND id=$3", answer, owner, r.ID, jsonString(r))
 		return err
 	})
 	return answer, err

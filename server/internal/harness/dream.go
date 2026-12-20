@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
-	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
 
@@ -138,7 +137,7 @@ func (s *Server) dream(ctx context.Context, owner string, r receipt) (string, er
 		if err != nil {
 			return "", err
 		}
-		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		err = s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "UPDATE harness_agents SET revision=revision WHERE owner=$1 AND id=$2", owner, primaryAgentID); err != nil {
 				return err
 			}
@@ -211,7 +210,10 @@ func (s *Server) dream(ctx context.Context, owner string, r receipt) (string, er
 		}
 	}
 	answer := "Dreaming complete."
-	_, err = s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',answer=$1 WHERE owner=$2 AND id=$3 AND status='RUNNING'", answer, owner, r.ID)
+	err = s.learningTx(ctx, owner, r, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE',worker_id='',answer=$1 WHERE owner=$2 AND id=$3", answer, owner, r.ID)
+		return err
+	})
 	return answer, err
 }
 

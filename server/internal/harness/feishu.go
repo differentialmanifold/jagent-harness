@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
@@ -38,6 +38,7 @@ type feishuConnection struct {
 	api                        *lark.Client
 }
 type feishuService struct {
+	leader atomic.Bool
 	s      *Server
 	mu     sync.Mutex
 	active map[channelKey]*feishuConnection
@@ -89,6 +90,9 @@ func (f *feishuService) replace(k channelKey, status string) *feishuConnection {
 	return c
 }
 func (f *feishuService) connect(k channelKey, c *feishuConnection, v feishuConfig) error {
+	if err := f.checkLeader(c.ctx); err != nil {
+		return err
+	}
 	err := store.Transaction(c.ctx, f.s.db, func(tx *sql.Tx) error {
 		_, err := getConversation(c.ctx, tx, k.owner, k.agent, v.Session)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -200,6 +204,9 @@ func (f *feishuService) receive(k channelKey, c *feishuConnection, m *types.Norm
 	defer f.mu.Unlock()
 	if f.active[k] != c || m.ChatType != "p2p" || m.UserID == "" || m.MessageID == "" {
 		return nil
+	}
+	if err := f.checkLeader(c.ctx); err != nil {
+		return err
 	}
 	v := c.config
 	if v.Recipient == "" {
@@ -319,6 +326,9 @@ func (f *feishuService) deliver(ctx context.Context) error {
 		return err
 	}
 	for _, i := range pending {
+		if err := f.checkLeader(ctx); err != nil {
+			return err
+		}
 		f.mu.Lock()
 		c := f.active[i.k]
 		if c == nil || c.status != "CONNECTED" {
@@ -353,91 +363,18 @@ func (f *feishuService) deliver(ctx context.Context) error {
 			issue = "Feishu delivery failed. Check the connection and permissions."
 			i.attempts++
 		}
-		_, err = f.s.db.ExecContext(ctx, "UPDATE harness_reply_target SET delivered=$1,attempts=$2,next_at=$3,problem=$4 WHERE owner=$5 AND id=$6", deliveryErr == nil, i.attempts, now()+int64(5000<<i.attempts), issue, i.k.owner, i.id)
+		_, err = f.s.db.ExecContext(ctx, `UPDATE harness_reply_target SET delivered=$1,attempts=$2,next_at=$3,problem=$4
+ WHERE owner=$5 AND id=$6 AND EXISTS (SELECT 1 FROM harness_cluster WHERE id=1 AND feishu_worker=$7)`,
+			deliveryErr == nil, i.attempts, now()+int64(5000<<i.attempts), issue, i.k.owner, i.id, f.s.worker)
 		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
-func (s *Server) startFeishu() error {
-	instance := os.Getenv("JAGENT_FEISHU_INSTANCE_ID")
-	if instance == "" {
-		instance = "local"
-	}
-	if instance != s.worker {
-		return nil
-	}
-	f := &feishuService{s: s, active: map[channelKey]*feishuConnection{}}
-	const base = "/personal/agents/{agent}/feishu"
-	for _, action := range []string{"", "register", "connect", "reconnect", "disconnect", "retry"} {
-		pattern := "GET " + base
-		if action != "" {
-			pattern = "POST " + base + "/" + action
-		}
-		s.personalRoute(pattern, func(r *request, p agentProfile) (any, error) {
-			ctx := r.Context()
-			k := channelKey{r.id(), p.ID}
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			var err error
-			switch action {
-			case "connect", "reconnect":
-				var v feishuConfig
-				if action == "connect" {
-					var b struct{ AppID, AppSecret, Brand string }
-					if err = r.body(&b); err != nil {
-						return nil, err
-					}
-					v = feishuConfig{AppID: b.AppID, Secret: b.AppSecret, Brand: b.Brand}
-					if v.Brand == "" {
-						v.Brand = "feishu"
-					}
-					if strings.TrimSpace(v.AppID) == "" || len(v.AppID) > 256 || v.Secret == "" || len(v.Secret) > 512 || v.Brand != "lark" && v.Brand != "feishu" {
-						return nil, invalid("Invalid Feishu app credentials or brand")
-					}
-				} else {
-					v, err = f.config(ctx, k)
-					if errors.Is(err, sql.ErrNoRows) {
-						return nil, invalid("Connect a Feishu app first")
-					}
-					if err != nil {
-						return nil, err
-					}
-				}
-				err = f.connect(k, f.replace(k, "CONNECTING"), v)
-			case "register", "disconnect":
-				_, err = s.db.ExecContext(ctx, "UPDATE harness_feishu SET enabled=false WHERE owner=$1 AND agent=$2", k.owner, k.agent)
-				if err != nil {
-					return nil, err
-				}
-				if c := f.active[k]; c != nil {
-					c.cancel()
-					delete(f.active, k)
-				}
-				if action == "register" {
-					c := f.replace(k, "REGISTERING")
-					s.wg.Add(1)
-					go f.register(k, p.Name, c)
-				}
-			case "retry":
-				var b struct{ MessageID string }
-				if err = r.body(&b); err != nil {
-					return nil, err
-				}
-				m, err := getReceipt(ctx, s.db, k.owner, b.MessageID)
-				if err != nil || m.Agent != k.agent {
-					return nil, invalid("Message not found")
-				}
-				_, err = s.db.ExecContext(ctx, "UPDATE harness_reply_target SET attempts=0,next_at=0,problem='' WHERE owner=$1 AND id=$2", k.owner, m.Run)
-				return nil, err
-			}
-			if err != nil {
-				return nil, err
-			}
-			return f.snapshot(ctx, k)
-		})
-	}
+
+func (f *feishuService) restore() error {
+	s := f.s
 	rows, err := s.db.QueryContext(s.ctx, "SELECT owner,agent FROM harness_feishu WHERE enabled")
 	if err != nil {
 		return err
@@ -460,16 +397,16 @@ func (s *Server) startFeishu() error {
 	f.mu.Lock()
 	for _, k := range keys {
 		v, err := f.config(s.ctx, k)
-		if err == nil {
+		if err == nil && v.Enabled {
 			err = f.connect(k, f.replace(k, "CONNECTING"), v)
 		}
 		if err != nil {
-			f.mu.Unlock()
-			return fmt.Errorf("restore Feishu channel: %w", err)
+			log.Printf("restore Feishu channel: %v", err)
 		}
 	}
 	f.mu.Unlock()
-	s.wg.Add(1)
+	s.wg.Add(2)
+	go f.serveRequests()
 	go func() {
 		defer s.wg.Done()
 		tick := time.NewTicker(2 * time.Second)

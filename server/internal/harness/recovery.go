@@ -24,17 +24,13 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 	if err := s.ensurePrimaryAgent(ctx, owner); err != nil {
 		return err
 	}
-	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+	err := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 		p, err := getProfile(ctx, tx, owner, primaryAgentID)
 		if err != nil {
 			return err
 		}
 		if !p.Enabled {
 			return errors.New("JAgent is paused; context recovery cannot start")
-		}
-		// Lock the run before creating the single recovery receipt for this breakpoint.
-		if _, err = tx.ExecContext(ctx, "UPDATE harness_runs SET phase=phase WHERE owner=$1 AND id=$2", owner, j.Request.Run); err != nil {
-			return err
 		}
 		var existing bool
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND run=$2)", owner, j.Request.Run).Scan(&existing); err != nil {
@@ -115,7 +111,7 @@ func (s *Server) waitRepair(ctx context.Context, owner string, j job) error {
 			if j.Agent == "" {
 				return nil
 			}
-			_, err = s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND run=$2 AND status='WAITING_REPAIR'", owner, j.Request.Run)
+			_, err = s.db.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND run=$2 AND status='WAITING_REPAIR' AND worker_id=$3", owner, j.Request.Run, s.worker)
 			return err
 		case "FAILED":
 			return fail(409, "CONTEXT_RECOVERY_FAILED", "JAgent recovery failed: "+problem)
@@ -157,7 +153,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		return nil, invalid("Recovery is assigned to another session")
 	}
 	var result any
-	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+	err := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE harness_sessions SET updated_at=updated_at WHERE owner=$1 AND id=$2", owner, session); err != nil {
 			return err
 		}
@@ -270,36 +266,4 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		s.signal(key(owner, "session", session))
 	}
 	return result, err
-}
-
-// Only checkpoints waiting to retry a model call are restarted. Other in-flight
-// runs keep the normal interrupted-run semantics.
-func (s *Server) restartContextWaits(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, "SELECT c.owner,c.run FROM harness_context_recoveries c JOIN harness_runs r ON r.owner=c.owner AND r.id=c.run WHERE r.device_id='' AND r.phase='RUNNING' AND r.worker_id=$1", s.worker)
-	if err != nil {
-		return err
-	}
-	var list [][2]string
-	for rows.Next() {
-		var item [2]string
-		if err = rows.Scan(&item[0], &item[1]); err != nil {
-			break
-		}
-		list = append(list, item)
-	}
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	for _, item := range list {
-		j, err := getJob(ctx, s.db, item[0], item[1])
-		if err != nil {
-			return err
-		}
-		s.startJob(item[0], j)
-	}
-	return nil
 }

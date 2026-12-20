@@ -75,22 +75,21 @@ func Open(ctx context.Context, address string) (*sql.DB, error) {
 	} else {
 		db.SetMaxOpenConns(pool)
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err == nil {
-		if driver == "postgres" {
-			// Serialize concurrent cold starts, including CREATE SCHEMA.
-			_, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('jagent-schema'))")
-		}
-		if err == nil && driver == "postgres" && namespace != "" {
-			_, err = tx.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+namespace)
-		}
-		if err == nil {
-			_, err = tx.ExecContext(ctx, schema)
-		}
-		if err == nil {
-			err = tx.Commit()
-		} else {
-			_ = tx.Rollback()
+	// Concurrent first starts can race while creating the schema or its
+	// catalogs. Retry the rolled-back DDL, without a session lock.
+	for attempt := 0; ; attempt++ {
+		err = Transaction(ctx, db, func(tx *sql.Tx) error {
+			if driver == "postgres" && namespace != "" {
+				if _, err := tx.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+namespace); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ExecContext(ctx, schema)
+			return err
+		})
+		var conflict *pq.Error
+		if attempt >= 2 || !errors.As(err, &conflict) || (conflict.Code != "23505" && conflict.Code != "42P06" && conflict.Code != "42P07" && conflict.Code != "42710") {
+			break
 		}
 	}
 	if err != nil {
@@ -110,27 +109,4 @@ func Transaction(ctx context.Context, db *sql.DB, run func(*sql.Tx) error) error
 		return err
 	}
 	return tx.Commit()
-}
-
-// ReserveWorker pins a single PostgreSQL connection for the life of the
-// replica. Concurrent processes using the same recovery slot must fail closed.
-func ReserveWorker(ctx context.Context, db *sql.DB, id string) (*sql.Conn, error) {
-	if _, ok := db.Driver().(*pq.Driver); !ok {
-		return nil, nil
-	}
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var held bool
-	err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtext(current_schema()),hashtext($1))", id).Scan(&held)
-	if err != nil || !held {
-		conn.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("JAGENT_INSTANCE_ID %q already running in this schema", id)
-	}
-	db.SetMaxOpenConns(db.Stats().MaxOpenConnections + 1)
-	return conn, nil
 }

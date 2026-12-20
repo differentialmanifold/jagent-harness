@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
-	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
 type contextPolicy struct {
@@ -159,7 +158,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		cursor = recent[cut-1].seq
 		compacted := contextMessages(system, summary, recent[cut:], client.Config.Images)
 		estimatedAfter := model.EstimatedInputTokens(compacted, tools)
-		err = store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		err = s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO harness_compactions(owner,session,seq,summary) VALUES($1,$2,$3,$4) ON CONFLICT(owner,session) DO UPDATE SET seq=excluded.seq,summary=excluded.summary", owner, j.Request.Session, cursor, summary); err != nil {
 				return err
 			}
@@ -303,7 +302,7 @@ func (s *Server) recordFailure(ctx context.Context, owner string, j job, turn st
 		metadata = responseDetails(issue)
 	}
 	metadata["kind"] = "model_failure"
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+	return s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE harness_message_meta SET visible=false WHERE owner=$1 AND turn=$2 AND role='user' AND NOT EXISTS(SELECT 1 FROM harness_message_meta WHERE owner=$1 AND turn=$2 AND role='assistant')`, owner, turn)
 		if err != nil {
 			return err

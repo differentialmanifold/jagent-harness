@@ -67,7 +67,7 @@ func newReviewFixture(t *testing.T, memory, skill, reply string) *reviewFixture 
 		_ = json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Calls: []model.Call{{ID: "review", Type: "function", Function: model.Function{Name: "submit_review", Arguments: reply}}}}}}})
 	}))
 	t.Cleanup(provider.Close)
-	server := &Server{db: db, model: model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()}}
+	server := &Server{db: db, worker: testWorker(t, db), model: model.Client{Config: model.Config{BaseURL: provider.URL, Model: "fixture", Window: 128000, Attempts: 1}, HTTP: provider.Client()}}
 	return &reviewFixture{db: db, server: server}
 }
 

@@ -100,7 +100,7 @@ func TestDreamScheduleRetryAndOverlap(t *testing.T) {
 		err := schedule.DispatchDue(ctx, f.db, at, true, func(_ context.Context, tx *sql.Tx, e schedule.Execution) (string, error) {
 			id, err := f.s.dispatchSchedule(ctx, tx, e)
 			if err == nil {
-				_, err = tx.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE owner=$1 AND id=$2", e.Owner, id)
+				_, err = tx.Exec("UPDATE harness_inbox SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2", e.Owner, id, f.s.worker)
 			}
 			if err == nil {
 				attempts++

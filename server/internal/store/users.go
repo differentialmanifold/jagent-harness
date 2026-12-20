@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/lib/pq"
 )
 
 func Secret(prefix string) string {
@@ -67,10 +65,9 @@ func ByCookie(ctx context.Context, db *sql.DB, cookie string) (User, error) {
 // local automation, independent of browser sessions and operator access.
 func Bootstrap(ctx context.Context, db *sql.DB, path string) error {
 	return Transaction(ctx, db, func(tx *sql.Tx) error {
-		if _, ok := db.Driver().(*pq.Driver); ok {
-			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('jagent-local'))"); err != nil {
-				return err
-			}
+		// Serialize creation of the one local account and its credential file.
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_cluster SET id=id WHERE id=1"); err != nil {
+			return err
 		}
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_users WHERE id='local')").Scan(&exists); err != nil || exists {

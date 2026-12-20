@@ -84,7 +84,7 @@ func run() error {
 	case err = <-exited:
 		stop()
 	case <-app.Done():
-		lostLock := ctx.Err() == nil
+		expired := ctx.Err() == nil
 		stop()
 		deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -92,8 +92,8 @@ func run() error {
 		if err != nil {
 			srv.Close()
 		}
-		if lostLock {
-			return errors.New("lost PostgreSQL replica lock")
+		if expired {
+			return errors.New("Harness instance heartbeat expired")
 		}
 	}
 	if errors.Is(err, http.ErrServerClosed) {

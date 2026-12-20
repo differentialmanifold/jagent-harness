@@ -1,3 +1,11 @@
+CREATE TABLE IF NOT EXISTS harness_instances (
+    id VARCHAR(64) PRIMARY KEY, heartbeat BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_cluster (
+    id INTEGER PRIMARY KEY, feishu_worker VARCHAR(64) NOT NULL
+);
+INSERT INTO harness_cluster(id,feishu_worker) SELECT 1,'' WHERE NOT EXISTS (SELECT 1 FROM harness_cluster WHERE id=1);
+
 CREATE TABLE IF NOT EXISTS harness_users (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, active BOOLEAN NOT NULL,
     username TEXT UNIQUE, password_hash TEXT, token_hash TEXT UNIQUE, created_at BIGINT NOT NULL
@@ -44,6 +52,7 @@ CREATE TABLE IF NOT EXISTS harness_runs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS harness_active_session ON harness_runs(owner,session)
     WHERE phase IN ('QUEUED','CLAIMED','RUNNING');
+CREATE INDEX IF NOT EXISTS harness_run_worker ON harness_runs(worker_id) WHERE phase IN ('RUNNING','CLAIMED');
 CREATE INDEX IF NOT EXISTS harness_device_jobs ON harness_runs(owner,device_id,phase,started_at);
 CREATE TABLE IF NOT EXISTS harness_messages (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, id TEXT NOT NULL,
@@ -99,6 +108,11 @@ CREATE TABLE IF NOT EXISTS harness_project_resources (
 CREATE TABLE IF NOT EXISTS harness_mcp (owner TEXT NOT NULL,scope TEXT NOT NULL,content TEXT NOT NULL,PRIMARY KEY(owner,scope));
 CREATE TABLE IF NOT EXISTS harness_skills (owner TEXT NOT NULL,session TEXT NOT NULL,path TEXT NOT NULL,digest TEXT NOT NULL,bindings TEXT NOT NULL,PRIMARY KEY(owner,session,path));
 
+CREATE TABLE IF NOT EXISTS harness_feishu_requests (
+    id VARCHAR(64) PRIMARY KEY, worker_id VARCHAR(64) NOT NULL, owner TEXT NOT NULL, agent TEXT NOT NULL,
+    payload TEXT NOT NULL, result TEXT NOT NULL, expires BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_feishu_pending ON harness_feishu_requests(worker_id,expires);
 CREATE TABLE IF NOT EXISTS harness_feishu (
     owner TEXT NOT NULL, agent TEXT NOT NULL, app TEXT NOT NULL, secret TEXT NOT NULL,
     brand TEXT NOT NULL, recipient TEXT NOT NULL, session TEXT NOT NULL, enabled BOOLEAN NOT NULL,

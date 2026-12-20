@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,7 +25,7 @@ func TestFeishuSocketDeliversPairingMessage(t *testing.T) {
 	defer db.Close()
 	k := channelKey{owner: "owner", agent: "agent"}
 	c := &feishuConnection{ctx: ctx, status: "PAIRING", code: "pair 123456", expires: time.Now().Add(time.Minute).UnixMilli()}
-	f := feishuService{s: &Server{db: db}, active: map[channelKey]*feishuConnection{k: c}}
+	f := feishuService{s: &Server{db: db, worker: testFeishuOwner(t, db)}, active: map[channelKey]*feishuConnection{k: c}}
 
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -75,4 +76,21 @@ func TestFeishuSocketDeliversPairingMessage(t *testing.T) {
 	if stored.Recipient != "ou_owner" || c.status != "CONNECTED" || c.code != "" || c.expires != 0 {
 		t.Fatalf("pair result: recipient=%q status=%q code=%q expires=%d", stored.Recipient, c.status, c.code, c.expires)
 	}
+}
+
+func testFeishuOwner(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	id := testWorker(t, db)
+	if _, err := db.Exec("UPDATE harness_cluster SET feishu_worker=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+func testWorker(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	id := store.Secret("instance_")
+	if _, err := db.Exec("INSERT INTO harness_instances(id,heartbeat) VALUES($1,$2)", id, now()); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
