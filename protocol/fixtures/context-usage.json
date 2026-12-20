@@ -1,0 +1,15 @@
+{
+  "eventId": "event_usage",
+  "sessionId": "sess_example",
+  "runId": "run_example",
+  "turnId": "turn_example",
+  "createdAt": "2026-09-07T00:00:00Z",
+  "type": "context_usage",
+  "payload": {
+    "model": "example",
+    "contextWindowTokens": 128000,
+    "inputTokens": 6000,
+    "outputTokens": 400,
+    "totalTokens": 6400
+  }
+}

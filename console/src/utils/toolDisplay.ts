@@ -26,17 +26,21 @@ export function parseJsonObject(value: unknown) {
 }
 
 export function toolResult(message: Metadata) {
-  const result = message.content && typeof message.content === 'object' ? message.content : parseJsonObject(message.content) || {}
-  if (result.role === 'tool' && ['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(result.status)) {
-    const content = result.content && typeof result.content === 'object'
-      ? result.content : parseJsonObject(result.content) || { error: String(result.content || '') }
-    return { ...content, executionStatus: result.status }
+  function details(value: unknown): Metadata {
+    if (value == null || value === '') return {}
+    if (typeof value === 'object') return value
+    return parseJsonObject(value) || { content: String(value) }
+  }
+  const result = details(message.content)
+  // Older transcripts put the status and content inside a tool envelope.
+  if (!message.status && result.role === 'tool' && ['SUCCEEDED', 'FAILED', 'UNKNOWN'].includes(result.status)) {
+    return { ...details(result.content), executionStatus: result.status }
   }
   return result
 }
 
 export function isFailedToolMessage(message: Metadata) {
-  if (message.failed) return true
+  if (message.failed || message.status === 'FAILED' || message.status === 'UNKNOWN') return true
   return isToolResultObjectError(toolResult(message))
 }
 
@@ -55,7 +59,7 @@ function isToolResultObjectError(result: Metadata) {
 export function toolStatusLabel(message: Metadata) {
   if (message.running) return 'RUN'
   if (isStoppedToolMessage(message)) return 'STOP'
-  if (toolResult(message).executionStatus === 'UNKNOWN') return 'UNKNOWN'
+  if ((message.status || toolResult(message).executionStatus) === 'UNKNOWN') return 'UNKNOWN'
   return isFailedToolMessage(message) ? 'ERR' : 'OK'
 }
 
@@ -64,7 +68,7 @@ export function toolMessageTitle(message: Metadata) {
   if (name === 'grep' || name === 'find') return name
   if (message.running) return runningToolTitle(name)
   if (isStoppedToolMessage(message)) return `${toolDisplayName(name)} stopped`
-  if (toolResult(message).executionStatus === 'UNKNOWN') return `${toolDisplayName(name)} outcome unknown`
+  if ((message.status || toolResult(message).executionStatus) === 'UNKNOWN') return `${toolDisplayName(name)} outcome unknown`
   const failed = isFailedToolMessage(message)
   if (name === 'bash') return failed ? 'Bash command failed' : 'Ran bash command'
   if (name === 'skill') return failed ? 'Skill load failed' : 'Loaded skill'
@@ -144,14 +148,18 @@ export function toolMessageSubtitle(message: Metadata) {
   const engine = searchEngineLabel(result.engine)
   if (engine) parts.push(engine)
   if (result.error) parts.push(oneLine(result.error, 120))
-  return parts.join(' | ') || 'completed'
+  if (parts.length) return parts.join(' | ')
+  if (isStoppedToolMessage(message)) return 'stopped'
+  if (toolStatusLabel(message) === 'UNKNOWN') return 'outcome unknown'
+  return isFailedToolMessage(message) ? 'failed' : 'completed'
 }
 
 function toolPrimaryTarget(message: Metadata, result: Metadata) {
   if (!result) return ''
   const name = message.toolName
   const args = parseJsonObject(message.argumentsJson || message.arguments || '') || {}
-  if (name === 'bash' && result.command) return oneLine(result.command, 120)
+  if (name === 'bash' && (result.command || args.command)) return oneLine(result.command || args.command, 120)
+  if (name === 'tool_output' && args.outputId) return oneLine(args.outputId, 80)
   if (name === 'grep' && (result.pattern || args.pattern)) {
     const parts = [`"${oneLine(result.pattern || args.pattern, 60)}" in ${result.path || args.path || '.'}`]
     const glob = result.glob || args.glob
@@ -163,7 +171,7 @@ function toolPrimaryTarget(message: Metadata, result: Metadata) {
   if (name === 'find' && (result.pattern || args.pattern)) {
     return `${oneLine(result.pattern || args.pattern, 80)} in ${result.path || args.path || '.'}`
   }
-  if (result.path) return result.path
+  if (result.path || args.path) return result.path || args.path
   if (result.command) return oneLine(result.command, 120)
   return ''
 }
@@ -231,7 +239,7 @@ export function toolResultItems(message: Metadata) {
   if (!Array.isArray(entries)) return []
 
   const visible = entries.slice(0, 20).map((rawEntry, index) => {
-    const entry = typeof rawEntry === 'string' ? { path: rawEntry } : rawEntry
+    const entry = rawEntry && typeof rawEntry === 'object' ? rawEntry : { path: String(rawEntry) }
     return {
       key: `${index}:${entry.path || entry.name || ''}:${entry.line || ''}`,
       title: resultItemTitle(entry),

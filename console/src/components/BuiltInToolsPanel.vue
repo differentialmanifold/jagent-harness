@@ -119,7 +119,7 @@
 
 <script setup lang="ts">
 interface ProjectTools { projectId: string; enabledTools: string[] }
-import type { Metadata, Session, DeviceDetail } from '../types.ts'
+import type { Metadata, DeviceDetail } from '../types.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { Loading, RefreshLeft, VideoPlay } from '@element-plus/icons-vue'
 import { ElCheckbox, ElCheckboxGroup, ElMessage } from 'element-plus'
@@ -127,6 +127,8 @@ import { errorText, request } from '../api/http.ts'
 
 const props = defineProps({
   serverEditable: { type: Boolean, default: true },
+  projectId: { type: String, default: '' },
+  deviceId: { type: String, default: '' },
   sessionId: { type: String, default: '' }
 })
 
@@ -141,7 +143,7 @@ const clientSaving = ref(false)
 const clientError = ref('')
 const clientDirty = computed(() => !sameSelection(clientSelection.value, originalClientSelection.value))
 let catalogVersion = 0
-watch(() => props.sessionId, async (sessionId) => {
+watch([() => props.projectId, () => props.deviceId], async ([projectId, deviceId]) => {
   const version = ++catalogVersion
   clientTools.value = []
   clientDeviceName.value = ''
@@ -150,13 +152,11 @@ watch(() => props.sessionId, async (sessionId) => {
   clientSelection.value = []
   originalClientSelection.value = []
   clientError.value = ''
-  if (!sessionId) return
+  if (!deviceId || !projectId) return
   try {
-    const detail = await request<{ session: Session }>('/api/v1/sessions/detail', { method: 'POST', body: JSON.stringify({ sessionId }) })
-    if (!detail.session?.deviceId || !detail.session.projectId || version !== catalogVersion) return
     const [device, project] = await Promise.all([
-      request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(detail.session.deviceId)}`),
-      request<ProjectTools>(`/api/v1/projects/${encodeURIComponent(detail.session.projectId)}`)
+      request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`),
+      request<ProjectTools>(`/api/v1/projects/${encodeURIComponent(projectId)}`)
     ])
     if (version !== catalogVersion) return
     clientDeviceName.value = device.name

@@ -6,15 +6,15 @@ import {
   eventTurnId,
   updateContextUsage,
   createSessionRuntimeState,
-  clearStopFallback,
+  restoreDraft,
   cancelRuntimeInputSubmission
 } from './session.ts'
 import {
-  cancelDeltaFlush,
   markMessagesChanged,
   appendModelRetryMessage,
   appendStreamingText,
   appendStreamingReasoning,
+  flushStreamingDeltas,
   startThinkingMessage,
   mergeMessage,
   clearEmptyThinkingMessage,
@@ -37,9 +37,10 @@ export function archivedMessages(sessionId: string, events: AgentEvent[]) {
   return archive.messages.filter(message => !message.running && !message.streaming)
 }
 
-export function replayTimelineEvents(events: AgentEvent[], state: SessionState) {
+export function replayTimelineEvents(events: AgentEvent[], state: SessionState, resume = false) {
   resetTransientRunState(state)
-  cancelDeltaFlush(state)
+  state.running = false
+  state.stopReady = false
   state.activeRunId = null
   state.activeTurnId = null
   state.turns.clear()
@@ -47,23 +48,24 @@ export function replayTimelineEvents(events: AgentEvent[], state: SessionState) 
   state.pendingInputs.splice(0)
   state.replaying = true
   state.messages.splice(0)
+  // Completed replies already have a canonical message_end. Only reconstruct
+  // deltas for an assistant message still streaming when the snapshot was taken.
+  const last = resume ? events.findLastIndex(event =>
+    ['message_start', 'message_end', 'model_retry', 'agent_end', 'agent_error', 'agent_stopped'].includes(event.type)
+  ) : -1
+  const liveStart = events[last]?.type === 'message_start' ? last : events.length
   try {
-    for (const event of events) {
-      handleAgentEvent(event.type || 'message', event, state, { replay: true })
+    for (const [index, event] of events.entries()) {
+      handleAgentEvent(event.type || 'message', event, state, { replay: index < liveStart })
     }
+    flushStreamingDeltas(state)
   } finally {
     state.replaying = false
-    state.activeRunId = null
-    state.activeTurnId = null
-    state.runStartTimes.clear()
-    state.running = false
-    state.stopReady = false
-    state.finishing = false
     markMessagesChanged(state)
   }
 }
 
-export function handleAgentEvent(eventName: string, event: AgentEvent, state: SessionState, options: { replay?: boolean; observed?: boolean } = {}) {
+export function handleAgentEvent(eventName: string, event: AgentEvent, state: SessionState, options: { replay?: boolean } = {}) {
   const payload = event.payload || {}
   const type = event.type || eventName
   if (type === 'agent_start') {
@@ -87,7 +89,7 @@ export function handleAgentEvent(eventName: string, event: AgentEvent, state: Se
       appendStreamingReasoning(event, payload, state)
     }
   } else if (type === 'message_end' || type === 'context_message_repaired') {
-    mergeMessage(payload.message && { ...payload.message }, state)
+    mergeMessage(payload.message && { ...payload.message }, state, type === 'context_message_repaired')
   } else if (type === 'tool_execution_start') {
     startToolExecution(event, payload, state)
   } else if (type === 'tool_execution_update') {
@@ -113,43 +115,14 @@ export function handleAgentEvent(eventName: string, event: AgentEvent, state: Se
     completePendingTools('completed', state)
     completeRunTiming(event, payload, state)
     finishRun(event, payload, state)
-    if (options.replay || options.observed) {
-      resetTransientRunState(state)
-      state.running = false
-      state.stopReady = false
-      state.finishing = false
-      state.stopping = false
-      clearStopFallback(state)
-      cancelRuntimeInputSubmission(state)
-      state.pendingInputs.splice(0)
-    } else {
-      cancelRuntimeInputSubmission(state)
-      state.pendingInputs.splice(0)
-      state.stopReady = false
-      state.stopping = false
-      state.finishing = true
-      // Keep the composer closed until EOF confirms that run resources and the stream have
-      // finished closing, even though agent_end has already made the run itself terminal.
-      state.running = true
-    }
+    endRun(state)
   } else if (type === 'agent_stopped') {
-    clearStopFallback(state)
-    cancelRuntimeInputSubmission(state)
-    clearEmptyThinkingMessage(state)
+    clearEmptyThinkingMessage(state, true)
     completePendingTools('stopped', state)
     completeRunTiming(event, payload, state)
-    resetTransientRunState(state)
-    state.pendingInputs.splice(0)
-    state.activeRunId = null
-    state.finishing = false
     finishActiveTurn('stopped', state)
-    if (!options.replay) {
-      state.stopping = false
-      state.stopReady = false
-      state.running = false
-    }
+    endRun(state)
   } else if (type === 'agent_error') {
-    cancelRuntimeInputSubmission(state)
     failActiveStreamingMessage(state)
     completePendingTools('failed', state)
     const runDurationMillis = completeRunTiming(event, payload, state, { attach: false })
@@ -167,22 +140,27 @@ export function handleAgentEvent(eventName: string, event: AgentEvent, state: Se
     const excluded = new Set(excludedInputIds(state.messages, failure))
     for (const message of state.messages) if (excluded.has(message.messageId)) message.contextExcluded = true
     markMessagesChanged(state)
-    resetTransientRunState(state)
-    state.pendingInputs.splice(0)
-    state.activeRunId = null
-    state.finishing = false
     finishActiveTurn('failed', state)
-    if (options.replay || options.observed) {
-      state.running = false
-      state.stopReady = false
-      // The failure receipt is already displayed and remains retryable after reload.
-    } else {
-      const error = new Error(payload.message || payload.error || 'Agent stream failed')
-      throw Object.assign(error, { runDurationMillis })
-    }
+    endRun(state)
   } else {
     appendCustomEventMessage(event, type, payload, state)
   }
+}
+
+// A terminal event and the run receipt commit together. Only follow-ups
+// without a run_input_batch_applied event still need to be sent.
+function endRun(state: SessionState) {
+  cancelRuntimeInputSubmission(state)
+  const pending = state.pendingInputs.splice(0)
+  if (pending.length) {
+    restoreDraft(state, pending.map(item => item.content).filter(Boolean).join('\n\n'), pending.flatMap(item => item.images))
+  }
+  resetTransientRunState(state)
+  state.pendingUserMessageId = null
+  state.activeRunId = null
+  state.running = false
+  state.stopReady = false
+  state.stopping = false
 }
 
 function startRun(event: AgentEvent, payload: Metadata, state: SessionState) {
@@ -192,7 +170,6 @@ function startRun(event: AgentEvent, payload: Metadata, state: SessionState) {
     state.runStartTimes.set(state.activeRunId, startedAt)
   }
   state.running = true
-  state.finishing = false
   if (state.activeRunId) {
     state.stopReady = true
   }
@@ -200,16 +177,13 @@ function startRun(event: AgentEvent, payload: Metadata, state: SessionState) {
 
 function finishRun(event: AgentEvent, payload: Metadata, state: SessionState) {
   const runId = eventRunId(event, payload) || state.activeRunId
-  const finalMessage = [...state.messages].reverse().find(message =>
+  const finalMessage = state.messages.findLast(message =>
     message.role === 'assistant' && message.runId === runId)
   if (finalMessage && !finalMessage.toolCalls?.length
       && !finalMessage.failed && finalMessage.stopReason !== 'aborted'
       && String(finalMessage.content || '').trim()) {
     finalMessage.runCompleted = true
     markMessagesChanged(state)
-  }
-  if (!runId || runId === state.activeRunId) {
-    state.activeRunId = null
   }
   finishActiveTurn('completed', state)
 }

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { unknown, type ToolCall, type ToolResult } from './types.js'
+import { unknown, type ChatResponse, type ToolCall, type ToolResult } from './types.js'
 
 export const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 export const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
@@ -72,22 +72,45 @@ export interface Identity {
   secret: string
   server: string
 }
+type Receipt = ChatResponse | { started: true }
+type ToolRecord = { tool: string; arguments: object; result?: ToolResult }
+
 export class Journal {
   constructor(readonly dir: string) {}
   jobFile(run: string) {
     if (!/^[\w-]{1,64}$/.test(run)) throw new Error('Invalid run ID')
     return join(this.dir, 'jobs', run + '.json')
   }
-  private callFile(session: string, call: string) {
-    return join(this.dir, 'results', digest(session + ':' + call) + '.json')
+  async job(run: string) {
+    type Saved = Receipt & { turnScoped?: boolean }
+    const saved =
+      (await load<Saved>(this.jobFile(run))) ??
+      (await load<Saved>(join(this.dir, 'jobs', digest(run) + '.json')))
+    if (!saved) return undefined
+    const { turnScoped, ...receipt } = saved
+    return { receipt, legacy: !turnScoped }
   }
-  async recorded(session: string, call: ToolCall) {
-    const record = await load<{ tool: string; arguments: object; result?: ToolResult }>(
-      this.callFile(session, call.toolCallId),
-    )
+  saveJob(run: string, receipt: Receipt, legacy = false) {
+    return save(this.jobFile(run), { ...receipt, turnScoped: !legacy })
+  }
+  private callFile(session: string, call: ToolCall) {
+    const key = digest(JSON.stringify([session, call.turnId, call.toolCallId]))
+    return join(this.dir, 'results', key + '.json')
+  }
+  async recorded(session: string, call: ToolCall, legacy = false) {
+    const file = this.callFile(session, call)
+    const scoped = await load<ToolRecord>(file)
+    let record = scoped
+    // Only a pending job accepted by an older Runner may use an unscoped result.
+    // Copy it before upgrading the receipt so recovery can itself be interrupted.
+    if (!record && legacy) {
+      const key = digest(session + ':' + call.toolCallId)
+      record = await load<ToolRecord>(join(this.dir, 'results', key + '.json'))
+    }
     if (!record) return undefined
     if (record.tool !== call.name || !isDeepStrictEqual(record.arguments, call.arguments))
       throw new Error('Tool call ID reused with different arguments')
+    if (!scoped) await save(file, record)
     return (
       record.result ?? unknown('Execution was interrupted; inspect the actual effects before continuing')
     )
@@ -95,7 +118,7 @@ export class Journal {
   async execute(session: string, call: ToolCall, action: () => Promise<ToolResult>) {
     const saved = await this.recorded(session, call)
     if (saved) return saved
-    const file = this.callFile(session, call.toolCallId)
+    const file = this.callFile(session, call)
     const record = { tool: call.name, arguments: call.arguments }
     await save(file, record)
     let result: ToolResult

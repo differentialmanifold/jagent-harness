@@ -52,7 +52,7 @@ Runner 将身份、任务接收记录和工具执行结果保存到 `~/.jagent-r
 
 打开 **Settings → My Devices**，按名称、ID、平台或能力筛选。**Details** 显示构建版本、工作目录、工具和已上报的诊断信息。空闲且离线的 Runner 可用 **Remove from list** 隐藏，勾选 **Show removed and revoked** 后可以恢复。
 
-Project 执行期间，Runner 会继续轮询取消请求、新任务和读取请求。工具结果在回传前写入本地日志。大文件保存在日志的 `outputs` 目录中。Harness 收到快照 ID，设备在线时可按关键词搜索或按字节范围读取。重启 Runner 时请保留日志。删除本地快照后，JAgent 将无法再读取它。
+Project 执行期间，Runner 会继续轮询取消请求、新任务和读取请求。工具结果在回传前写入本地日志，按会话、轮次和工具调用 ID 保存。后续轮次即使复用同一调用 ID，也会重新读取最新数据。恢复旧版本 Runner 已接收的中断任务时，仍可读取原有日志中的结果。大文件保存在日志的 `outputs` 目录中。Harness 收到快照 ID，设备在线时可按关键词搜索或按字节范围读取。重启 Runner 时请保留日志。删除本地快照后，JAgent 将无法再读取它。如果命令输出包含无效的 UTF-8 字节，Runner 会显示替换字符，偏移量仍以原始快照的字节为准。
 
 遇到中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
 

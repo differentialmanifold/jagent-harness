@@ -6,7 +6,8 @@ import {
   toolMessageSubtitle,
   toolMessageTitle,
   toolResultItems,
-  toolStatusLabel
+  toolStatusLabel,
+  toolTextContent
 } from './toolDisplay.ts'
 
 test('summarizes the clean find and grep schemas', () => {
@@ -106,4 +107,22 @@ test('remote tool results preserve unknown and stopped outcomes', () => {
   assert.match(toolMessageTitle(unknown), /outcome unknown/)
   const stopped = { toolName: 'bash', content: JSON.stringify({ role: 'tool', status: 'FAILED', content: { error: 'Tool execution stopped' } }) }
   assert.equal(toolStatusLabel(stopped), 'STOP')
+})
+
+test('saved Harness messages show top-level outcomes and plain text results', () => {
+  const failed = { role: 'tool', status: 'FAILED', content: 'File is busy', toolName: 'write' }
+  assert.equal(toolStatusLabel(failed), 'ERR')
+  assert.equal(toolMessageTitle(failed), 'Write failed')
+  assert.equal(toolMessageSubtitle(failed), 'failed')
+  assert.equal(toolMessageSubtitle({ ...failed, argumentsJson: '{"path":"busy.txt"}' }), 'busy.txt')
+  assert.equal(toolTextContent(failed), 'File is busy')
+  const unknown = { ...failed, status: 'UNKNOWN', content: '{"path":"test.txt"}' }
+  assert.equal(toolStatusLabel(unknown), 'UNKNOWN')
+  assert.match(toolMessageTitle(unknown), /outcome unknown/)
+  assert.equal(toolStatusLabel({ ...failed, status: 'SUCCEEDED', content: 'done' }), 'OK')
+})
+
+test('a custom tool can return a mixed list of results', () => {
+  const rows = toolResultItems({ content: { entries: [null, 42, { name: 'file' }] } })
+  assert.deepEqual(rows.map(row => row.title), ['null', '42', 'file'])
 })

@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS harness_events (
     owner TEXT NOT NULL, session TEXT NOT NULL, seq BIGINT NOT NULL, run TEXT NOT NULL,
     body TEXT NOT NULL, PRIMARY KEY(owner,session,seq)
 );
+CREATE INDEX IF NOT EXISTS harness_events_run ON harness_events(owner,run,seq);
 CREATE TABLE IF NOT EXISTS harness_inputs (
     owner TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL,
     created_at BIGINT NOT NULL, applied BOOLEAN NOT NULL, PRIMARY KEY(owner,run,id)

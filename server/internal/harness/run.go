@@ -105,11 +105,12 @@ func (s *Server) runRoutes() {
 		return j, err
 	})
 	s.route("GET /runs/{run}/events", business, func(c *request) (any, error) {
-		j, err := getJob(c.Context(), s.db, c.id(), c.PathValue("run"))
-		if err != nil {
+		run := c.PathValue("run")
+		var session string
+		if err := s.db.QueryRowContext(c.Context(), "SELECT session FROM harness_runs WHERE owner=$1 AND id=$2", c.id(), run).Scan(&session); err != nil {
 			return nil, err
 		}
-		return s.observe(c, j, true)
+		return s.observe(c, session, run, true)
 	})
 	s.route("GET /sessions/{id}/state", deviceRead, s.state)
 	s.route("POST /runs/{id}/stop", business, s.stop)
@@ -151,7 +152,7 @@ func (s *Server) submit(c *request) (any, error) {
 		c.w.WriteHeader(202)
 		return obj{"runId": j.Request.Run, "sessionId": j.Request.Session, "status": j.Status}, nil
 	}
-	return s.observe(c, j, strings.Contains(c.Header.Get("Accept"), "text/event-stream"))
+	return s.observe(c, j.Request.Session, j.Request.Run, strings.Contains(c.Header.Get("Accept"), "text/event-stream"))
 }
 func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, agent string, linked func(*sql.Tx) error) (job, error) {
 	var j job
@@ -524,10 +525,14 @@ func (s *Server) interruptAbandoned(ctx context.Context) error {
 			}
 			res := initial(j, "INTERRUPTED")
 			res.Answer = "Harness restarted during the run"
-			if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase='INTERRUPTED',response=$1,pending='[]' WHERE owner=$2 AND id=$3", jsonString(res), v[0], v[1]); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase='INTERRUPTED',response=$1,pending='[]',worker_id='' WHERE owner=$2 AND id=$3", jsonString(res), v[0], v[1]); err != nil {
 				return err
 			}
-			if err := addEvent(ctx, tx, v[0], j.Request.Session, v[1], "", "agent_end", obj{"response": res}); err != nil {
+			if err := addEvent(ctx, tx, v[0], j.Request.Session, v[1], "", "agent_error", obj{"status": res.Status, "message": res.Answer, "response": res}); err != nil {
+				return err
+			}
+			// startPersonal still owns recovery of the interrupted Agent's inbox.
+			if err := finishDelegation(ctx, tx, v[0], j, res); err != nil {
 				return err
 			}
 		}

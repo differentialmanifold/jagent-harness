@@ -45,6 +45,8 @@ Use SQLite for a single process. To run multiple replicas, start with a fresh Po
 
 Any replica can claim queued work. Workers check for cancellation and new events across replicas every half second. Scheduled work is processed in batches of up to 32 per queue. After a crash, restart the failed replica with **the same ID** to reconcile its interrupted work. A different ID will leave that work alone. Replace replicas one at a time and stop an instance before reusing its ID.
 
+On restart, the worker marks unfinished server runs without a recovery checkpoint as `INTERRUPTED`. It releases their delegation reservations and queues the interruption report for the requesting Agent in the same transaction. Claimed device jobs remain with the Runner and its [local journal](../sdk/node/README.md).
+
 To exercise two independent connection pools, set `JAGENT_TEST_POSTGRES_URL` to a test database and run `go test -race -run TestReplicas ./internal/harness` from `server/`. The test creates and drops its own schema.
 
 ## Model credential plugin

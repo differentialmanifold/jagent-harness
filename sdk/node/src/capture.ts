@@ -1,4 +1,5 @@
 // Only bounded excerpts leave the Runner's journal.
+import { isUtf8 } from 'node:buffer'
 import { open } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
@@ -90,6 +91,18 @@ export class Capture {
   }
 }
 
+// Skip a split code point only when it is valid. Shell output can also
+// contain arbitrary runs of bytes that look like UTF-8 continuation bytes.
+function boundary(data: Buffer, at: number, side: 'start' | 'end') {
+  if ((data[at] & 0xc0) !== 0x80) return at
+  let lead = at
+  while (lead > 0 && at - lead < 3 && (data[lead] & 0xc0) === 0x80) lead--
+  for (let end = at + 1; end <= Math.min(lead + 4, data.length); end++) {
+    if (isUtf8(data.subarray(lead, end))) return side === 'start' ? end : lead
+  }
+  return at
+}
+
 // Read at most one search window at a time, including matches spanning blocks.
 export async function readSnapshot(directory: string, request: OutputRequest, signal: AbortSignal) {
   const { sessionId, outputId, offset, limit, query } = request
@@ -130,18 +143,25 @@ export async function readSnapshot(directory: string, request: OutputRequest, si
         start += bytesRead - needle.length + 1
       }
     }
-    const page = Buffer.alloc(limit + 1)
-    const { bytesRead } = await file.read(page, 0, page.length, start)
-    let first = 0,
-      end = Math.min(bytesRead, limit)
-    while (first < end && (page[first] & 0xc0) === 0x80) first++
-    while (end > first && (page[end] & 0xc0) === 0x80) end--
+    // A UTF-8 character may extend up to three bytes across either boundary.
+    const base = Math.max(0, start - 3)
+    const page = Buffer.alloc(limit + 6)
+    const { bytesRead } = await file.read(page, 0, page.length, base)
+    const data = page.subarray(0, bytesRead)
+    const first = boundary(data, start - base, 'start')
+    let end = boundary(data, Math.min(bytesRead, start - base + limit), 'end')
+    let content = data.toString('utf8', first, end)
+    if (Buffer.byteLength(content) > limit) {
+      // Each malformed byte can become a three-byte replacement character.
+      end = boundary(data, first + Math.floor(limit / 3), 'end')
+      content = data.toString('utf8', first, end)
+    }
     return {
       ...ref,
       matchOffset,
-      offset: start + first,
-      nextOffset: start + end,
-      content: page.toString('utf8', first, end),
+      offset: base + first,
+      nextOffset: base + end,
+      content,
     }
   } finally {
     await file.close()

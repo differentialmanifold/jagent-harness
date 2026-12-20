@@ -173,6 +173,22 @@
         }
       }
     },
+    "/sessions/{sessionId}/events": {
+      "get": {
+        "operationId": "watchSession",
+        "summary": "Replay session history and follow updates across runs",
+        "parameters": [
+          { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "recent", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "Limit the initial snapshot to the latest 40 events." }
+        ],
+        "responses": {
+          "200": {
+            "description": "A snapshot containing session and events, then individual event records. A missing session emits session_missing and closes. A context_usage payload includes the model and context window when available.",
+            "content": { "text/event-stream": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
     "/sessions/{sessionId}/state": {
       "parameters": [
         {
@@ -671,10 +687,10 @@
     "/runs/{run}/events": {
       "get": {
         "operationId": "watchRunnerJob",
-        "summary": "Subscribe to future events; use session details for saved history",
+        "summary": "Replay saved events for one run and follow its progress",
         "responses": {
           "200": {
-            "description": "Future events and the final response",
+            "description": "Run events in order, followed by the committed response",
             "content": {
               "text/event-stream": {
                 "schema": {

@@ -17,7 +17,7 @@ function activateTurnStream(event: AgentEvent, payload: Metadata, state: Session
 }
 
 function scheduleDeltaFlush(state: SessionState) {
-  if (state.deltaFlushHandle !== null) return
+  if (state.replaying || state.deltaFlushHandle !== null) return
   const flush = () => {
     state.deltaFlushHandle = null
     state.deltaFlushKind = null
@@ -32,7 +32,7 @@ function scheduleDeltaFlush(state: SessionState) {
   }
 }
 
-function flushStreamingDeltas(state: SessionState) {
+export function flushStreamingDeltas(state: SessionState) {
   cancelScheduledDeltaFlush(state)
   applyStreamingDeltas(state)
 }
@@ -43,7 +43,7 @@ function applyStreamingDeltas(state: SessionState) {
   state.pendingContentDelta = ''
   state.pendingReasoningDelta = ''
   if ((!contentDelta && !reasoningDelta) || !state.activeStreamId) return
-  const message = state.messages.find((item) => item.messageId === state.activeStreamId)
+  const message = state.messages.findLast((item) => item.messageId === state.activeStreamId)
   if (!message) return
   if (contentDelta) {
     message.content = `${message.content || ''}${contentDelta}`
@@ -140,7 +140,7 @@ export function startThinkingMessage(event: AgentEvent, payload: Metadata, state
   }
   activateTurnStream(event, payload, state)
   if (!state.activeStreamId) return
-  const existing = state.messages.find((message) => message.messageId === state.activeStreamId)
+  const existing = state.messages.findLast((message) => message.messageId === state.activeStreamId)
   if (existing) {
     existing.streaming = true
     existing.thinking = true
@@ -163,7 +163,7 @@ export function startThinkingMessage(event: AgentEvent, payload: Metadata, state
 }
 
 function ensureStreamingMessage(event: AgentEvent, state: SessionState) {
-  const existing = state.messages.find((message) => message.messageId === state.activeStreamId)
+  const existing = state.messages.findLast((message) => message.messageId === state.activeStreamId)
   if (!existing) {
     state.messages.push({
       messageId: state.activeStreamId ?? undefined,
@@ -181,13 +181,22 @@ function ensureStreamingMessage(event: AgentEvent, state: SessionState) {
   }
 }
 
-export function mergeMessage(message: Message, state: SessionState) {
+export function mergeMessage(message: Message, state: SessionState, repaired = false) {
   if (!message || !message.messageId) return
   if (message.stopReason === 'failed') message = { ...message, failed: true }
+  // message_end records a new ID. Only a repair can revise a stored row, and
+  // it must not consume the placeholder for a different, still-active turn.
+  if (repaired) {
+    const existing = state.messages.findLast(item => item.messageId === message.messageId)
+    if (existing) Object.assign(existing, message)
+    else state.messages.push(message)
+    markMessagesChanged(state)
+    return
+  }
   if (message.role === 'user' && !isRuntimeContextMessage(message) && state.pendingUserMessageId) {
-    const index = state.messages.findIndex(item => item.messageId === state.pendingUserMessageId)
-    state.pendingUserMessageId = null
+    const index = state.messages.findLastIndex(item => item.messageId === state.pendingUserMessageId && item.runId === message.runId)
     if (index >= 0) {
+      state.pendingUserMessageId = null
       state.messages.splice(index, 1, message)
       markMessagesChanged(state)
       return
@@ -198,21 +207,21 @@ export function mergeMessage(message: Message, state: SessionState) {
     replaceStreamingMessage(message, state)
     return
   }
-  if (message.role === 'tool' && replacePendingToolMessage(message, state)) {
-    return
+  if (message.role === 'tool' && message.toolCallId) {
+    if (replacePendingToolMessage(message, state)) return
+    // The device progress event is best-effort. A saved assistant call also
+    // identifies the tool when its start event is missing.
+    const call = toolCall(state, message.turnId, message.toolCallId)
+    message.toolName ||= call?.name
+    message.argumentsJson ||= argumentText(call?.arguments)
   }
 
-  const existing = state.messages.findIndex((item) => item.messageId === message.messageId)
-  if (existing >= 0) {
-    state.messages.splice(existing, 1, message)
-  } else {
-    state.messages.push(message)
-  }
+  state.messages.push(message)
   markMessagesChanged(state)
 }
 
 function replaceStreamingMessage(message: Message, state: SessionState) {
-  const index = state.messages.findIndex((item) => item.messageId === state.activeStreamId)
+  const index = state.messages.findLastIndex((item) => item.messageId === state.activeStreamId)
   if (index >= 0) {
     state.messages.splice(index, 1, message)
   } else {
@@ -222,14 +231,18 @@ function replaceStreamingMessage(message: Message, state: SessionState) {
   markMessagesChanged(state)
 }
 
-export function clearEmptyThinkingMessage(state: SessionState) {
+export function clearEmptyThinkingMessage(state: SessionState, stopped = false) {
   if (!state.activeStreamId) return
   flushStreamingDeltas(state)
   const index = state.messages.findIndex((message) => message.messageId === state.activeStreamId)
-  if (index >= 0
-      && !state.messages[index].content
-      && !state.messages[index].reasoningContent) {
-    state.messages.splice(index, 1)
+  if (index >= 0) {
+    const message = state.messages[index]
+    if (!message.content && !message.reasoningContent) state.messages.splice(index, 1)
+    else {
+      message.streaming = false
+      message.thinking = false
+      if (stopped) message.stopReason = 'aborted'
+    }
     markMessagesChanged(state)
   }
   state.activeStreamId = null
@@ -267,21 +280,34 @@ export function failActiveStreamingMessage(state: SessionState) {
   markMessagesChanged(state)
 }
 
+function toolCall(state: SessionState, turnId: string | undefined, callId: string) {
+  if (!turnId) return
+  const assistant = state.messages.findLast(item => item.turnId === turnId && item.role === 'assistant')
+  return assistant?.toolCalls?.find(call => call.toolCallId === callId)
+}
+
+function argumentText(args: unknown) {
+  return typeof args === 'string' ? args : args == null ? '' : JSON.stringify(args)
+}
+
 export function startToolExecution(event: AgentEvent, payload: Metadata, state: SessionState) {
   const toolCallId = payload.toolCallId || `${event.turnId}:${Date.now()}`
-  const messageId = `tool-running:${toolCallId}`
+  const messageId = `tool-running:${event.turnId}:${toolCallId}`
+  const call = toolCall(state, event.turnId, toolCallId)
+  const args = payload.arguments ?? call?.arguments
   state.pendingToolMessages.set(toolCallId, messageId)
   state.messages.push({
     messageId,
     sessionId: event.sessionId,
+    runId: event.runId,
     turnId: event.turnId,
     role: 'tool',
     toolCallId,
-    toolName: payload.toolName || 'tool',
-    argumentsJson: payload.arguments || '',
+    toolName: payload.toolName || call?.name || 'tool',
+    argumentsJson: argumentText(args),
     content: '',
     running: true,
-    startedAt: Date.now()
+    startedAt: Date.parse(event.createdAt) || Date.now()
   })
   markMessagesChanged(state)
 }
@@ -298,7 +324,8 @@ export function completeToolExecution(payload: Metadata, state: SessionState) {
   if (!message) return
   message.running = false
   message.completedAt = Date.now()
-  message.content = payload.result || ''
+  message.content = payload.result ?? ''
+  message.status = payload.status
   message.stopped = payload.stopped === true
   markMessagesChanged(state)
 }
@@ -306,13 +333,14 @@ export function completeToolExecution(payload: Metadata, state: SessionState) {
 function replacePendingToolMessage(message: Message, state: SessionState) {
   if (!message.toolCallId) return false
   const pendingMessageId = state.pendingToolMessages.get(message.toolCallId)
-    || state.messages.find(item => item.role === 'tool' && item.toolCallId === message.toolCallId)?.messageId
   if (!pendingMessageId) return false
-  const index = state.messages.findIndex((item) => item.messageId === pendingMessageId)
+  const index = state.messages.findLastIndex((item) => item.messageId === pendingMessageId)
   if (index >= 0) {
     const pendingMessage = state.messages[index]
     state.messages.splice(index, 1, {
       ...message,
+      toolName: message.toolName || pendingMessage.toolName,
+      status: message.status || pendingMessage.status,
       stopped: pendingMessage.stopped || message.stopped,
       argumentsJson: message.argumentsJson || pendingMessage.argumentsJson || ''
     })
@@ -327,14 +355,7 @@ function replacePendingToolMessage(message: Message, state: SessionState) {
 function pendingToolMessage(toolCallId: string, state: SessionState) {
   const messageId = state.pendingToolMessages.get(toolCallId)
   if (!messageId) return null
-  return state.messages.find((message) => message.messageId === messageId) || null
-}
-
-export function waitForBrowserPaint() {
-  if (document.visibilityState !== 'visible') {
-    return Promise.resolve()
-  }
-  return new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+  return state.messages.findLast((message) => message.messageId === messageId) || null
 }
 
 export function completePendingTools(status: string, state: SessionState) {

@@ -84,8 +84,10 @@ sequenceDiagram
     participant R as Desktop Runner
 
     R->>S: 注册本地工具描述，开始长轮询
-    UI->>S: POST /api/v1/chat，提交会话和消息
-    S-->>UI: 保持 SSE 连接，推送进度
+    UI->>S: GET /api/v1/sessions/{id}/events
+    S-->>UI: 推送会话历史并保持 SSE 连接
+    UI->>S: POST /api/v1/chat，使用 Prefer: respond-async
+    S-->>UI: 返回运行回执（HTTP 202）
     S-->>R: 在长轮询响应中返回对话任务
 
     R->>S: POST /api/v1/device/chat，推进已领取的任务
@@ -98,7 +100,7 @@ sequenceDiagram
     S-->>R: 返回下一批工具调用或最终回答
 
     R->>S: 上报任务完成
-    S-->>UI: 推送完成结果，结束 SSE
+    S-->>UI: 通过会话事件流推送结束事件
 ```
 
 </details>

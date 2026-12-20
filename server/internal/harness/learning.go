@@ -283,7 +283,7 @@ func (s *Server) review(ctx context.Context, owner string, r receipt) (string, e
 			return "", ctx.Err()
 		}
 		if u := reply.Usage; u != nil {
-			if err := s.event(ctx, owner, job{Request: submission{Session: r.Session, Run: r.Run}}, r.Run, "context_usage", obj{"inputTokens": u.Prompt, "outputTokens": u.Completion, "totalTokens": u.Total}); err != nil {
+			if err := s.event(ctx, owner, job{Request: submission{Session: r.Session, Run: r.Run}}, r.Run, "context_usage", contextUsage(client.Config, u)); err != nil {
 				return "", err
 			}
 		}

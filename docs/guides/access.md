@@ -92,7 +92,9 @@ Reset clears the password, all login sessions and pending approvals. Approve a n
 
 ## HTTP and HTTPS
 
-Both are accepted. Remote HTTP produces a Runner warning and a non-blocking Console notice. Authentication still applies, but credentials, messages and tool commands can be intercepted or modified in transit. Use HTTP only with a trusted network or protected tunnel; HTTPS is recommended for remote access. HTTP browser cookies omit `Secure`; HTTPS cookies include it. Both retain HttpOnly, SameSite and cross-site request checks.
+Use HTTPS for remote access. HTTP is supported on trusted networks or over a protected tunnel. It produces a Runner warning and a Console notice. You can still send messages and add models while the notice is visible.
+
+HTTP traffic can expose credentials, messages and tool commands to interception or modification. HTTPS cookies include `Secure`. Both transports retain authentication, HttpOnly, SameSite and cross-site request checks.
 
 ## Server identity settings
 

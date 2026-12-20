@@ -22,6 +22,7 @@ export interface Message {
   images?: ImageAttachment[]
   toolCallId?: string
   toolName?: string
+  status?: string
   toolCalls?: Metadata[]
   argumentsJson?: string
   failed?: boolean

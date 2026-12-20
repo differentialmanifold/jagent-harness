@@ -127,13 +127,17 @@ Execute those tools on the Runner and return results through the same **internal
 
 Repeat until the response is terminal, then report completion. The server verifies the session/run assignment and uses the job's frozen tool catalog; callers cannot override it with another catalog. `ToolDefinition.descriptor()` supplies tool metadata during registration. Tool code and process-local context stay on the Runner.
 
-`toolCallId` matches an unanswered call in session history. Results may arrive together or in parts; the model runs again after all outstanding results arrive. The server executes its own tools before returning local calls and ends that internal request while the Runner executes. The public observer can stay connected throughout the run.
+`toolCallId` matches an unanswered call in the current batch. The same ID can appear in a later turn. Key saved results by `sessionId`, `turnId` and `toolCallId`. Results may arrive together or in parts. The model runs again after all outstanding results arrive. The server executes its own tools before returning local calls and ends that internal request while the Runner executes. The public observer can stay connected throughout the run.
 
 Tool result status is `SUCCEEDED`, `FAILED`, or `UNKNOWN`, with string or JSON content. `UNKNOWN` means an uncertain outcome. User and tool roles cannot be mixed. Outstanding calls must be resolved before starting another user turn.
 
 ## Streaming and operation status
 
-Send `Accept: text/event-stream` for streaming. Events contain a JSON-object `payload`; the final `event: response` carries the complete chat response. Public callers display the result; only Runners act on `REQUIRES_ACTION` from the internal endpoint. A final event marks completion of that HTTP exchange.
+Send `Accept: text/event-stream` to stream a chat POST. Both streaming chat responses and `GET /api/v1/runs/{runId}/events` send named events with a JSON-object `payload`. The final `event: response` carries the complete chat response and ends that exchange. Only Runners act on `REQUIRES_ACTION` from the internal endpoint.
+
+For a persistent chat view, open `GET /api/v1/sessions/{sessionId}/events` and submit messages using `Prefer: respond-async`. The first SSE event is a `snapshot` with `session` and `events`. Add `?recent=true` to receive only the latest 40 events and a `nextBefore` cursor when more exist. Subsequent `event` records carry one [stream event](fixtures/stream-event.json) each. Reconnects start with another snapshot. Deduplicate by `eventId` and match submissions by `runId`. A missing session emits `session_missing` and closes the stream.
+
+The session stream stays open across runs. A committed run ends with `agent_end`, `agent_stopped` or `agent_error`. An interrupted server run detected on restart emits `agent_error` with status `INTERRUPTED`. A [context_usage event](fixtures/context-usage.json) carries provider counts for one model call. New events include `model` and `contextWindowTokens` from the configuration used for that call. Older events can omit these fields.
 
 A [`model_retry` event](fixtures/model-retry.json) keeps the same run and turn. When `resetOutput` is true, discard the pending assistant text and reasoning for this turn. Show `nextAttempt` of `maxAttempts` and wait for `message_start`. The Harness requests at most two corrections. No tools from a rejected batch execute. Never resubmit the user message in response to this event.
 
@@ -193,7 +197,7 @@ The frontend browses directories with `GET /api/v1/devices/{id}/workspaces?path=
 
 ### Interruptions and recovery
 
-Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Subscribe to future SSE events at `GET /api/v1/runs/{runId}/events`; obtain saved history from session details. Existing `POST /api/v1/runs/{runId}/stop` also flags the remote job for cancellation.
+Inspect dispatch at `GET /api/v1/device/runs/{runId}`. Use `GET /api/v1/runs/{runId}/events` to replay the run’s saved events and follow its progress through the final response. `POST /api/v1/runs/{runId}/stop` also flags the remote job for cancellation.
 
 A `CLAIMED` job stays assigned across disconnects. Journal acceptance and results locally so a repeated `runId` cannot repeat a tool action. Completion reports may be retried. For an interrupted job with pending results, inspect local effects, reopen the claim with `POST /api/v1/device/runs/{runId}/recover` and submit saved results through `POST /api/v1/device/chat`.
 
@@ -212,7 +216,7 @@ On registration or reconnect the standard Desktop Runner reads `GET /api/v1/sour
 
 When a tool exceeds `outputLimitBytes`, save its bytes in the Runner journal under the lowercase SHA-256 digest. Include the digest in the tool message’s `outputFiles` array (up to 16 digests) and return an `outputId` reference in the content. The Harness associates it with the authenticated device, user and session.
 
-For `tool_output`, a poll may carry an [outputRequest](fixtures/runner-output-poll.json). Search locally for the literal `query` starting at the byte `offset`, or read from that offset. Return a [UTF-8 page](fixtures/runner-output-page.json) of at most `limit` bytes, `found: false` for a miss, or an `error`. Include `requestId` and use `POST /api/v1/device/requests/result` for both output and workspace replies. These read-only requests may repeat until answered or expired after ten seconds. Only the first timely reply is accepted. The reply body is limited to 4 MiB or the configured request limit, whichever is smaller.
+For `tool_output`, a poll may carry an [outputRequest](fixtures/runner-output-poll.json). Search locally for the literal `query` starting at the byte `offset`, or read from that offset. Return a [UTF-8 page](fixtures/runner-output-page.json) of at most `limit` bytes, `found: false` for a miss, or an `error`. Count the encoded bytes of replacement characters toward the limit. Keep `offset` and `nextOffset` relative to the original bytes. Include `requestId` and use `POST /api/v1/device/requests/result` for both output and workspace replies. These read-only requests may repeat until answered or expired after ten seconds. Only the first timely reply is accepted. The reply body is limited to 4 MiB or the configured request limit, whichever is smaller.
 
 A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
 

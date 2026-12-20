@@ -48,7 +48,6 @@ export interface RunnerOptions {
 }
 class ExchangeDisconnected extends Error {}
 
-type Receipt = ChatResponse | { started: true }
 const terminal = new Set(['COMPLETED', 'CANCELLED', 'INTERRUPTED'])
 const descriptor = ({ name, description, parameters }: ToolDescriptor) => ({
   name,
@@ -250,6 +249,7 @@ export class AgentRunner {
         for (const call of calls) {
           if (
             !call?.toolCallId ||
+            !call.turnId ||
             seen.has(call.toolCallId) ||
             !allowed.has(call.name) ||
             !call.arguments ||
@@ -268,7 +268,7 @@ export class AgentRunner {
         const messages = []
         for (const call of calls) {
           const event = {
-            eventId: 'client_' + call.toolCallId + '_tool_execution_start',
+            eventId: 'client_' + call.turnId + '_' + call.toolCallId + '_tool_execution_start',
             type: 'tool_execution_start',
             sessionId,
             runId,
@@ -331,21 +331,19 @@ export class AgentRunner {
         .catch(() => this.options.onStatus?.('Could not remove temporary Skill files. Will retry on startup.'))
     }
   }
-  private async complete(response: ChatResponse) {
-    await save(this.journal.jobFile(response.runId), response)
+  private async complete(response: ChatResponse, legacy = false) {
+    await this.journal.saveJob(response.runId, response, legacy)
     await this.http.request('device/complete', response)
   }
   private async execute(job: Job, signal: AbortSignal) {
     const { runId, sessionId } = job.request
-    const file = this.journal.jobFile(runId)
-    const receipt =
-      (await load<Receipt>(file)) ??
-      (await load<Receipt>(join(this.journal.dir, 'jobs', digest(runId) + '.json')))
+    const saved = await this.journal.job(runId)
+    const receipt = saved?.receipt
     let response: ChatResponse
-    if (job.resumeContext) response = await this.converse(job, { ...job.request, messages: [] }, signal)
-    else if (!receipt) {
-      await save(file, { started: true })
-      response = await this.converse(job, job.request, signal)
+    if (job.resumeContext || !receipt) {
+      await this.journal.saveJob(runId, { started: true })
+      const request = job.resumeContext ? { ...job.request, messages: [] } : job.request
+      response = await this.converse(job, request, signal)
     } else if ('status' in receipt) response = receipt
     else
       response = {
@@ -355,7 +353,7 @@ export class AgentRunner {
         answer:
           'Runner restarted after accepting this job. Inspect history and recover pending results.',
       }
-    await this.complete(response)
+    await this.complete(response, !job.resumeContext && saved?.legacy)
   }
   private async answerRequest(poll: Poll, signal: AbortSignal) {
     const request = poll.outputRequest ?? poll.workspaceRequest
@@ -467,17 +465,18 @@ export class AgentRunner {
       this.validate(job)
       if (job.request.sessionId !== session || job.request.runId !== pending.runId)
         throw new Error('Mismatched recovery job')
+      const saved = await this.journal.job(pending.runId)
       const messages = []
       for (const call of pending.toolCalls)
         messages.push(
           this.toolMessage(
             call,
-            (await this.journal.recorded(session, call)) ??
+            (await this.journal.recorded(session, call, saved?.legacy)) ??
               unknown('No saved result; inspect the actual effects'),
           ),
         )
       await this.http.request('device/runs/' + pending.runId + '/recover', {})
-      await save(this.journal.jobFile(pending.runId), { started: true })
+      await this.journal.saveJob(pending.runId, { started: true })
       const signal = this.stopped.signal
       const polling = this.pollRecovery(pending.runId, signal).catch((error) => {
         if (!signal.aborted) this.options.onStatus?.('Recovery poll failed: ' + errorText(error))

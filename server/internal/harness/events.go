@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
@@ -22,6 +23,13 @@ type streamEvent struct {
 	Created string `json:"createdAt"`
 	Type    string `json:"type"`
 	Payload obj    `json:"payload"`
+}
+
+func contextUsage(cfg model.Config, usage *model.Usage) obj {
+	return obj{
+		"model": cfg.Model, "contextWindowTokens": cfg.Window,
+		"inputTokens": usage.Prompt, "outputTokens": usage.Completion, "totalTokens": usage.Total,
+	}
 }
 
 func addEvent(ctx context.Context, tx *sql.Tx, owner, session, run, turn, kind string, payload obj) error {
@@ -47,7 +55,13 @@ func (s *Server) event(ctx context.Context, owner string, j job, turn, kind stri
 	return err
 }
 func (s *Server) events(ctx context.Context, user, session, run string, after int64) ([]streamEvent, int64, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT seq,body FROM harness_events WHERE owner=$1 AND session=$2 AND ($3='' OR run=$3) AND seq>$4 ORDER BY seq", user, session, run, after)
+	query := "SELECT seq,body FROM harness_events WHERE owner=$1 AND session=$2 AND seq>$3"
+	args := []any{user, session, after}
+	if run != "" {
+		query += " AND run=$4"
+		args = append(args, run)
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY seq", args...)
 	if err != nil {
 		return nil, after, err
 	}
@@ -100,7 +114,7 @@ func (s *Server) waitEvent(c *request, wake <-chan struct{}, tick <-chan time.Ti
 		return nil
 	}
 }
-func (s *Server) observe(c *request, j job, stream bool) (any, error) {
+func (s *Server) observe(c *request, session, run string, stream bool) (any, error) {
 	owner := c.id()
 	if stream {
 		startStream(c)
@@ -108,21 +122,27 @@ func (s *Server) observe(c *request, j job, stream bool) (any, error) {
 	last := int64(0)
 	timer := time.NewTicker(15 * time.Second)
 	defer timer.Stop()
+	wake, unsubscribe := s.listen(key(owner, "session", session))
+	defer unsubscribe()
 	for {
-		wake := s.listen(key(owner, "session", j.Request.Session))
 		if err := s.authorize(c, business); err != nil {
 			if stream {
 				return served, err
 			}
 			return nil, err
 		}
-		// Read completion before the event page so the final event is delivered first.
-		current, err := getJob(c.Context(), s.db, owner, j.Request.Run)
+		// Check completion before reading events to deliver the terminal event
+		// first. Avoid decoding the entire job (including images) on each delta.
+		var result string
+		err := s.db.QueryRowContext(c.Context(), "SELECT response FROM harness_runs WHERE owner=$1 AND id=$2 AND session=$3", owner, run, session).Scan(&result)
 		if err != nil {
+			if stream {
+				return served, err
+			}
 			return nil, err
 		}
 		if stream {
-			events, next, err := s.events(c.Context(), owner, j.Request.Session, j.Request.Run, last)
+			events, next, err := s.events(c.Context(), owner, session, run, last)
 			if err != nil {
 				return served, err
 			}
@@ -133,11 +153,11 @@ func (s *Server) observe(c *request, j job, stream bool) (any, error) {
 				}
 			}
 		}
-		if current.Response != nil {
+		if result != "" {
 			if stream {
-				return served, send(c, "response", current.Response)
+				return served, send(c, "response", json.RawMessage(result))
 			}
-			return current.Response, nil
+			return json.RawMessage(result), nil
 		}
 		if err = s.waitEvent(c, wake, timer.C, stream); err != nil {
 			return served, err
@@ -205,8 +225,9 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 	first := true
 	timer := time.NewTicker(15 * time.Second)
 	defer timer.Stop()
+	wake, unsubscribe := s.listen(key(c.id(), "session", id))
+	defer unsubscribe()
 	for {
-		wake := s.listen(key(c.id(), "session", id))
 		if err = s.authorize(c, business); err != nil {
 			return served, err
 		}

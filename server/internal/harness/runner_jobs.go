@@ -135,8 +135,9 @@ func (s *Server) runnerChat(c *request) (any, error) {
 	timer := time.NewTicker(15 * time.Second)
 	defer timer.Stop()
 	var finished *exchange
+	wake, unsubscribe := s.listen(key(owner, "session", req.Session))
+	defer unsubscribe()
 	for {
-		wake := s.listen(key(owner, "session", req.Session))
 		events, next, err := s.events(c.Context(), owner, req.Session, req.Run, last)
 		if err != nil {
 			return served, err

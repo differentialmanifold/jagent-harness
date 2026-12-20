@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="open" title="Add new project" width="520px" align-center @close="$emit('close')">
+  <el-dialog :model-value="open" title="Add new project" width="min(520px, calc(100vw - 24px))" align-center @close="$emit('close')">
     <el-form class="dialog-form project-dialog-form" label-position="top" @submit.prevent="submit">
       <el-form-item label="Execution target">
         <el-select :model-value="deviceId" :empty-values="[null, undefined]" :disabled="submitting" style="width: 100%" @update:model-value="$emit('update:deviceId', $event)">
