@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -43,24 +44,71 @@ func TestAccountWikiIsShared(t *testing.T) {
 	if code != 200 || !strings.Contains(string(body), "blue key") {
 		t.Fatalf("file %d %s", code, body)
 	}
-	prompt := func(account, agent, query string) string {
-		t.Helper()
-		_, text, _, err := f.s.projectPrompt(ctx, account, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
+	for _, test := range []struct{ account, agent string }{
+		{owner, primaryAgentID}, {owner, colleague.ID}, {owner, ""}, {"other", primaryAgentID},
+	} {
+		session, err := f.s.newProjectSession(ctx, test.account, test.agent, sessionOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return text
-	}
-	for _, agent := range []string{primaryAgentID, colleague.ID, ""} {
-		if text := prompt(owner, agent, "Where is the dock key?"); !strings.Contains(text, "blue key") {
-			t.Fatalf("prompt for %q missed the shared wiki", agent)
+		j := job{Agent: test.agent, Request: submission{Session: session.ID, Run: store.Secret("run_")}}
+		messages := recordTestInput(t, f.s, test.account, j, input{Role: "user", Content: "Where is the dock key?"})
+		if strings.Contains(messageText(messages[0]), "blue key") || strings.Contains(jsonString(messages[1:]), "blue key") != (test.account == owner) {
+			t.Fatalf("wrong wiki context for %+v", test)
 		}
-	}
-	if text := prompt("other", primaryAgentID, "Where is the dock key?"); strings.Contains(text, "blue key") {
-		t.Fatal("wiki leaked to another account")
 	}
 	isolated, err := wiki.Search(ctx, f.db, "other", "dock", 0, 5)
 	if err != nil || len(isolated) != 0 {
 		t.Fatalf("other search %+v %v", isolated, err)
+	}
+}
+
+func TestWikiSnapshotAcrossToolTurns(t *testing.T) {
+	ctx := t.Context()
+	db, open := replicaDB(t)
+	p := contextPolicy{recent: 20}
+	a, b := &Server{db: db, compaction: p}, &Server{db: open(), compaction: p}
+	const owner = "local"
+	if err := a.ensurePrimaryAgent(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	j := job{Agent: primaryAgentID, Request: submission{Run: "run"}}
+	if err := db.QueryRow("SELECT id FROM harness_conversations WHERE owner=$1", owner).Scan(&j.Request.Session); err != nil {
+		t.Fatal(err)
+	}
+	save := func(content string) {
+		t.Helper()
+		if err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+			return wiki.Put(ctx, tx, owner, wiki.Entry{ID: "dock", Agent: j.Agent, Path: "Harbor/dock.md", Keywords: []string{"dock"}, Content: content})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	question := input{Role: "user", Content: "dock"}
+	first := recordTestInput(t, a, owner, j, question)
+	save("Use a blue key.")
+	if strings.Contains(jsonString(preparedTestMessages(t, b, owner, j)), "blue key") {
+		t.Fatal("retried an empty lookup")
+	}
+	second := recordTestInput(t, b, owner, j, question)
+	if len(second) <= len(first) || jsonString(second[:len(first)]) != jsonString(first) || !strings.Contains(jsonString(second[len(first):]), "blue key") {
+		t.Fatal("new input must append fresh matches without rewriting the prefix")
+	}
+	save("Use a red key.")
+	after := recordTestInput(t, a, owner, j, input{Role: "tool", CallID: "lookup", Content: "dock"})
+	if len(after) != len(second)+1 || jsonString(after[:len(second)]) != jsonString(second) {
+		t.Fatal("tool result changed the message context")
+	}
+	result, err := b.personalTool(ctx, owner, j, call{Name: "memory", Arguments: obj{"action": "read", "query": "dock"}})
+	if err != nil || !strings.Contains(jsonString(result), "red key") {
+		t.Fatal("explicit search missed the current wiki", err)
+	}
+	wakeup := recordTestInput(t, a, owner, j, input{Role: "user", source: "PROJECT", Content: "[PROJECT] dock"})
+	if strings.Contains(jsonString(wakeup), "red key") {
+		t.Fatal("background event triggered another lookup")
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM harness_transcripts WHERE body LIKE '%blue key%'").Scan(&count); err != nil || count != 0 {
+		t.Fatal("wiki snapshot in public transcript", err)
 	}
 }

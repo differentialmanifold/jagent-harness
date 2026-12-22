@@ -138,7 +138,7 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 		if err != nil {
 			return tools, prompt, projectResources{}, err
 		}
-		memory, err := s.wikiContext(ctx, owner, j)
+		memory, err := s.insightPrompt(ctx, owner)
 		if memory != "" {
 			prompt += "\n" + memory
 		}
@@ -180,7 +180,7 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 			instructions = append(instructions, `Read the relevant SKILL.md with skill before following it. Bash has the selected Skill folders under "$JAGENT_SKILLS_DIR". For skills/<name>/scripts/run.py use python3 "$JAGENT_SKILLS_DIR/<name>/scripts/run.py". Use the bundled files directly. Do not read, copy or recreate scripts just to execute them. Write results in the workspace. The directory is temporary for this run.`)
 		}
 	}
-	memory, err := s.wikiContext(ctx, owner, j)
+	memory, err := s.insightPrompt(ctx, owner)
 	if err != nil {
 		return nil, "", projectResources{}, err
 	}
@@ -190,9 +190,6 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 	return tools, strings.Join(instructions, "\n\n"), resources, nil
 }
 func (s *Server) serverTool(ctx context.Context, owner string, j job, sc call) (any, error) {
-	if sc.Name == problemReplyName && j.Agent != "" && j.RepairTarget == "" {
-		return nil, invalid("Call reply_to_user alone with state, a non-empty reply, and the problemId from its schema when required")
-	}
 	if sc.Name == outputTool.Name {
 		return s.readOutput(ctx, owner, j, sc.Arguments)
 	}

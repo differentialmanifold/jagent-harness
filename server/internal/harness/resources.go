@@ -199,7 +199,16 @@ func (r resourceCatalog) visible(name string) bool {
 	return err == nil
 }
 
-func (r resourceCatalog) view(settings bool) obj {
+type catalogView int
+
+const (
+	dispatchCatalog catalogView = iota
+	settingsCatalog
+	mcpListCatalog
+)
+
+func (r resourceCatalog) view(mode catalogView) obj {
+	settings := mode == settingsCatalog
 	skills, servers := []obj{}, []obj{}
 	for _, path := range slices.Sorted(maps.Keys(r.files)) {
 		name := skillName(path)
@@ -237,7 +246,7 @@ func (r resourceCatalog) view(settings bool) obj {
 		if cfg.Tools != nil {
 			item["tools"] = cfg.Tools
 		}
-		if !settings && cfg.Exposure == "eager" {
+		if mode == mcpListCatalog && cfg.Exposure == "eager" {
 			details := []obj{}
 			for _, t := range e.client.KnownTools() {
 				if allowsTool(cfg, t.Name) {
@@ -267,7 +276,7 @@ func (s *Server) resourceRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return r.view(true), nil
+		return r.view(settingsCatalog), nil
 	})
 	s.personalRoute("PUT "+endpoint, func(c *request, p agentProfile) (any, error) {
 		var b struct {
@@ -294,7 +303,7 @@ func (s *Server) resourceRoutes() {
 			return nil, err
 		}
 		r.blocked[resourceBlock{b.Kind, b.Name}] = !*b.Enabled
-		return r.view(true), nil
+		return r.view(settingsCatalog), nil
 	})
 }
 

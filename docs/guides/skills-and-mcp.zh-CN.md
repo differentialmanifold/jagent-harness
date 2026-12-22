@@ -16,7 +16,7 @@
 
 要分享包含脚本和参考文件的自定义 Skill，可以直接告诉 JAgent：“只把你的 Skill 导出到 `~/Documents/shared-methods`。” 将目录复制到另一台设备后，告诉 JAgent：“从 `~/Documents/shared-methods` 导入 Skill。” 也可以单独导入一个含 `SKILL.md` 的目录。已有同名 Skill 会整组跳过。详见[分享记忆和 Skill](knowledge.md#share-memory-and-skills)。
 
-Agent 根据名称、说明、依赖和已缓存的工具信息做选择。规划时无需连接 MCP 服务或加载 Skill 正文。Agent 可用 `skills read` 查阅和维护文件，只有 Project 能激活关联工具。
+Agent 根据配置中的名称、说明和依赖做选择。可用 `mcp list` 查看已缓存且允许直接调用的 eager 工具说明。这些临时信息不会写入系统提示词。规划和列出工具时都不会连接 MCP 服务或加载 Skill 正文。Agent 可用 `skills read` 查阅和维护文件，只有 Project 能激活关联工具。
 
 ## 派发任务
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
@@ -24,6 +25,10 @@ func textOf(v any) string {
 	return jsonString(v)
 }
 func record(ctx context.Context, tx *sql.Tx, owner string, j job, turn string, m model.Message, details obj) error {
+	return recordMessage(ctx, tx, owner, j, turn, contextMessage{Message: m}, details)
+}
+
+func recordMessage(ctx context.Context, tx *sql.Tx, owner string, j job, turn string, m contextMessage, details obj) error {
 	id := str(details, "messageId")
 	if id == "" {
 		id = store.Secret("msg_")
@@ -252,7 +257,6 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			reply.Message = model.Message{Role: "assistant", Content: "The edits covered the estimated input deficit. Retrying the original request."}
 		} else if err == nil {
 			turnClient := client
-			turnClient.RequireTool = j.Agent != "" && j.RepairTarget == "" && slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
 			deltas := deltaBatch{send: func(kind, text string) error {
 				return s.event(ctx, owner, j, turn, kind, obj{"delta": text})
 			}}
@@ -309,17 +313,6 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}
 		if finalRepairReply && len(reply.Message.Calls) > 0 {
 			return result, fail(409, "CONTEXT_RECOVERY_FAILED", fmt.Sprintf("Recovery exceeded %d diagnostic turns", maxRepairTurns))
-		}
-		result.Problem = nil
-		if j.Agent != "" && j.RepairTarget == "" && len(reply.Message.Calls) == 1 && reply.Message.Calls[0].Function.Name == problemReplyName {
-			i := slices.IndexFunc(tools, func(t model.Tool) bool { return t.Name == problemReplyName })
-			if i >= 0 {
-				if decision := parseProblemReply(reply.Message.Calls[0], tools[i]); decision != nil {
-					result.Problem = decision
-					reply.Message.Calls = nil
-					reply.Message.Content = decision.Reply
-				}
-			}
 		}
 		result.Answer, _ = reply.Message.Content.(string)
 		local := []call{}
@@ -406,6 +399,8 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			if toolErr != nil {
 				status = "FAILED"
 				value = toolErr.Error()
+			} else if j.Agent != "" && reviewableAction(sc) {
+				result.executed = true
 			}
 			value, err = boundedOutput(ctx, s.db, owner, j, sc.Name, value)
 			if err != nil {
@@ -465,7 +460,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 	}
 }
 func recordInput(ctx context.Context, tx *sql.Tx, owner string, j job, turn string, in input) error {
-	msg := model.Message{Role: in.Role, Content: textOf(in.Content), CallID: in.CallID}
+	msg := contextMessage{Message: model.Message{Role: in.Role, Content: textOf(in.Content), CallID: in.CallID}}
 	details := obj{}
 	if len(in.Images) > 0 {
 		if err := validateImages(in.Images); err != nil {
@@ -477,7 +472,30 @@ func recordInput(ctx context.Context, tx *sql.Tx, owner string, j job, turn stri
 	if in.Status != "" {
 		details["status"] = in.Status
 	}
-	return record(ctx, tx, owner, j, turn, msg, details)
+	if in.Role == "user" && j.RepairTarget == "" {
+		// Internal wakeups also use the user role. Only questions and steering
+		// inputs get a lookup, never tool results or background notifications.
+		var reference []string
+		if j.Agent != "" {
+			event, err := agentReference(ctx, tx, owner, j)
+			if err != nil {
+				return err
+			}
+			reference = append(reference, event)
+		}
+		if in.source == "" || in.source == "USER" || in.source == "FEISHU" {
+			question := strings.TrimPrefix(messageText(msg.Message), "[FEISHU] ")
+			passages, err := wikiPassages(ctx, tx, owner, question)
+			if err != nil {
+				return err
+			}
+			if passages != "" {
+				reference = append(reference, passages)
+			}
+		}
+		msg.Reference = strings.Join(reference, "\n")
+	}
+	return recordMessage(ctx, tx, owner, j, turn, msg, details)
 }
 func (s *Server) applyInputs(ctx context.Context, tx *sql.Tx, owner string, j job, turn string) error {
 	rows, err := tx.QueryContext(ctx, "SELECT id,body FROM harness_inputs WHERE owner=$1 AND run=$2 AND NOT applied ORDER BY created_at,id", owner, j.Request.Run)

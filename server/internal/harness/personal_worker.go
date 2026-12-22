@@ -95,7 +95,7 @@ func (s *Server) personalTick(ctx context.Context, checkDue bool) error {
 		// A burst of chat completions should not repeatedly scan the schedules.
 		scheduleErr = errors.Join(schedule.DispatchDue(ctx, s.db, time.Now(), learningEnabled(), s.dispatchSchedule), s.dueTasks(ctx))
 	}
-	return errors.Join(scheduleErr, s.dispatchRuns(ctx), s.queueFinishedReviews(ctx))
+	return errors.Join(scheduleErr, s.dispatchRuns(ctx), s.queueReviews(ctx))
 }
 
 // One dispatcher per replica admits new work. A running conversation can be
@@ -177,7 +177,7 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 	if r.Source != "USER" {
 		msg = "[" + r.Source + "] " + msg
 	}
-	j, err := s.enqueueRun(ctx, owner, submission{OriginDevice: r.OriginDevice, Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
+	j, err := s.enqueueRun(ctx, owner, submission{OriginDevice: r.OriginDevice, Run: r.Run, Session: r.Session, Model: r.Model, Messages: []input{{source: r.Source, Role: "user", Content: msg, Images: r.Images}}}, r.Agent, func(tx *sql.Tx) error {
 		return s.claimDecision(ctx, tx, owner, r)
 	})
 	if err != nil {
@@ -215,31 +215,20 @@ func (s *Server) onFinished(ctx context.Context, tx *sql.Tx, owner string, j job
 		status, answer, failure := "DONE", result.Answer, ""
 		if result.Status != "COMPLETED" {
 			status, failure, answer = "FAILED", answer, ""
-		} else {
-			// Decode the optional explicit reply envelope used for silent background turns.
-			candidate := strings.TrimSpace(answer)
-			if strings.HasPrefix(candidate, "```json\n") || strings.HasPrefix(candidate, "```\n") {
-				_, candidate, _ = strings.Cut(candidate, "\n")
-				candidate = strings.TrimSpace(strings.TrimSuffix(candidate, "```"))
-			}
-			var envelope map[string]json.RawMessage
-			if json.Unmarshal([]byte(candidate), &envelope) == nil && envelope["userReply"] != nil {
-				var text *string
-				if err := json.Unmarshal(envelope["userReply"], &text); err != nil || text == nil && (source == "USER" || source == "FEISHU" || source == "AGENT") {
-					status, failure, answer = "FAILED", "Invalid personal Agent reply", ""
-				} else if text == nil {
-					answer = ""
-				} else {
-					answer = *text
-				}
+		} else if source != "USER" && source != "FEISHU" && source != "AGENT" {
+			// Only a background event can request silence. Preserve JSON in ordinary replies.
+			var signal map[string]json.RawMessage
+			if json.Unmarshal([]byte(answer), &signal) == nil && len(signal) == 1 && string(signal["userReply"]) == "null" {
+				answer = ""
 			}
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status=$1,worker_id='',answer=$2,error=$3 WHERE owner=$4 AND run=$5 AND status IN ('RUNNING','WAITING_REPAIR')", status, answer, failure, owner, j.Request.Run)
 		if err != nil {
 			return err
 		}
-		if status == "DONE" && source != repairSource {
-			if err := updateProblem(ctx, tx, owner, j, result); err != nil {
+		if learningEnabled() && status == "DONE" && source != repairSource && strings.TrimSpace(answer) != "" {
+			automatic := result.executed || source == "PROJECT" || source == "AGENT_REPLY" || source == "CHECK"
+			if err := recordReviewReply(ctx, tx, owner, j.Request.Session, j.Request.Run, automatic); err != nil {
 				return err
 			}
 		}

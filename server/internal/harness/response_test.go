@@ -62,14 +62,18 @@ func TestCorrectRejectedStreamBeforeDispatch(t *testing.T) {
 			if last.Role != "system" || !strings.Contains(messageText(last), "JSON object") || strings.Contains(jsonString(req.Messages), "Give a shorter answer") {
 				t.Error("expected only the current correction")
 			}
-			calls = []model.Call{{ID: "answer", Function: model.Function{Name: "reply_to_user", Arguments: `{"state":"answered","reply":"done"}`}}}
+			reason, calls = "stop", nil
 		default:
 			t.Error("unexpected model request")
 			w.WriteHeader(400)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", jsonString(obj{"choices": []obj{{"delta": obj{"tool_calls": calls}}}}))
+		delta := obj{"tool_calls": calls}
+		if reason == "stop" {
+			delta = obj{"content": "done"}
+		}
+		fmt.Fprintf(w, "data: %s\n\n", jsonString(obj{"choices": []obj{{"delta": delta}}}))
 		fmt.Fprintf(w, "data: {\"choices\":[{\"finish_reason\":%q}]}\n\n", reason)
 		fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"completion_tokens\":32}}\n\ndata: [DONE]\n\n")
 	})

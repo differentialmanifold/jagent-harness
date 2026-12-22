@@ -47,7 +47,7 @@ A transfer supports up to 2,048 UTF-8 files and 32 MiB of text. The encoded impo
 | Settings → Skills & MCP → Skill files | Browse private Skills and their supporting resources |
 | Learning history → View change | Compare edits, follow source conversations, or undo the latest edit to a resource |
 | Search history | Find a phrase in this Agent's own conversations and projects and read nearby evidence |
-| Review latest answered problem | Review the most recently answered problem in the selected conversation |
+| Review latest reply | Ask Review to evaluate the latest eligible reply in the selected conversation |
 
 Memory and Skill edits record their previous content, reason and source conversation. Undo is recorded too. A wiki edit appears in the learning history of the Agent that made it, because that history is paged by the Agent's own revision and also lists its private Skills. Undoing it changes the shared wiki, and it is refused when any Agent has a newer edit of that same entry. Reload before saving if another edit changed the revision. Each wiki entry holds up to 24,000 characters and 16 keywords of up to 64 characters each. See [Skill file and import limits](skills-and-mcp.md#run-a-bundled-script).
 
@@ -55,19 +55,32 @@ History search matches literal phrases, including Chinese substrings, without an
 
 ## What happens automatically
 
-A personal Agent can keep a problem open across clarification, Project work and scheduled checks. It closes the problem when it sends an answer that resolves the user's original question. A Feishu answer becomes eligible after successful delivery. Plain chat replies from models that omit the completion signal remain visible but do not trigger automatic learning.
+With learning enabled, the Harness queues one automatic Review when a conversation is idle and has unreviewed work. It groups work that finishes before the chat becomes idle, even if the last message was a plain follow-up.
 
-After completion, JAgent creates a background chat under **Settings → Advanced → Internal chats**. Open it to inspect the decision, its source and any retry or failure. Recovery and Dream chats appear in the same list. **Review latest answered problem** reviews the latest answered problem in the selected chat. The reviews API also accepts an optional `runId` to select a specific answered problem.
+- **Idle** means no messages are queued, running or waiting for repair, no delegated Agent or Project is still working, and no task has a scheduled check outstanding in that chat. A recurring schedule or an open task without a check does not keep the chat busy. Other chats can keep running.
+- **Unreviewed work** includes results from Projects, Agent delegations, task checks and successful actions such as creating a schedule. Ordinary chat, clarification, context lookups, failed tool calls and memory or Skill maintenance do not trigger Review on their own. Feishu replies require successful delivery.
 
-The reviewer receives bounded excerpts from the original question, related turns and associated Project runs. It can submit one evidence-backed change to the originating Agent's knowledge, or choose no change. Ordinary Agent and Project tools cannot invoke the review submission. The reviewer uses the same idle timeout and network retry settings as chat. It can correct a malformed submission once. Existing memory spans are updated with `memory.edit` and an empty replacement removes the matched span. Actual edits appear in learning history and can be undone.
+Suppose you ask for an export and spend several exchanges clarifying the requirements. After JAgent delivers the report, Review traces the final reply and execution evidence back to the original goal. It can consult exchanges since the last resolved Review in this chat, or from the beginning if none has resolved. If the history exceeds the context budget, Review gets the first exchange and the most recent ones. These excerpts provide context only.
+
+- **Unresolved** means the goal or outcome is unclear, or work remains. Review saves nothing.
+- **No change** means the request was resolved without a new lesson. A one-time November export might need no lasting record.
+- **Saved** means Review found a durable lesson in resolved work. For example, “Always use CSV” can support a preference after the export succeeds. Review may make one wiki or Skill edit backed by a citation from the current execution.
+
+Only **Saved** and **No change** move the history boundary to the reply reviewed. An unresolved task stays in context for the next review without triggering a retry on its own. Review evaluates the goal, outcome and lesson in one model call. It can retry an invalid submission once. Open **Settings → Advanced → Internal chats** to inspect the decision or any failure. **Review latest reply** also works for ordinary chat. To save a preference immediately, ask JAgent to remember it.
 
 ## Retrieval and dreaming
 
-For each question, BM25 ranks the account wiki by matching words, keywords, paths and topics. Exact keyword matches take priority, including multiword labels and terms such as `C++` and `C#`. Each injected passage includes its file path for project context. The index supports overlapping bigrams for Chinese, Japanese and Korean text. Personal chats and project sessions in the account receive up to four matching passages, including projects that are not assigned to an Agent. Weak matches are filtered, and a question with no qualifying matches adds no wiki text. The Wiki tab also supports broader keyword searches.
+In personal chats and Project sessions, the Harness searches the account wiki once for each new user message, including a follow-up sent while work is running. It supplies up to four matching passages and their file paths just before that message in the model’s conversation history. A weak match adds nothing.
+
+Tool calls and retries reuse that snapshot, even when the search found nothing. Earlier excerpts remain with their messages until the Harness compacts that part of the conversation. They stay out of the visible chat and the system prompt. This keeps earlier model input stable for providers that cache matching prompt prefixes. The excerpts still count toward the context window.
+
+If a new topic comes up or a file has changed, JAgent can search the current wiki with the `memory` tool using `{"action":"read","query":"staging database"}`. You can also ask JAgent to search again or use **Knowledge → Wiki**.
+
+BM25 ranks words, keywords, paths and topics. Exact keywords take priority, including multiword labels, `C++` and `C#`. The index uses overlapping bigrams for Chinese, Japanese and Korean.
 
 By default, JAgent opens a dedicated **Dreaming** session at 03:00 in the server timezone. Dream reviews new files first, followed by changed files and older material. It reads related files together to consolidate duplicates, incorporate new evidence, correct errors and remove obsolete content. Each edit has an audit trail. A version check protects files changed while Dream was reading them.
 
-Dream also maintains up to 1,200 characters of injected memory. It selects transferable principles that can guide decisions across unrelated sessions. Project details belong in the searchable wiki. All personal Agents and Project sessions in the account receive the principles.
+Dream also maintains up to 1,200 characters of injected memory. It selects transferable principles that can guide decisions across unrelated sessions. Project details belong in the searchable wiki. The Harness includes these principles in the system prompt for all personal Agents and Project sessions in the account.
 
 ## Scheduled tasks
 

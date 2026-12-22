@@ -84,7 +84,9 @@ Open **Settings → Runtime Context** for an Agent or **Projects → Configurati
 - **Context** lists available context resources and Skills. Discovery does not prove a Skill has been read.
 - **Tools** shows the effective tool information for the selected context. The MCP configuration catalog and a session's activated tools are different views.
 
-Agent decisions receive shared insights, wiki passages matching the current question, and current tasks. Inspect their live values in **Knowledge** and **Tasks**; do not use Runtime Preview as a record of an earlier decision's memory or plan.
+The Agent system prompt includes its instructions, assigned device ID, shared Dream insights and configured Skill and MCP catalog. Each incoming message or background event carries a snapshot of the conversation ID, time, originating device when known, device status and active tasks. [Wiki matches](knowledge.md#retrieval-and-dreaming) accompany the user message that triggered the search. These snapshots stay out of Runtime Preview.
+
+JAgent can check live status with `tasks list` and `agents discover`. It gets the current revision when reading memory or Skill files. Inspect current values in **Tasks**, **Settings → My Devices** and **Knowledge**.
 
 ## Repeated tool failures
 

@@ -67,11 +67,13 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 		t.Helper()
 		select {
 		case msgs := <-requests:
-			if len(msgs) < 2 || msgs[0].Role != "system" || messageText(msgs[len(msgs)-1]) != wantMessage {
+			if len(msgs) < 3 || msgs[0].Role != "system" || messageText(msgs[len(msgs)-1]) != wantMessage {
 				t.Fatalf("unexpected model request for %q", wantMessage)
 			}
 			prompt := messageText(msgs[0])
-			if !strings.Contains(prompt, wantBinding) || strings.Contains(prompt, "Your Runner is not configured yet") || strings.Contains(prompt, "Device binding: unbound") {
+			ref := messageText(msgs[len(msgs)-2])
+			id, _, _ := strings.Cut(wantBinding, " (")
+			if !strings.Contains(ref, wantBinding) || !strings.Contains(prompt, id+".") || strings.Contains(prompt, wantBinding) || strings.Contains(prompt, "Device binding: unbound") {
 				t.Fatalf("incorrect Runner binding in %q request, expected %q", wantMessage, wantBinding)
 			}
 		case <-time.After(5 * time.Second):
@@ -111,7 +113,11 @@ func TestPersonalChatRunnerBinding(t *testing.T) {
 	if status, out := f.call(t, "POST", "device/disconnect", map[string]string{"Authorization": "Device " + strings.Repeat("home", 16)}, ""); status != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", status, out)
 	}
-	checkBinding(main, `Assigned device: home (name "home machine", status offline)`)
+	checkBinding(main, "Assigned device: home.")
+	ref, err := agentReference(ctx, f.db, owner, main)
+	if err != nil || !strings.Contains(ref, `Assigned device: home (name "home machine", status offline)`) {
+		t.Fatal("missing updated device status", err)
+	}
 }
 
 // A queued decision belongs to the Agent after the sending HTTP request has ended.

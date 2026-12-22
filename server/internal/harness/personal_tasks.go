@@ -12,8 +12,8 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-func (s *Server) promptTasks(ctx context.Context, owner, agent, session string) ([]obj, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM harness_tasks WHERE owner=$1 AND agent=$2 AND conversation=$3 ORDER BY id", owner, agent, session)
+func promptTasks(ctx context.Context, db reader, owner, agent, session string) ([]obj, error) {
+	rows, err := db.QueryContext(ctx, "SELECT body FROM harness_tasks WHERE owner=$1 AND agent=$2 AND conversation=$3 ORDER BY id", owner, agent, session)
 	if err != nil {
 		return nil, err
 	}

@@ -19,7 +19,7 @@ func (s *Server) agentMCP(ctx context.Context, owner, agent string, args obj) (a
 		return nil, err
 	}
 	if str(args, "action") == "list" {
-		return catalog.view(false)["mcpServers"], nil
+		return catalog.view(mcpListCatalog)["mcpServers"], nil
 	}
 	name := str(args, "name")
 	description := strings.TrimSpace(str(args, "description"))

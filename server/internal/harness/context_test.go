@@ -6,21 +6,85 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/differentialmanifold/jagent-harness/server/internal/model"
-	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/model"
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
+
+func recordTestInput(t *testing.T, s *Server, owner string, j job, in input) []model.Message {
+	t.Helper()
+	ctx := t.Context()
+	if err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
+		return recordInput(ctx, tx, owner, j, "turn", in)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return preparedTestMessages(t, s, owner, j)
+}
+
+func preparedTestMessages(t *testing.T, s *Server, owner string, j job) []model.Message {
+	t.Helper()
+	ctx := t.Context()
+	tools, system, _, err := s.projectPrompt(ctx, owner, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := s.preparedContext(ctx, owner, j, "turn", system, tools, model.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return messages
+}
+
+func TestAgentEventSnapshots(t *testing.T) {
+	ctx := t.Context()
+	const owner = "local"
+	f := newAuthFixture(t)
+	if err := f.s.ensurePrimaryAgent(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	j := job{Agent: primaryAgentID, Request: submission{Run: "request"}, OriginDevice: "laptop"}
+	if err := f.db.QueryRow("SELECT id FROM harness_conversations WHERE owner=$1", owner).Scan(&j.Request.Session); err != nil {
+		t.Fatal(err)
+	}
+	first := recordTestInput(t, f.s, owner, j, input{Role: "user", Content: "Check a project"})
+	system, ref := messageText(first[0]), messageText(first[1])
+	for _, value := range []string{"laptop", j.Request.Session, "Tasks: []"} {
+		if strings.Contains(system, value) || !strings.Contains(ref, value) {
+			t.Fatalf("expected %q only in event context", value)
+		}
+	}
+	if _, err := f.s.taskAction(ctx, owner, j, obj{"action": "create", "title": "Check shipment"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.editKnowledge(ctx, owner, j.Agent, j.Request.Session, "memory.add", "USER", obj{"content": "Use blue keys.", "category": "fact", "reason": "Test", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := preparedTestMessages(t, f.s, owner, j); jsonString(got) != jsonString(first) {
+		t.Fatal("task creation or knowledge revision rewrote existing model input")
+	}
+	j.OriginDevice, j.Request.Run = "phone", "next"
+	next := recordTestInput(t, f.s, owner, j, input{Role: "user", Content: "Any progress?"})
+	if len(next) != len(first)+2 || jsonString(next[:len(first)]) != jsonString(first) {
+		t.Fatal("follow-up changed the reusable prefix")
+	}
+	ref = messageText(next[len(first)])
+	if !strings.Contains(ref, "Check shipment") || !strings.Contains(ref, "phone") || strings.Contains(ref, "laptop") {
+		t.Fatal("follow-up missed current state", ref)
+	}
+}
 
 func TestInterruptedToolBatch(t *testing.T) {
 	recent := []contextMessage{
-		{message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "lost"}, {ID: "saved"}}}},
-		{message: model.Message{Role: "tool", CallID: "saved", Content: "done"}},
-		{message: model.Message{Role: "user", Content: "Continue"}},
+		{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "lost"}, {ID: "saved"}}}},
+		{Message: model.Message{Role: "tool", CallID: "saved", Content: "done"}},
+		{Message: model.Message{Role: "user", Content: "Continue"}},
 	}
 	for _, n := range []int{2, 3} {
 		got := contextMessages("", "", recent[:n], false)
@@ -29,7 +93,7 @@ func TestInterruptedToolBatch(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	if recent[0].message.Calls[1].ID != "saved" {
+	if recent[0].Calls[1].ID != "saved" {
 		t.Fatal("history changed")
 	}
 }

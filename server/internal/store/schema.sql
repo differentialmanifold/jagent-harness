@@ -159,6 +159,9 @@ CREATE TABLE IF NOT EXISTS harness_review_chats (
  PRIMARY KEY(owner,session)
 );
 CREATE INDEX IF NOT EXISTS harness_reviews_agent ON harness_review_chats(owner,agent);
+CREATE INDEX IF NOT EXISTS harness_reviews_source ON harness_review_chats(owner,source_session);
+CREATE INDEX IF NOT EXISTS harness_delegated_conversation ON harness_delegations(owner,conversation);
+CREATE INDEX IF NOT EXISTS harness_conversation_checks ON harness_tasks(owner,conversation) WHERE due>0;
 
 -- A user request may span several project runs, callbacks and scheduled checks.
 CREATE TABLE IF NOT EXISTS harness_work_links (
@@ -167,11 +170,14 @@ CREATE TABLE IF NOT EXISTS harness_work_links (
 );
 CREATE INDEX IF NOT EXISTS harness_work_root ON harness_work_links(owner,session,root);
 
+-- answered_run also preserves plain replies for follow-ups and manual Review.
+-- reviewed means automatic processing was skipped or claimed, regardless of resolution.
 CREATE TABLE IF NOT EXISTS harness_problems (
  owner TEXT NOT NULL, session TEXT NOT NULL, root TEXT NOT NULL, question TEXT NOT NULL,
  created BIGINT NOT NULL, answered_run TEXT NOT NULL DEFAULT '', reviewed BOOLEAN NOT NULL DEFAULT false,
  PRIMARY KEY(owner,session,root)
 );
+CREATE INDEX IF NOT EXISTS harness_problems_reply ON harness_problems(owner,session,answered_run);
 CREATE INDEX IF NOT EXISTS harness_problems_pending ON harness_problems(created,root) WHERE NOT reviewed AND answered_run<>'';
 
 -- One wiki per account. agent records which Agent authored the entry.

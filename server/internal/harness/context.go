@@ -49,11 +49,14 @@ func contextSettings() (contextPolicy, error) {
 	return p, nil
 }
 
+// Only the model sees the reference saved alongside the original message.
+// Keep it in place across tool turns and replicas, and drop it at compaction.
 type contextMessage struct {
-	seq     int64
-	id      string
-	images  []imageRef
-	message model.Message
+	model.Message
+	Reference string `json:"reference,omitempty"`
+	seq       int64
+	id        string
+	images    []imageRef
 }
 
 func boundedText(s string, limit int) string {
@@ -106,7 +109,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		if err = rows.Scan(&r.seq, &r.id, &raw, &img); err != nil {
 			break
 		}
-		if err = json.Unmarshal([]byte(raw), &r.message); err != nil {
+		if err = json.Unmarshal([]byte(raw), &r); err != nil {
 			break
 		}
 		if err = json.Unmarshal([]byte(img), &r.images); err != nil {
@@ -126,7 +129,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 	threshold := min(int(float64(client.Config.Window)*p.threshold), client.Config.AvailableInputTokens())
 	cut := len(recent) - p.recent
 	// Retain the assistant call batch whenever the retained suffix begins with a tool result.
-	for cut > 0 && recent[cut].message.Role == "tool" {
+	for cut > 0 && recent[cut].Role == "tool" {
 		cut--
 	}
 	if p.enabled && cut > 0 && threshold > 0 {
@@ -139,7 +142,7 @@ func (s *Server) preparedContext(ctx context.Context, owner string, j job, turn,
 		}
 		var transcript strings.Builder
 		for _, r := range recent[:cut] {
-			m := r.message
+			m := r.Message
 			fmt.Fprintf(&transcript, "%s: %s", m.Role, boundedText(messageText(m), 2000))
 			if len(m.Calls) > 0 {
 				fmt.Fprintf(&transcript, " %s", boundedText(jsonString(m.Calls), 2000))
@@ -196,12 +199,15 @@ func contextMessages(system, summary string, recent []contextMessage, images boo
 		}
 	}
 	for _, r := range recent {
-		m := r.message
+		m := r.Message
 		if m.Role != "tool" {
 			flush()
 			pending = slices.Clone(m.Calls)
 		} else {
 			pending = slices.DeleteFunc(pending, func(c model.Call) bool { return c.ID == m.CallID })
+		}
+		if r.Reference != "" {
+			messages = append(messages, model.Message{Role: "user", Content: r.Reference})
 		}
 		if len(r.images) > 0 {
 			text := messageText(m)
