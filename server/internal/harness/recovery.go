@@ -204,7 +204,7 @@ func (s *Server) repairHistory(ctx context.Context, owner string, j job, name st
 		if err != nil {
 			return err
 		}
-		var msg model.Message
+		var msg contextMessage
 		var shown obj
 		if err = json.Unmarshal([]byte(body), &msg); err != nil {
 			return err

@@ -93,39 +93,24 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	if code, body := f.bearer(t, "GET", "personal/agents/agent_primary/wiki?q=optics", ""); code != 200 || !strings.Contains(string(body), insights) || !strings.Contains(string(body), "Calibration") {
 		t.Fatalf("wiki view: %d %s", code, body)
 	}
-	p := func(agent, query string) string {
-		t.Helper()
-		_, prompt, _, err := f.s.projectPrompt(ctx, owner, job{Agent: agent, Request: submission{Messages: []input{{Role: "user", Content: query}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return prompt
-	}
-	if prompt := p(primaryAgentID, "What is stargazer using?"); !strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
-		t.Fatalf("missing relevant memory")
-	}
 	for _, agent := range []string{primaryAgentID, ""} {
-		if prompt := p(agent, "Where is Jupiter?"); strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
-			t.Fatalf("incorrect prompt for %q", agent)
+		_, prompt, _, err := f.s.projectPrompt(ctx, owner, job{Agent: agent})
+		if err != nil || strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
+			t.Fatalf("incorrect system prompt for %q: %v", agent, err)
 		}
 	}
 	project, err := f.s.newProjectSession(ctx, owner, primaryAgentID, sessionOptions{Title: "Calibration"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	j := job{Request: submission{Session: project.ID, Run: "run_calibrate", Messages: []input{{Role: "user", Content: "stargazer"}}}}
-	_, prompt, _, err := f.s.projectPrompt(ctx, owner, j)
-	if err != nil || !strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
-		t.Fatal("missing project context", err)
+	j := job{Request: submission{Session: project.ID, Run: "run_calibrate"}}
+	first := recordTestInput(t, f.s, owner, j, input{Role: "user", Content: "stargazer"})
+	if !strings.Contains(messageText(first[0]), insights) || !strings.Contains(jsonString(first[1:]), fact) {
+		t.Fatal("missing project context")
 	}
-	if err = store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
-		return recordInput(ctx, tx, owner, j, "turn_steer", input{Role: "user", Content: "Where is Jupiter?"})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_, prompt, _, err = f.s.projectPrompt(ctx, owner, j)
-	if err != nil || strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
-		t.Fatal("stale project context after steering", err)
+	steered := recordTestInput(t, f.s, owner, j, input{Role: "user", Content: "Where is Jupiter?"})
+	if len(steered) != len(first)+1 || jsonString(steered[:len(first)]) != jsonString(first) {
+		t.Fatal("unrelated steering should append only the new question")
 	}
 	if shared, err := injected(ctx, f.db, "other"); err != nil || shared != "" {
 		t.Fatal("cross-owner insights", err)

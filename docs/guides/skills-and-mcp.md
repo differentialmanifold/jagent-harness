@@ -16,7 +16,7 @@ Open **Settings → Skills & MCP**.
 
 To share custom Skills with scripts and references, ask JAgent to “Export only your Skills to `~/Documents/shared-methods`.” See [Share memory and Skills](knowledge.md#share-memory-and-skills) for import instructions and limits.
 
-The Agent plans from names, descriptions, dependencies and any cached tool metadata. Planning does not contact MCP servers or load Skill bodies. The Agent can inspect a file for maintenance with `skills read`. Only a Project can activate its linked tools.
+The Agent plans from configured names, descriptions and dependencies. It can use `mcp list` to see any cached descriptions of allowed eager tools. These temporary details stay out of the system prompt. Neither planning nor listing contacts MCP servers or loads Skill bodies. The Agent can inspect a file for maintenance with `skills read`. Only a Project can activate its linked tools.
 
 ## Select resources on dispatch
 

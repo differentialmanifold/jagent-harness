@@ -100,6 +100,7 @@ test(
         assert.match(last.content, /verified local tool/)
         executedScript = true
       }
+      if (last.content === 'Check my workspace') reply = { role: 'assistant', content: 'What should I check?' }
       if (tools.some(t => t.function.name === 'projects') && messages.some(m => m.content === 'verify delegated file')) {
         const call = (id: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [
           { id, type: 'function', function: { name: 'projects', arguments: JSON.stringify(args) } }
@@ -107,7 +108,7 @@ test(
         const opened = messages.find(m => m.role === 'tool' && m.tool_call_id === 'open_workspace')
         const sent = messages.find(m => m.role === 'tool' && m.tool_call_id === 'send_workspace')
         if (messages.some(m => m.role === 'user' && String(m.content).includes('verified local tool')))
-          reply = toolCall('final_answer', 'reply_to_user', { state: 'answered', reply: 'Confirmed the delegated Runner read verified local tool.' })
+          reply = { role: 'assistant', content: 'Confirmed the delegated Runner read verified local tool.' }
         else if (!opened) reply = call('open_workspace', { action: 'open', workspacePath: dir, projectName: 'JAgent check' })
         else if (!sent) {
           const sessionId = JSON.parse(opened.content).sessionId
@@ -117,7 +118,7 @@ test(
             action: 'send', sessionId, text: 'read the delegated file with browser research available',
             skills: ['browser-research', 'check'],
           })
-        } else reply = toolCall('progress', 'reply_to_user', { state: 'open', reply: 'The Runner is checking the file.' })
+        } else reply = { role: 'assistant', content: 'The Runner is checking the file.' }
       }
       function toolCall(id: string, name: string, args: object) {
         return {
@@ -183,7 +184,7 @@ test(
           action: 'execute', operation: last.content, arguments: { path: join(dir, 'shared') },
         })
       } else if (last.tool_call_id === 'transfer') {
-        reply = toolCall('done', 'reply_to_user', { state: 'answered', reply: last.content })
+        reply = { role: 'assistant', content: last.content }
       }
       if (last.role === 'user' && /^parallel-test-[AB][123]$/.test(last.content)) {
         personalCalls.push(last.content)
@@ -197,11 +198,12 @@ test(
       }
       if (tools.some(t => t.function.name === 'submit_review')) {
         assert.deepEqual(tools.map(t => t.function.name), ['submit_review'])
-        const { evidence }: { evidence: WireRow[] } = JSON.parse(messages[1].content)
+        const { evidence, priorExchanges }: { evidence: WireRow[]; priorExchanges: WireRow[] } = JSON.parse(messages[1].content)
         if (evidence.some(e => e.content === 'verify delegated file')) {
           delegatedReviews++
-          assert.ok(evidence.some(e => e.content.includes('Confirmed the delegated Runner')))
-          assert.ok(evidence.some(e => e.role === 'tool' && e.content.includes('verified local tool')))
+          assert.deepEqual(priorExchanges, [{ question: 'Check my workspace', reply: 'What should I check?' }])
+          assert.ok(evidence.some(e => e.source === 'reply' && e.content.includes('Confirmed the delegated Runner')))
+          assert.ok(evidence.some(e => e.source === 'project' && e.status === 'SUCCEEDED' && e.content.includes('verified local tool')))
         }
         reply = toolCall('review', 'submit_review', {action: 'none'})
       }
@@ -488,6 +490,7 @@ test(
     const thread =
       'personal/agents/agent_primary/conversations/' +
       chats.find((c: WireRow) => c.title === 'Chat 1').sessionId
+    await api(thread, { text: 'Check my workspace', messageId: 'check_request' })
     await api(thread, { text: 'verify delegated file', messageId: 'check_delegation' })
     await until(async () => {
       const inbox = await api(thread)
@@ -500,7 +503,8 @@ test(
     assert.ok(delegatedSkillsSeen, 'the delegated Project received the requested Skills')
     await until(() => delegatedReviews === 1)
     const reviewRows = await api('personal/agents/agent_primary/reviews')
-    assert.ok(reviewRows.some((row: WireRow) => row.reviewChat))
+    assert.equal(reviewRows.length, 1, 'only the completed delegation gets a Review')
+    assert.ok(reviewRows[0].reviewChat)
     const chatBase = 'personal/agents/agent_primary/conversations'
     const transfer = async (operation: string) => {
       const chat = chatBase + '/' + (await api(chatBase, { title: operation })).sessionId

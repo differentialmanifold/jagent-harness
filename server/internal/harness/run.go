@@ -20,6 +20,7 @@ type imageRef struct {
 	URL    string `json:"url"`
 }
 type input struct {
+	source      string     // Personal inbox source, set by the dispatcher.
 	Role        string     `json:"role"`
 	Content     any        `json:"content"`
 	CallID      string     `json:"toolCallId,omitempty"`
@@ -44,14 +45,14 @@ type call struct {
 	Arguments map[string]any `json:"arguments"`
 }
 type response struct {
-	SkillSHA    string        `json:"skillArchiveSha256,omitempty"`
-	Problem     *problemReply `json:"-"`
-	Session     string        `json:"sessionId"`
-	Run         string        `json:"runId"`
-	Status      string        `json:"status"`
-	Answer      string        `json:"answer,omitempty"`
-	Tools       []call        `json:"toolCalls"`
-	Attachments []string      `json:"attachmentIds,omitempty"`
+	executed    bool     // A personal Agent completed an operational tool call in this turn.
+	SkillSHA    string   `json:"skillArchiveSha256,omitempty"`
+	Session     string   `json:"sessionId"`
+	Run         string   `json:"runId"`
+	Status      string   `json:"status"`
+	Answer      string   `json:"answer,omitempty"`
+	Tools       []call   `json:"toolCalls"`
+	Attachments []string `json:"attachmentIds,omitempty"`
 }
 type job struct {
 	executing     bool       // Set only while this process advances the model.

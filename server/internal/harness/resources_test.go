@@ -258,14 +258,23 @@ func TestSkillMCPActivationAndRevocation(t *testing.T) {
 	if register(add) == nil {
 		t.Fatal("overwrote existing server")
 	}
+	_, beforeDiscovery, err := f.s.personalPrompt(ctx, "local", agent)
+	if err != nil || !strings.Contains(beforeDiscovery, "Parcel updates") {
+		t.Fatal("missing configured MCP description", err)
+	}
 	dispatchSelection(t, f, ss, obj{"mcpTools": []string{"direct/find"}})
 	check(j, mcp.ModelName("direct", "find"))
 	if _, err := f.s.planResources(ctx, "local", ss, obj{"mcpTools": []string{"direct/delete"}}); err == nil {
 		t.Fatal("allowlist bypass")
 	}
 	_, prompt, err = f.s.personalPrompt(ctx, "local", agent)
-	if err != nil || !strings.Contains(prompt, "Find a shipment") || strings.Contains(prompt, "secret-header") {
-		t.Fatal("expected safe cached metadata", err)
+	if err != nil || prompt != beforeDiscovery || strings.Contains(prompt, "Find a shipment") {
+		t.Fatal("MCP discovery changed the system prompt", err)
+	}
+	count := discoveries.Load()
+	listed, err := f.s.personalTool(ctx, "local", agent, call{Name: "mcp", Arguments: obj{"action": "list"}})
+	if err != nil || !strings.Contains(jsonString(listed), "Find a shipment") || strings.Contains(jsonString(listed), "secret-header") || discoveries.Load() != count {
+		t.Fatal("expected safe cached metadata without network access", err)
 	}
 	if register(obj{"action": "add", "name": "carrier", "url": service.URL, "description": "replacement"}) == nil {
 		t.Fatal("replaced existing Agent MCP config")

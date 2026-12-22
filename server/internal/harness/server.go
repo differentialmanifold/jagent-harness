@@ -26,6 +26,7 @@ import (
 type rowScanner interface{ Scan(...any) error }
 
 type reader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 

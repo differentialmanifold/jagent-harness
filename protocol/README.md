@@ -24,6 +24,8 @@ For setup through the Console and operator CLI, see [personal access](../docs/gu
 
 `GET /personal/defaults` returns `primaryAgentId` (`agent_primary` within the current account) and nullable `defaultDeviceId`. The primary role survives display name changes. Chat is available even if `defaultDeviceOnline` is false. Use `POST /personal/primary/setup` to record the primary device and its source location. See the [conversation API](../skills/jagent/references/api.md).
 
+`POST /personal/agents/{agent}/reviews` accepts `{"sessionId":"…"}` and returns the queued review ID. It selects the latest delivered reply after linked work finishes, including ordinary chat that skipped automatic Review. An optional `runId` selects a specific request or callback. `GET /personal/agents/{agent}/reviews` lists recent decisions. A `DONE` review with outcome `unresolved` leaves prior context available. Only `saved` and `no_change` advance the history boundary to the reviewed reply. See [automatic learning](../docs/guides/knowledge.md#what-happens-automatically).
+
 `GET /sessions?ownerAgentId=*` lists project chats across the signed-in account, excluding personal and internal chats. Omit the parameter for user-owned projects or pass an Agent ID to filter. For `POST /sessions`, specify the project owner, using `agent_primary` for new Console projects and the existing `ownerAgentId` for additional chats.
 
 The following [contact operations](../docs/guides/agents.md#contacts) require a browser session.

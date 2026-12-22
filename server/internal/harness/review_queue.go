@@ -16,7 +16,7 @@ import (
 
 const reviewSource = "KNOWLEDGE_REVIEW"
 
-// Track work only when its originating conversation has an open user problem.
+// Keep callbacks with their user request until it has a reply ready for Review.
 func linkWork(ctx context.Context, tx *sql.Tx, owner, session, parent, member string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO harness_work_links(owner,session,member,root)
  SELECT $1,$2,$4,p.root FROM harness_problems p WHERE p.owner=$1 AND p.session=$2 AND p.answered_run=''
@@ -35,22 +35,19 @@ func workPending(ctx context.Context, tx *sql.Tx, owner, session, root string) (
 	return pending, err
 }
 
-// A manual review normally targets the latest answered problem; an explicit run may
-// select an earlier request or one of its callbacks in the same conversation.
+// A manual review uses the latest eligible reply or a specific request or callback.
 func reviewRequestRoot(ctx context.Context, tx *sql.Tx, owner, agent, session, run string) (string, error) {
-	query := `SELECT p.root FROM harness_problems p JOIN harness_conversations c ON c.owner=p.owner AND c.id=p.session
- LEFT JOIN harness_reply_target t ON t.owner=p.owner AND t.id=p.answered_run
- WHERE p.owner=$1 AND p.session=$2 AND c.agent=$3 AND p.answered_run!='' AND (t.id IS NULL OR (t.delivered AND t.problem=''))`
+	query := "SELECT p.root" + eligibleReplies + " AND p.owner=$1 AND p.session=$2 AND c.agent=$3"
 	args := []any{owner, session, agent}
 	if run != "" {
 		query += " AND (p.root=$4 OR EXISTS(SELECT 1 FROM harness_work_links w WHERE w.owner=p.owner AND w.session=p.session AND w.member=$4 AND w.root=p.root))"
 		args = append(args, run)
 	}
-	query += " ORDER BY (SELECT i.created FROM harness_inbox i WHERE i.owner=p.owner AND i.session=p.session AND i.run=p.answered_run) DESC LIMIT 1"
+	query += " ORDER BY i.created DESC LIMIT 1"
 	var root string
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&root)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", invalid("No delivered final answer for this problem")
+		return "", invalid("No delivered reply ready for review")
 	}
 	if err != nil {
 		return "", err
@@ -58,23 +55,27 @@ func reviewRequestRoot(ctx context.Context, tx *sql.Tx, owner, agent, session, r
 	return root, nil
 }
 
-// Reserve space for the original question and its clarifications even when
-// many tool results intervene before the final answer.
-func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root string) ([]obj, error) {
+// Pin both ends of the request before filling the remaining space with
+// related work. A Project or progress message cannot stand in for the reply.
+func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root string, automatic bool) ([]obj, error) {
 	if root == "" {
 		return nil, invalid("A learning review requires an originating request")
 	}
 	const fields = `SELECT m.id,m.session,m.created_at,m.seq,m.body,COALESCE(t.body,'') FROM harness_messages m
  LEFT JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id
- LEFT JOIN harness_transcripts t ON x.role='tool' AND x.outcome='SUCCEEDED' AND m.session=$2 AND t.owner=m.owner AND t.session=m.session AND t.id=m.id `
+ LEFT JOIN harness_transcripts t ON x.role='tool' AND t.owner=m.owner AND t.session=m.session AND t.id=m.id `
+	// Include work completed before the final reply, even if that reply was
+	// just a follow-up. Manual reviews stay scoped to the selected request.
+	const roots = "SELECT p.root" + eligibleReplies + `
+ AND p.owner=$1 AND p.session=$2 AND (p.root=$3 OR ($4 AND NOT p.reviewed))`
 	const scoped = ` WHERE m.owner=$1 AND m.session=$2 AND COALESCE(x.visible,true) AND m.run IN (
- SELECT $3 UNION ALL SELECT member FROM harness_work_links WHERE owner=$1 AND session=$2 AND root=$3) `
+ ` + roots + ` UNION ALL SELECT member FROM harness_work_links WHERE owner=$1 AND session=$2 AND root IN (` + roots + `)) `
 	type excerpt struct {
 		message      obj
 		created, seq int64
 	}
 	excerpts := map[string]excerpt{}
-	read := func(query string, args []any, budget, perMessage int) error {
+	read := func(source, query string, args []any, budget int) error {
 		rows, err := tx.QueryContext(ctx, fields+query, args...)
 		if err != nil {
 			return err
@@ -97,14 +98,18 @@ func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root
 			if content == "" {
 				continue
 			}
-			snippet := boundedText(content, min(perMessage, budget))
+			snippet := boundedText(content, min(2500, budget))
 			message := obj{"messageId": id, "sessionId": sid, "role": m.Role, "content": snippet, "truncated": len(snippet) < len(content)}
+			if source != "" {
+				message["source"] = source
+			}
 			if transcript != "" {
-				var meta struct{ SkillPath string }
+				var meta struct{ SkillPath, ToolName, Status string }
 				if err := json.Unmarshal([]byte(transcript), &meta); err != nil {
 					return err
 				}
-				if meta.SkillPath != "" {
+				message["toolName"], message["status"] = meta.ToolName, meta.Status
+				if sid == session && meta.Status == "SUCCEEDED" && meta.SkillPath != "" {
 					message["skillPath"] = meta.SkillPath
 				}
 			}
@@ -117,21 +122,27 @@ func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root
 		return rows.Err()
 	}
 	args := []any{owner, session, root}
-	if err := read("WHERE m.owner=$1 AND m.session=$2 AND m.run=$3 AND COALESCE(x.visible,true) ORDER BY m.seq LIMIT 1", args, 2500, 2500); err != nil {
+	const direct = `WHERE m.owner=$1 AND m.session=$2 AND x.visible AND `
+	if err := read("request", direct+"m.run=$3 AND x.role='user' ORDER BY m.seq LIMIT 1", args, 2500); err != nil {
 		return nil, err
 	}
-	if err := read(scoped+" ORDER BY m.seq DESC LIMIT 24", args, 12000, 2500); err != nil {
+	if err := read("reply", direct+`x.role='assistant' AND m.run=(
+ SELECT answered_run FROM harness_problems WHERE owner=$1 AND session=$2 AND root=$3)
+ ORDER BY m.seq DESC LIMIT 1`, args, 2500); err != nil {
 		return nil, err
 	}
-	if err := read(scoped+` AND x.role='user' AND EXISTS(SELECT 1 FROM harness_inbox i
- WHERE i.owner=m.owner AND i.session=m.session AND i.run=m.run AND i.source IN ('USER','FEISHU')) ORDER BY m.seq DESC LIMIT 12`, args, 4000, 800); err != nil {
+	if len(excerpts) != 2 {
+		return nil, nil
+	}
+	args = append(args, automatic)
+	if err := read("", scoped+" ORDER BY m.seq DESC LIMIT 24", args, 12000); err != nil {
 		return nil, err
 	}
-	if err := read(`JOIN harness_work_links w ON w.owner=m.owner AND w.member=m.run
+	if err := read("project", `JOIN harness_work_links w ON w.owner=m.owner AND w.member=m.run
  JOIN harness_sessions s ON s.owner=m.owner AND s.id=m.session JOIN harness_projects p ON p.owner=s.owner AND p.id=s.project
- WHERE w.owner=$1 AND w.session=$2 AND w.root=$3 AND p.agent=$4 AND COALESCE(x.visible,true)
+ WHERE w.owner=$1 AND w.session=$2 AND w.root IN (`+roots+`) AND p.agent=$5 AND COALESCE(x.visible,true)
  AND NOT EXISTS(SELECT 1 FROM harness_conversations c WHERE c.owner=m.owner AND c.id=m.session)
- ORDER BY m.created_at DESC,m.seq DESC LIMIT 24`, append(args, agent), 6000, 2500); err != nil {
+ ORDER BY m.created_at DESC,m.seq DESC LIMIT 24`, append(args, agent), 6000); err != nil {
 		return nil, err
 	}
 	ordered := slices.SortedFunc(maps.Values(excerpts), func(a, b excerpt) int {
@@ -144,18 +155,75 @@ func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root
 	return messages, nil
 }
 
+// History is context, never a citation. A skipped or unresolved review leaves
+// the previous boundary intact, even when later messages arrive mid-review.
+func priorExchanges(ctx context.Context, tx *sql.Tx, owner, session, root string) ([]obj, error) {
+	var start, end int64
+	err := tx.QueryRowContext(ctx, `SELECT i.created,COALESCE((
+ SELECT prev.created FROM harness_inbox prev
+ WHERE prev.owner=i.owner AND prev.session=i.session AND prev.created<i.created
+ AND EXISTS (SELECT 1 FROM harness_messages m JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id
+   WHERE m.owner=prev.owner AND m.session=prev.session AND m.run=prev.run AND x.outcome='REVIEW_RESOLVED')
+ ORDER BY prev.created DESC LIMIT 1),0)`+eligibleReplies+`
+ AND p.owner=$1 AND p.session=$2 AND p.root=$3`, owner, session, root).Scan(&end, &start)
+	if err != nil {
+		return nil, err
+	}
+	const history = `SELECT i.created,p.question,SUBSTR(i.answer,1,600)` + eligibleReplies + `
+ AND p.owner=$1 AND p.session=$2 AND i.created>$3 AND i.created<$4 ORDER BY i.created `
+
+	// Reserve the beginning, then fit as many recent exchanges as possible.
+	var question, reply string
+	err = tx.QueryRowContext(ctx, history+"ASC LIMIT 1", owner, session, start, end).Scan(&start, &question, &reply)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	turns := []obj{{"question": question, "reply": reply}}
+	budget := 12000 - len(jsonString(turns))
+	rows, err := tx.QueryContext(ctx, history+"DESC", owner, session, start, end)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := rows.Scan(&start, &question, &reply); err != nil {
+			return nil, err
+		}
+		turn := obj{"question": question, "reply": reply}
+		budget -= len(jsonString(turn)) + 1
+		if budget < 0 {
+			turns[0]["gapAfter"] = true
+			break
+		}
+		turns = append(turns, turn)
+	}
+	slices.Reverse(turns[1:])
+	return turns, rows.Err()
+}
+
 func queueReview(ctx context.Context, tx *sql.Tx, owner string, p agentProfile, session, root, id, trigger, modelID string) error {
 	if !learningEnabled() || !p.Enabled {
 		return nil
 	}
-	messages, err := reviewMessages(ctx, tx, owner, p.ID, session, root)
+	messages, err := reviewMessages(ctx, tx, owner, p.ID, session, root, trigger == "AFTER_WORK")
 	if err != nil {
 		return err
 	}
-	if len(messages) == 0 && trigger != "USER_REQUEST" {
+	if len(messages) == 0 {
+		if trigger == "USER_REQUEST" {
+			return invalid("Review requires both the request and its reply")
+		}
 		return nil
 	}
-	r := receipt{ID: id, Agent: primaryAgentID, Source: reviewSource, Sender: trigger, Model: modelID, Review: &reviewEvidence{Revision: p.Revision, Messages: messages, RootRun: root}}
+	prior, err := priorExchanges(ctx, tx, owner, session, root)
+	if err != nil {
+		return err
+	}
+	evidence := &reviewEvidence{Revision: p.Revision, Messages: messages, RootRun: root, Prior: prior}
+	r := receipt{ID: id, Agent: primaryAgentID, Source: reviewSource, Sender: trigger, Model: modelID, Review: evidence}
 	return createReviewChat(ctx, tx, owner, p.ID, session, r)
 }
 

@@ -414,7 +414,7 @@
   },
   {
     "name": "memory",
-    "description": "Maintain durable preferences, facts and verified lessons in the account wiki shared by every Agent. Search with a query. Relevant entries appear in every Agent's prompt. Use this Agent's knowledge revision when editing.",
+    "description": "Maintain durable preferences, facts and verified lessons in the account wiki shared by every Agent. Use read with a focused query to search the current wiki when the supplied excerpts are insufficient or outdated. Use this Agent's knowledge revision when editing.",
     "enabled": true,
     "parametersSchema": {
       "type": "object",
@@ -795,7 +795,7 @@
             "list",
             "add"
           ],
-          "description": "list: List available MCP descriptions without connecting. add: Add a new user-requested MCP endpoint to this Agent. Requires name, url and description. Configure authentication separately in the Console."
+          "description": "list: List configured servers and any cached descriptions of allowed eager tools without connecting. add: Add a new user-requested MCP endpoint to this Agent. Requires name, url and description. Configure authentication separately in the Console."
         },
         "name": {
           "type": "string"
@@ -830,7 +830,7 @@
     "actions": [
       {
         "name": "list",
-        "description": "List available MCP descriptions without connecting.",
+        "description": "List configured servers and any cached descriptions of allowed eager tools without connecting.",
         "enabled": true,
         "disabledKeys": [
           "mcp_list"

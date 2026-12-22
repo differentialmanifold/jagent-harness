@@ -12,7 +12,7 @@
           :disabled="!conversationId || !enabled"
           :loading="busy"
           @click="review"
-          >Review latest answered problem</el-button
+          >Review latest reply</el-button
         >
       </div>
       <article
