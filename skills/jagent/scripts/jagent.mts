@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 const id = (value: unknown) => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new Error('A valid ID is required')
@@ -19,7 +20,14 @@ interface ErrorDetails { status?: number; code?: string; messageId?: string }
 interface SendOptions { messageId?: string; modelId?: string; images?: { url: string; name?: string; mediaType?: string }[] }
 interface Model { id: string; name: string; enabled: boolean; description?: string; inputTypes?: string[]; capabilities?: string[]; contextWindowTokens?: number }
 interface Task { id: string; conversationId: string; title: string; status: string; parentId?: string; description?: string; acceptance?: string; progress?: string; dependsOn?: string[]; nextCheckAt?: number; evidence?: string }
-interface Conversation { sessionId: string; title: string; agentId: string }
+interface Conversation {
+  sessionId: string
+  title: string
+  agentId: string
+  running: boolean
+  internalKind?: 'review' | 'dream' | 'recovery'
+  reviewedAgentId?: string
+}
 interface Receipt { id: string; sessionId: string; agentId: string; status: string; answer?: string }
 interface Status { sessionId: string; openTasks: number; pendingProjectRuns: number; message?: Receipt }
 
@@ -41,9 +49,27 @@ const isList = (value: unknown) => Array.isArray(value) && value.every(isObject)
 const hasText = (value: unknown, key: string) => isObject(value) && typeof value[key] === 'string' && value[key].length > 0
 const invalidResponse = (status: number) => new JAgentError('JAgent returned an invalid JSON response', { status, code: 'INVALID_RESPONSE' })
 
+async function readSecret(path: string) {
+  try { return await readFile(path, 'utf8') }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+    return ''
+  }
+}
+
+async function saveSecret(dir: string, file: string, value: string) {
+  await mkdir(dir, { mode: 0o700, recursive: true })
+  const tmp = join(dir, randomUUID())
+  try {
+    await writeFile(tmp, value, { mode: 0o600, flag: 'wx' })
+    await rename(tmp, join(dir, file))
+  } finally { await rm(tmp, { force: true }) }
+}
+
 export class JAgentClient {
   readonly server: string
-  readonly token?: string
+  readonly #token?: string
+  readonly #dir: string
   readonly timeoutMs: number
 
   constructor({ server = process.env.JAGENT_SERVER_URL || 'http://127.0.0.1:18181',
@@ -53,11 +79,15 @@ export class JAgentClient {
       throw new Error('server must be an HTTP(S) base URL without credentials, query or fragment')
     }
     this.server = url.href.replace(/\/+$/, '')
-    this.token = token
+    this.#token = token
+    const home = process.env.JAGENT_SKILL_HOME || join(homedir(), '.jagent', 'external')
+    this.#dir = join(home, createHash('sha256').update(this.server).digest('hex'))
     this.timeoutMs = integer(timeoutMs, 'timeoutMs', 1, 300000)
   }
 
   async #request<T>(method: string, path: string, body: unknown, timeoutMs: number, validate: (value: unknown) => boolean): Promise<T> {
+    const pairing = path.startsWith('/pairings/')
+    const token = pairing ? '' : this.#token || await readSecret(join(this.#dir, 'token'))
     let response
     let text
     try {
@@ -68,12 +98,13 @@ export class JAgentClient {
         headers: {
           Accept: 'application/json',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {})
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
       })
       text = await response.text()
     } catch (error) {
+      if (pairing) throw new JAgentError('Pairing was not confirmed. Check External agents before retrying.', { code: 'CONNECTION_FAILED' })
       throw new JAgentError(method === 'GET'
         ? `Could not read JAgent (${error instanceof Error ? error.name : 'NetworkError'}). Check the server and connection.`
         : `JAgent did not confirm the request (${error instanceof Error ? error.name : 'NetworkError'}). Delivery is uncertain; check the JAgent conversation before retrying.`,
@@ -83,11 +114,52 @@ export class JAgentClient {
     try { value = JSON.parse(text) } catch {
       if (response.ok) throw invalidResponse(response.status)
     }
+    if (!response.ok && pairing) {
+      const expired = response.status === 410
+      throw new JAgentError(expired ? 'Pairing expired, declined or already used' : 'Pairing request failed', {
+        status: response.status, code: expired ? 'PAIR_EXPIRED' : 'PAIR_FAILED'
+      })
+    }
     if (!response.ok) throw new JAgentError(value?.message || `HTTP ${response.status}`, {
       status: response.status, code: value?.code || 'HTTP_ERROR'
     })
     if (!validate(value)) throw invalidResponse(response.status)
     return value as T
+  }
+
+  async pair({ name, finish }: { name?: string; finish?: string }) {
+    if (this.#token) throw new Error('Unset JAGENT_USER_TOKEN before pairing')
+    if ((name === undefined) === (finish === undefined)) throw new Error('Provide either --name or --finish')
+    const purpose = 'AGENT_TOKEN'
+    const pending = join(this.#dir, 'pending')
+    if (name !== undefined) {
+      if (!name.trim() || [...name.trim()].length > 80) throw new Error('Provide an assistant name of 1–80 characters')
+      const { code, claim, expiresAt } = await this.#request<{ code: string; claim: string; expiresAt: number }>(
+        'POST', '/pairings/start', { purpose, name }, this.timeoutMs,
+        v => isObject(v) && typeof v.code === 'string' && /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(v.code) && hasText(v, 'claim') && Number.isFinite(v.expiresAt))
+      await saveSecret(this.#dir, 'pending', code + '\n' + claim)
+      return { server: this.server, code, expiresAt }
+    }
+
+    const [code, claim] = (await readSecret(pending)).split('\n')
+    if (!claim || finish?.toUpperCase().replace('-', '') !== code.replace('-', '')) throw new Error('No matching pairing for this server')
+    const { approved, userId } = await this.#request<{ approved: boolean; userId: string }>(
+      'POST', '/pairings/poll', { claim }, this.timeoutMs,
+      v => isObject(v) && v.purpose === purpose && (v.approved === false || (v.approved === true && hasText(v, 'userId'))))
+    if (!approved) return { approved }
+    const { id, token } = await this.#request<{ id: string; token: string }>(
+      'POST', '/pairings/finish', { purpose, claim, userId }, this.timeoutMs,
+      v => hasText(v, 'id') && hasText(v, 'token'))
+    try { await saveSecret(this.#dir, 'token', token) }
+    catch { throw new Error('Could not save the token. Revoke it in External agents before pairing again.') }
+    await rm(pending, { force: true })
+    return { approved, userId, tokenId: id }
+  }
+
+  async whoami() {
+    const { userId, username, name } = await this.#request<{ userId: string; username?: string; name: string }>(
+      'GET', '/access/identity', undefined, this.timeoutMs, value => isObject(value) && hasText(value, 'userId'))
+    return { userId, username, name }
   }
 
   async models() {
@@ -164,8 +236,11 @@ export class JAgentClient {
 }
 
 const help = `JAgent client (Node.js 22.18+, no npm install)
-Environment: JAGENT_SERVER_URL (default http://127.0.0.1:18181), JAGENT_USER_TOKEN
+Environment: JAGENT_SERVER_URL (default http://127.0.0.1:18181), optional JAGENT_USER_TOKEN
 
+  pair --name <assistant>
+  pair --finish <code>
+  whoami
   models
   conversations
   new --title <title>
@@ -184,7 +259,7 @@ async function main(argv: string[]) {
   if (!argv.length || argv.includes('--help')) { process.stdout.write(help); return }
   const [command, ...args] = argv
   const allowed: Record<string, string[]> = {
-    models: [],
+    pair: ['name', 'finish'], whoami: [], models: [],
     conversations: [], new: ['title'],
     send: ['session', 'text', 'file', 'message', 'model'], status: ['session', 'message'],
     history: ['session', 'after', 'limit'], tasks: ['session'],
@@ -200,8 +275,10 @@ async function main(argv: string[]) {
   const client = new JAgentClient()
   let result
   switch (command) {
+    case 'pair': result = await client.pair(options); break
+    case 'whoami': result = await client.whoami(); break
     case 'models': result = await client.models(); break
-    case 'conversations': result = await client.conversations(); break
+    case 'conversations': result = (await client.conversations()).filter(chat => !chat.internalKind); break
     case 'new': result = await client.createConversation(options.title); break
     case 'send': {
       if ((options.text !== undefined) === (options.file !== undefined)) throw new Error('Provide exactly one of --text or --file')
@@ -225,7 +302,7 @@ async function main(argv: string[]) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   main(process.argv.slice(2)).catch(error => {
     process.stderr.write(`${JSON.stringify({ error: error.message, status: error.status, code: error.code, messageId: error.messageId })}\n`)
     process.exitCode = 1

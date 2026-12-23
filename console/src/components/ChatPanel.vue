@@ -1,5 +1,5 @@
 <template>
-  <section class="chat-panel">
+  <section class="chat-panel" :class="{ 'read-only': readOnly }">
     <header class="panel-header">
       <div>
         <h2>{{ currentSession ? currentSession.title : 'No session selected' }}</h2>
@@ -24,7 +24,7 @@
         <CompletedReply v-if="entry.process" :data-entry="entry.key" :entry="entry" />
         <template v-else>
           <MessageItem :data-entry="entry.key" :message="entry.message" />
-          <div v-if="entry.message.stopReason === 'failed'" class="failed-turn-actions">
+          <div v-if="!readOnly && entry.message.stopReason === 'failed'" class="failed-turn-actions">
             <span>The failed response is excluded from future context. You can retry or send another message.</span>
             <el-button v-if="retryEnabled" size="small" :disabled="running || disabled" @click="$emit('retry', entry.message)">Retry</el-button>
           </div>
@@ -32,7 +32,7 @@
       </template>
     </div>
 
-    <form class="composer" @submit.prevent="submit">
+    <form v-if="!readOnly" class="composer" @submit.prevent="submit">
       <input
         ref="imageInputEl"
         class="visually-hidden"
@@ -151,6 +151,7 @@ import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images.ts'
 const props = defineProps({
   modelId: { type: String, default: '' },
   retryEnabled: { type: Boolean, default: false },
+  readOnly: { type: Boolean, default: false },
   active: { type: Boolean, default: true },
   composerRows: { type: Number, default: 3 },
   showModelStatus: { type: Boolean, default: true },
@@ -239,6 +240,7 @@ const hasMessage = computed(() => Boolean(props.draft.trim() || props.draftImage
 const showStopAction = computed(() => props.allowStop && props.running && (props.stopping || !hasMessage.value))
 const canSubmit = computed(() => Boolean(
   props.currentSession
+  && !props.readOnly
   && !props.disabled
   && hasMessage.value
   && !props.addingImages

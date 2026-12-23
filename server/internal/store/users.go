@@ -46,6 +46,11 @@ func ByToken(ctx context.Context, db *sql.DB, token string) (User, error) {
 	return readUser(db.QueryRowContext(ctx, "SELECT "+userFields+" FROM harness_users u WHERE token_hash=$1 AND active", Hash(token)))
 }
 
+func ByAgentToken(ctx context.Context, db *sql.DB, token string) (User, error) {
+	return readUser(db.QueryRowContext(ctx, `SELECT `+userFields+` FROM harness_agent_tokens t
+		JOIN harness_users u ON u.id=t.user_id WHERE t.secret_hash=$1 AND u.active`, Hash(token)))
+}
+
 // The built-in local ID remains usable after the account chooses a username.
 func ByAccount(ctx context.Context, db *sql.DB, account string) (User, error) {
 	return readUser(db.QueryRowContext(ctx, "SELECT "+userFields+" FROM harness_users u WHERE id=$1 OR username=$2", account, strings.ToLower(account)))

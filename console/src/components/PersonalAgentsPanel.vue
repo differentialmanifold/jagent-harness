@@ -23,11 +23,9 @@
           </div>
         </aside>
         <main class="chat-detail">
-          <el-alert v-if="activeConversation?.internalKind" type="info" :closable="false"
-            :title="internalLabels[activeConversation.internalKind] + ' · Internal chat'" />
           <AgentConversation v-if="activeConversation" :key="activeConversation.sessionId"
             :agent="selected" :agents="agents" :session="activeConversation"
-            :transcript="transcript" :active="active && view === 'chat'" :busy="busy"
+            :active="active && view === 'chat'" :busy="busy"
             :action="action" :reading-positions="readingPositions"
             @missing="chatMissing" @error="error = $event" />
           <el-empty v-else description="Start a new chat." />
@@ -60,7 +58,7 @@
             @saved="knowledgeSaved"
             @open-project="openProject($event)"
             @open-conversation="openAgentConversation"
-            @open-review="id => openDelegation(primaryAgentId, id)"
+            @open-review="id => preview = { sessionId: id, title: 'Learning review', internalKind: 'review' }"
           />
         </el-tab-pane>
       </el-tabs>
@@ -141,18 +139,22 @@
               <el-button :disabled="busy" @click="chooseAgent(agent.id)">Open</el-button>
             </article>
           </template>
-          <template v-else-if="item === 'internal'">
-            <el-empty v-if="!internalChats.length" description="No internal chats yet." />
-            <article v-for="chat in internalChats" :key="chat.sessionId" class="agent-row">
-              <div>
-                <button class="session-main" @click="openAgentConversation(chat.sessionId)">{{ chat.title }}</button>
-                <small>{{ chat.running ? 'Running' : chat.latestTurnFailed ? 'Last turn failed' : internalLabels[chat.internalKind!] }}</small>
-              </div>
-              <ChatActions :busy="busy || !!chat.running" @rename="renameChat(chat)" @remove="removeChat(chat)" />
-            </article>
-          </template>
+          <InternalChatsPanel v-else-if="item === 'internal' && primary" ref="internalPanel" v-slot="{ chat }"
+            :agents="agents" :chats="primaryChats" :busy="busy" @rename="renameChat" @remove="removeChat">
+            <AgentConversation :key="chat.sessionId" :agent="primary" :agents="agents"
+              :session="chat" :active="active" :busy="busy" :action="action"
+              :reading-positions="readingPositions" @error="error = $event" />
+          </InternalChatsPanel>
         </template>
       </ConfigurationPanel>
+      <el-dialog v-if="preview && primary" :model-value="true" :title="internalLabels[preview.internalKind!]"
+        width="min(860px, 94vw)" top="6vh" @close="preview = null">
+        <div class="preview-transcript">
+          <AgentConversation :key="preview.sessionId" :agent="primary" :agents="agents"
+            :session="previewChat" :active="active" :busy="busy" :action="action"
+            :reading-positions="readingPositions" @missing="preview = null" @error="error = $event" />
+        </div>
+      </el-dialog>
     </template>
     <RenameDialog
       :open="!!renaming"
@@ -176,6 +178,7 @@ import {
   onDeactivated,
   onBeforeUnmount,
   ref,
+  useTemplateRef,
   watch,
 } from "vue";
 import {
@@ -183,6 +186,8 @@ import {
   ElMessageBox,
 } from "element-plus";
 import AgentConversation from "./AgentConversation.vue";
+import InternalChatsPanel from "./InternalChatsPanel.vue";
+import { internalLabels } from "../utils/internalChats.ts";
 import ChatActions from "./ChatActions.vue";
 import RenameDialog from "./RenameDialog.vue";
 import RuntimeContextPanel from "./RuntimeContextPanel.vue";
@@ -196,7 +201,6 @@ import AgentTasksPanel from "./AgentTasksPanel.vue";
 import { primaryAgentId } from "../api/personal.ts";
 import { errorText, request } from "../api/http.ts";
 
-const internalLabels: Record<string, string> = { dream: "Dreaming", review: "Learning review", recovery: "Context recovery" };
 const props = defineProps<{ view: 'chat' | 'tasks' | 'knowledge' | 'settings' }>()
 const emit = defineEmits<{
   'open-project': [session: string]
@@ -222,11 +226,13 @@ function renameChat(conversation: Session) {
 async function saveChatTitle() {
   await action(async () => {
     if (!renaming.value) return;
+    const { agentId = selectedId.value, sessionId } = renaming.value
     const chat = await post<Session>(
-      agentPath() + `/conversations/${renaming.value.sessionId}/rename`,
+      agentPath(agentId) + `/conversations/${sessionId}/rename`,
       { title: renameTitle.value },
     );
-    conversations.value = conversations.value.map((c) =>
+    const list = agentId === selectedId.value ? conversations : otherPrimaryChats
+    list.value = list.value.map((c) =>
       c.sessionId === chat.sessionId ? { ...c, title: chat.title } : c,
     );
     renaming.value = null;
@@ -247,8 +253,10 @@ async function removeChat(conversation: Session) {
     return;
   }
   await action(async () => {
-    await post(agentPath() + `/conversations/${conversation.sessionId}/delete`);
-    conversations.value = conversations.value.filter(
+    const agentId = conversation.agentId || selectedId.value
+    await post(agentPath(agentId) + `/conversations/${conversation.sessionId}/delete`);
+    const list = agentId === selectedId.value ? conversations : otherPrimaryChats
+    list.value = list.value.filter(
       (c) => c.sessionId !== conversation.sessionId,
     );
     if (sessionId.value === conversation.sessionId) {
@@ -287,10 +295,6 @@ const activeConversation = computed(
   () =>
     conversations.value.find((c) => c.sessionId === sessionId.value) || null,
 );
-const transcript = computed(() => {
-  const kind = activeConversation.value?.internalKind;
-  return kind === 'dream' || kind === 'review' ? internalLabels[kind] : undefined;
-});
 function chatMissing(id: string) {
   if (sessionId.value !== id) return;
   sessionId.value = "";
@@ -304,7 +308,13 @@ const agents = ref<Agent[]>([]),
   conversations = ref<Session[]>([]),
   sessionId = ref("");
 const ordinaryChats = computed(() => conversations.value.filter(chat => !chat.internalKind))
-const internalChats = computed(() => conversations.value.filter(chat => chat.internalKind).reverse())
+const primary = computed(() => agents.value.find(agent => agent.id === primaryAgentId))
+const otherPrimaryChats = ref<Session[]>([])
+const primaryChats = computed(() => selectedId.value === primaryAgentId ? conversations.value : otherPrimaryChats.value)
+const internalPanel = useTemplateRef('internalPanel')
+const preview = ref<Session | null>(null)
+const previewChat = computed(() => primaryChats.value.find(c => c.sessionId === preview.value?.sessionId) ?? preview.value)
+const loadPrimaryChats = computed(() => selectedId.value !== primaryAgentId && !!(internalPanel.value || preview.value))
 const readingPositions = new Map<string, { id: string; offset: number }>();
 const defaultWorkspace = computed(() => {
   const root = boundDevice.value?.workspaceRoot || devices.value.find(
@@ -332,7 +342,7 @@ const active = ref(false);
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const post = <T = void,>(path: string, body: object = {}) =>
   request<T>(base + path, { method: "POST", body: JSON.stringify(body) });
-const agentPath = () => `/agents/${selectedId.value}`;
+const agentPath = (id = selectedId.value) => `/agents/${encodeURIComponent(id)}`;
 async function action(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -385,7 +395,7 @@ async function openDelegation(agentId: string, conversationId: string) {
 }
 const lastChat = new Map<string, string>()
 async function selectAgent(agent: Agent) {
-  if (sessionId.value && !activeConversation.value?.internalKind) lastChat.set(selectedId.value, sessionId.value)
+  if (sessionId.value) lastChat.set(selectedId.value, sessionId.value)
   selectedId.value = agent.id;
   conversations.value = [];
   agentTools.value = [];
@@ -398,20 +408,23 @@ async function selectAgent(agent: Agent) {
 async function loadActivity() {
   const id = selectedId.value
   const path = base + agentPath()
-  const [chats, tasks, projects, catalog] = await Promise.all([
+  const [chats, tasks, projects, catalog, internal] = await Promise.all([
     request<Session[]>(path + "/conversations"),
     props.view === "tasks" ? request<Task[]>(path + "/cards") : [],
     props.view === "tasks" ? request<Session[]>(path + "/projects") : [],
     props.view === "settings" ? request<AgentTool[]>(path + "/tools") : [],
+    loadPrimaryChats.value
+      ? request<Session[]>(base + agentPath(primaryAgentId) + '/conversations') : [],
   ])
   if (id !== selectedId.value) return
   conversations.value = chats
+  otherPrimaryChats.value = internal
   cards.value = tasks
   projectSessions.value = projects
   agentTools.value = catalog
   if (!chats.some(c => c.sessionId === sessionId.value)) sessionId.value = ordinaryChats.value[0]?.sessionId || ""
 }
-watch(() => props.view, refresh)
+watch([() => props.view, loadPrimaryChats], refresh)
 async function createConversation(title: string) {
   const c = await post<Session>(agentPath() + "/conversations", { title });
   conversations.value.push(c);
@@ -429,6 +442,11 @@ function knowledgeSaved(saved: Agent) {
 }
 async function openAgentConversation(id: string) {
   if (busy.value) return;
+  const chat = conversations.value.find(c => c.sessionId === id)
+  if (chat?.internalKind) {
+    preview.value = chat
+    return
+  }
   sessionId.value = id;
   emit("chat");
 }
@@ -528,6 +546,7 @@ onBeforeUnmount(() => {
 .personal-tabs { padding: 8px 24px 16px; flex: 1; min-height: 0; }
 .personal-tabs :deep(.el-tabs__content) { overflow: auto; }
 .personal-tabs :deep(#pane-tasks) { height: 100%; }
+.preview-transcript { display: flex; flex-direction: column; height: 70dvh; }
 .personal-settings { max-width: 760px; margin-bottom: 20px; }
 .agent-row, .agent-banner {
   display: flex;

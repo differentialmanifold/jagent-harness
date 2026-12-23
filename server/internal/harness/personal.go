@@ -31,6 +31,7 @@ type agentProfile struct {
 }
 type conversation struct {
 	InternalKind     string   `json:"internalKind,omitempty"`
+	ReviewedAgent    string   `json:"reviewedAgentId,omitempty"`
 	RequesterAgent   *string  `json:"requesterAgentId"`
 	RequesterSession *string  `json:"requesterSessionId"`
 	RequesterTask    *string  `json:"requesterTaskId"`
@@ -214,12 +215,12 @@ const conversationsSQL = `SELECT c.id,c.agent,s.title,c.created,
  , CASE WHEN rv.session IS NOT NULL THEN 'review'
  WHEN EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source='WIKI_DREAM') THEN 'dream'
  WHEN EXISTS(SELECT 1 FROM harness_inbox i WHERE i.owner=c.owner AND i.session=c.id AND i.source='CONTEXT_REPAIR') THEN 'recovery' ELSE '' END
- , o.agent,o.session,NULLIF(o.task,''),NULLIF(o.model,''),COALESCE(o.chain,'[]') FROM harness_conversations c LEFT JOIN harness_review_chats rv ON rv.owner=c.owner AND rv.session=c.id LEFT JOIN harness_chat_origins o ON o.owner=c.owner AND o.id=c.id JOIN harness_sessions s ON s.owner=c.owner AND s.id=c.id WHERE c.owner=$1 AND c.agent=$2`
+ , COALESCE(rv.agent,''),o.agent,o.session,NULLIF(o.task,''),NULLIF(o.model,''),COALESCE(o.chain,'[]') FROM harness_conversations c LEFT JOIN harness_review_chats rv ON rv.owner=c.owner AND rv.session=c.id LEFT JOIN harness_chat_origins o ON o.owner=c.owner AND o.id=c.id JOIN harness_sessions s ON s.owner=c.owner AND s.id=c.id WHERE c.owner=$1 AND c.agent=$2`
 
 func scanConversation(row rowScanner) (conversation, error) {
 	v := conversation{DelegationChain: []string{}}
 	var chain string
-	err := row.Scan(&v.ID, &v.Agent, &v.Title, &v.Created, &v.Running, &v.Failed, &v.InternalKind, &v.RequesterAgent, &v.RequesterSession, &v.RequesterTask, &v.RequesterModel, &chain)
+	err := row.Scan(&v.ID, &v.Agent, &v.Title, &v.Created, &v.Running, &v.Failed, &v.InternalKind, &v.ReviewedAgent, &v.RequesterAgent, &v.RequesterSession, &v.RequesterTask, &v.RequesterModel, &chain)
 	if err == nil {
 		err = json.Unmarshal([]byte(chain), &v.DelegationChain)
 	}
@@ -310,8 +311,8 @@ func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (
 			if err != nil {
 				return nil, err
 			}
-			if (chat.InternalKind == "review" || chat.InternalKind == "dream") && pattern == "POST /personal/agents/{agent}/conversations/{session}" {
-				return nil, invalid("Learning chats are read-only")
+			if chat.InternalKind != "" && pattern == "POST /personal/agents/{agent}/conversations/{session}" {
+				return nil, invalid("Internal chats are read-only")
 			}
 		}
 		return fn(c, p)

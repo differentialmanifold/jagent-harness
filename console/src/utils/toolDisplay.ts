@@ -138,6 +138,10 @@ export function formatDiffLineNumber(value: unknown) {
 export function toolMessageSubtitle(message: Metadata) {
   const result = toolResult(message)
   const parts = []
+  if (message.toolName === 'grep' || message.toolName === 'find') {
+    if (result.engine === 'ripgrep') parts.push('ripgrep (rg)')
+    if (result.engine === 'node') parts.push('Node.js fallback')
+  }
   const target = toolPrimaryTarget(message, result)
   if (target) parts.push(target)
   if (typeof result.exitCode === 'number') parts.push(`exit ${result.exitCode}`)
@@ -145,8 +149,6 @@ export function toolMessageSubtitle(message: Metadata) {
   if (typeof result.bytes === 'number') parts.push(`${result.bytes} bytes`)
   const count = toolResultCount(result)
   if (count) parts.push(count)
-  const engine = searchEngineLabel(result.engine)
-  if (engine) parts.push(engine)
   if (result.error) parts.push(oneLine(result.error, 120))
   if (parts.length) return parts.join(' | ')
   if (isStoppedToolMessage(message)) return 'stopped'
@@ -181,12 +183,6 @@ function toolResultCount(result: Metadata) {
   if (Array.isArray(result.matches)) return `${result.matches.length}${more} matches`
   if (Array.isArray(result.files)) return `${result.files.length}${more} files`
   if (Array.isArray(result.entries)) return `${result.entries.length}${more} entries`
-  return ''
-}
-
-function searchEngineLabel(engine: string) {
-  if (engine === 'ripgrep') return 'rg'
-  if (engine === 'node') return 'Node.js fallback'
   return ''
 }
 

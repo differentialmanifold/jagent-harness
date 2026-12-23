@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS harness_access (
     device_id TEXT, can_setup BOOLEAN NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS harness_access_user ON harness_access(user_id);
+CREATE TABLE IF NOT EXISTS harness_agent_tokens (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL,
+    secret_hash TEXT UNIQUE NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_agent_tokens_user ON harness_agent_tokens(user_id,created_at);
 CREATE TABLE IF NOT EXISTS harness_pairings (
     code TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, claim_hash TEXT UNIQUE NOT NULL,
     purpose TEXT NOT NULL, metadata TEXT NOT NULL, expires_at BIGINT NOT NULL,

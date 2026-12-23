@@ -8,7 +8,7 @@ Use this reference for clients and Runners that communicate with the Go Harness.
 | --- | --- | --- |
 | A chat client | [Browser access](#personal-browser-access) and [public chat](#submit-a-user-message) | Account session cookie or `Authorization: Bearer <user-token>` |
 | A Runner | [Device enrollment](#device-enrollment) and [polling](#remote-runners) | `Authorization: Device <secret>` |
-| An assistant that delegates to JAgent | [External Agent API](../skills/jagent/references/api.md) | Account bearer |
+| An assistant that delegates to JAgent | [External Agent API](../skills/jagent/references/api.md) | External agent bearer token |
 
 For setup through the Console and operator CLI, see [personal access](../docs/guides/access.md).
 
@@ -16,9 +16,17 @@ For setup through the Console and operator CLI, see [personal access](../docs/gu
 
 `POST /access/register` accepts `{username,password}` and creates an account and a 30-day HttpOnly session together. No approval or device enrollment is involved. See [username and password rules](../docs/guides/access.md#first-access-without-a-desktop-runner). Hide registration when `registrationEnabled` is false. Disabled registration returns 403 and a taken username returns 409.
 
-`POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions and pending approvals. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
+`POST /access/login` accepts `{username,password}` and issues a 30-day HttpOnly session cookie. `POST /access/setup` accepts `{username,password}` for a passwordless account in an operator-approved session. Preassigned usernames stay fixed. `POST /access/password` accepts `{currentPassword,password}`. Both password operations revoke other sessions, pending approvals and external agent tokens. Use `GET /access/sessions` and `DELETE /access/sessions/{id}` to manage logins.
 
 `GET /access/identity` validates an account bearer. `GET /access/status` returns `authenticated`, `registrationEnabled`, `defaultDeviceOnline`, `insecure`, the signed-in user with `hasPassword` and optional `username` and `canSetup`, and optional `originDeviceId`. A project's `deviceId` identifies where its jobs run. Both device IDs can differ.
+
+## External agent tokens
+
+External assistants obtain tokens only through [pairing](#pairing) with `purpose: "AGENT_TOKEN"` and a `name` of 1–80 printable characters. A signed-in user approves access for their own account. Only the assistant redeeming the private claim receives the token.
+
+`GET /access/tokens` returns `id`, `name` and `createdAt` (Unix milliseconds). Approvals awaiting collection include `pendingUntil` and have a zero `createdAt`. The ID stays the same after collection. `DELETE /access/tokens/{id}` revokes either state. Revocation is idempotent and leaves accepted jobs running. These management endpoints require the owner’s browser session.
+
+Use `Authorization: Bearer <token>` for the [Skill API](../skills/jagent/references/api.md). The token can check identity and access status, list models, list and create JAgent chats, send messages, and read status, history and task cards. It cannot enroll devices, manage credentials or change settings directly. Tokens survive sign-out until revoked, a password change or reset, or account deactivation. The built-in local automation credential remains separate.
 
 ## JAgent and contacts
 
@@ -36,9 +44,9 @@ The following [contact operations](../docs/guides/agents.md#contacts) require a 
 
 ## Pairing
 
-1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`) or `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names. Display the five-minute code and keep the private claim on the requesting client.
-2. A signed-in browser calls `POST /pairings/info` with `{code}` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `POST /pairings/approve` or `POST /pairings/reject`. A browser can approve only its own account. The operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
-3. The requesting client calls `POST /pairings/poll` with `{claim}`. After approval and local confirmation, call `POST /pairings/finish` with `{claim,purpose,userId}`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. A claim is single-use and bound to the approved purpose, owner and reviewing session.
+1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`), `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names, or `{purpose:"AGENT_TOKEN",name}` with an assistant name. Display the five-minute code and keep the private claim on the requesting client.
+2. A signed-in browser calls `POST /pairings/info` with `{code}` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `POST /pairings/approve` or `POST /pairings/reject`. A browser can approve only its own account. For LOGIN and DEVICE only, the operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
+3. The requesting client calls `POST /pairings/poll` with `{claim}`. After approval and local confirmation, call `POST /pairings/finish` with `{claim,purpose,userId}`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. AGENT_TOKEN returns `{id,name,createdAt,token}` once to the requesting assistant. A claim is single-use and bound to the approved purpose, owner and reviewing session.
 
 ## Device enrollment
 

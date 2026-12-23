@@ -2829,6 +2829,11 @@ dd {
   .chat-home .view-frame { overflow: hidden; grid-template-rows: minmax(0, 1fr); }
   .chat-home .chat-panel { min-height: 0; }
   .chat-home .messages { min-height: 0; max-height: none; }
+  .app-shell:has(.internal-settings) { display: grid; height: 100dvh; min-height: 0; }
+  .configuration-shell:has(.internal-settings),
+  .configuration-content:has(.internal-settings) { min-height: 0; }
+  .chat-panel.read-only { min-height: 0; overflow: hidden; }
+  .chat-panel.read-only .messages { min-height: 0; max-height: none; }
 
   .app-tabs {
     display: grid;

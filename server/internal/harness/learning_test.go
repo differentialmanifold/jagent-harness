@@ -112,6 +112,21 @@ func (f *reviewFixture) review(t *testing.T, text string) (string, error) {
 	return f.server.review(ctx, reviewOwner, r)
 }
 
+func TestReviewChatIdentifiesReviewedAgent(t *testing.T) {
+	f := newReviewFixture(t, "", "", jsonString(obj{"action": "none"}))
+	if _, err := f.review(t, f.defaultEvidence()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := getReceipt(t.Context(), f.db, reviewOwner, "review_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := getConversation(t.Context(), f.db, reviewOwner, primaryAgentID, r.Session)
+	if err != nil || chat.InternalKind != "review" || chat.ReviewedAgent != reviewAgent {
+		t.Fatalf("review chat %+v: %v", chat, err)
+	}
+}
+
 func (f *reviewFixture) profile(t *testing.T) struct {
 	agentProfile
 	Memory string

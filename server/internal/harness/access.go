@@ -12,6 +12,8 @@ import (
 const browserTTL = 30 * 24 * time.Hour
 
 func (s *Server) accessRoutes() {
+	s.route("GET /access/tokens", browserOnly, s.listAgentTokens)
+	s.route("DELETE /access/tokens/{id}", browserOnly, s.revokeAgentToken)
 	s.route("GET /access/identity", bearerOnly, func(c *request) (any, error) { return c.user, nil })
 	s.route("GET /access/status", public, func(c *request) (any, error) {
 		result := obj{"authenticated": false, "registrationEnabled": s.registrationEnabled, "defaultDeviceOnline": false, "insecure": requestScheme(c.Request) != "https"}
@@ -96,9 +98,12 @@ func (s *Server) startSession(c *request, grant func(*sql.Tx) (string, bool, err
 }
 
 func invalidateLogins(c *request, tx *sql.Tx, user, keep string) error {
+	if _, err := tx.ExecContext(c.Context(), "DELETE FROM harness_pairings WHERE user_id=$1", user); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(c.Context(), "DELETE FROM harness_access WHERE user_id=$1 AND secret_hash<>$2", user, keep); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(c.Context(), "DELETE FROM harness_pairings WHERE user_id=$1", user)
+	_, err := tx.ExecContext(c.Context(), "DELETE FROM harness_agent_tokens WHERE user_id=$1", user)
 	return err
 }

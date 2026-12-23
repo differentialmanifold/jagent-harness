@@ -83,7 +83,7 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 
 在 **Settings → Personalization** 中编辑或暂停当前 Agent。给 JAgent 改名不会改变它的主 Agent 身份。你也可以让它修改自己的指令、暂停其他 Agent 或让其他 Agent 退役。退役后，Agent 暂停工作，不再出现在可用 Agent 列表中。通过 **Settings → Advanced → Agents** 仍可查看其历史记录，打开后点击 **Restore Agent** 即可恢复。
 
-上下文恢复、学习评审和 Dream 仍由 JAgent 在独立对话中执行。返回 JAgent 后打开 **Settings → Advanced → Internal chats** 可以查看这些对话。
+打开 **Settings → Advanced → Internal chats**，选择对话即可在当前页面阅读记录。内部对话按 Agent 分组，组内再按学习评审、Dream 和上下文恢复分类。评审记录归在被评审的 Agent 下。内部对话仅供查看，返回 **Chat** 即可继续原来的对话。
 
 - 点击会话旁的 **…** 重命名或删除。Agent 正在执行时不能删除会话；删除会清理排队消息、解除后续检查，但保留项目、记忆和 Skills。下一条飞书消息会创建新会话。
 - 打开 **Settings → Runtime Context** 查看当前模型、可用工具和可发现的 Skills。列出的 Skill 不代表模型已经读取过它。
@@ -124,7 +124,7 @@ JAgent 另外提供 `harness` 管理工具，可以按你的要求配置模型�
 - **Skill**：任务成功后说“把这次已验证的实现和测试方法保存为可复用 Skill”。在 **Settings → Skills & MCP → Skill files** 查看。
 - **飞书**：以后需要时，再从 Agent 的 **Settings → Channels** 页按[连接指引](feishu.md)配置。
 
-评审与撤销见[记忆与学习](knowledge.md)；通过其他助手提交目标见[外部 Agent 接入](external-agents.md)（均为英文）。
+评审与撤销见[记忆与学习](knowledge.md)（英文）。通过其他助手提交目标见[外部 Agent 接入](external-agents.zh-CN.md)。
 
 如果没有开始执行，检查模型是否支持工具调用、Runner 是否在线。如果命令失败，打开项目 Chat 查看错误，让 Agent 继续处理即可。
 

@@ -18,6 +18,7 @@ A new account has its own JAgent and no devices. Desktop can [enable local tools
 | --- | --- | --- |
 | Use the built-in `local` account or an operator-created account without a password | **Sign in with pairing** in the web Console or Desktop | [Developer sign-in](../../QUICK_START.md#developer-sign-in) on the Harness host. Add `--user alice` for a named account |
 | Sign in on another client without entering a password | **Sign in with pairing** on the new client | Signed-in client, **Settings → Login Sessions → Pair another client** |
+| Connect an external assistant | Ask the assistant to pair using the JAgent Skill | Signed-in client, **Settings → Advanced → External agents → Pair assistant** |
 | Run tools from the CLI | Terminal running `jagent runner` | Signed-in client, **Settings → My Devices → Add device** |
 
 Confirming a paired sign-in opens the Console or continues Desktop setup directly. There is no registration or password prompt. A server-approved session can optionally add a password in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
@@ -26,9 +27,13 @@ Confirming a paired sign-in opens the Console or continues Desktop setup directl
 
 Enter your username and password, or choose **Sign in with pairing**. On a signed-in client, open **Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
 
-Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions.
+Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions and revokes external agent tokens.
 
 Desktop also asks whether to enable local tools. Chat only creates a login session. Enabling tools enrolls this computer under the signed-in account and associates the session with the device. The Harness can identify where a request came from even when the Project runs on another device.
+
+## Connect an external assistant
+
+Sign in and open **Settings → Advanced → External agents** to [download the JAgent Skill, pair an assistant or revoke access](external-agents.md). Pair each assistant separately. Access survives sign-out. A password change, password reset or account deactivation revokes access for all assistants.
 
 ## Manage the running Harness
 
@@ -90,7 +95,7 @@ jagent-server users revoke --user alice
 jagent-server users enable --user alice
 ```
 
-Reset clears the password, all login sessions and pending approvals. Approve a new sign-in for that user so they can choose a new password. Enrolled devices and the local automation credential have separate lifetimes. Revoke lost devices in **My Devices**. Revoking a user blocks access for the entire account, including its devices. Enabling it restores access to existing data.
+Reset clears the password, login sessions, external agent tokens and pending approvals. Approve a new sign-in for that user so they can choose a new password. Enrolled devices and the local automation credential have separate lifetimes. Revoke lost devices in **My Devices**. Revoking a user blocks access for the entire account, including its devices. Enabling it restores access to existing data.
 
 ## HTTP and HTTPS
 

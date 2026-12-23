@@ -23,7 +23,7 @@
 | Ask JAgent to configure models or manage Console resources | [JAgent management](guides/configuration.md#ask-jagent-to-configure-jagentharness) | Chat |
 | Manage Skill files and MCP servers | [Skills and MCP](guides/skills-and-mcp.md) · [中文](guides/skills-and-mcp.zh-CN.md) | Settings → Skills & MCP |
 | Talk to an Agent from Feishu | [Feishu connection](guides/feishu.md) | Settings → Channels |
-| Delegate from another AI assistant without the UI | [External Agent access](guides/external-agents.md) | Chat |
+| Connect Codex or another assistant | [External Agent access](guides/external-agents.md) · [中文](guides/external-agents.zh-CN.md) | Settings → Advanced → External agents |
 
 ## Deploy or extend
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Go Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Windows 上使用 `bash` 需要安装 Git for Windows。安装了 ripgrep 时，`find` 和 `grep` 会调用它，控制台会显示当前搜索引擎。
+在有 Node.js 20（20.19 及以上）或 Node.js 22.12+ 的机器上运行 Project 工具。Runner 主动连接 Go Harness，注册 `read`、`ls`、`find`、`grep`、`write`、`edit`、`bash` 七个工具。Windows 上使用 `bash` 需要安装 Git for Windows。ripgrep 的自动安装方式见[搜索工具](#搜索工具)。
 
 对于 [Agent 选中的 Skill](../../docs/guides/skills-and-mcp.zh-CN.md)，`AgentRunner` 会在本次运行期间校验并准备文件。本地工具通过 `context.skillsDirectory` 访问目录。Bash 可执行 `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`。设备需要安装解释器和依赖，结果应写入工作区，Skill 临时目录会在运行结束后清理。
 
@@ -23,7 +23,17 @@ jagent runner --server https://harness.example.com
 
 升级命令行 Runner 时，等当前任务完成后停止 Runner，运行 `npm install --global jagent@latest`。用 `jagent version` 确认版本，再按原来的方式启动。桌面版内置的 Runner 随桌面应用一起升级。
 
-在离线环境中，将 `<version>` 替换为实际版本号，使用 `npm install --global /path/to/jagent-<version>.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
+在离线环境中，将 `<version>` 替换为实际版本号，使用 `npm install --global --offline /path/to/jagent-<version>.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
+
+## 搜索工具
+
+npm 安装时会检查 ripgrep（`rg`）。命令行和桌面端在启动本地工具时也会检查，因此跳过 npm 安装脚本后仍可自动安装。若明确设置了 `JAGENT_RG_PATH`，Runner 会使用指定的绝对路径。否则先查找 `PATH`，再检查当前用户的 `~/.jagent-runner/bin` 缓存。
+
+未找到时，Runner 会从 `registry.npmjs.org` 下载适配当前平台的固定版本 [VS Code ripgrep](https://github.com/microsoft/vscode-ripgrep) 软件包，先用 [ripgrep.json](src/coding/ripgrep.json) 中的 SHA-512 摘要校验压缩包，再用 `tar` 仅提取可执行文件，验证版本后写入缓存。程序不会修改应用目录或系统 `PATH`。下载或解压失败时会记录警告，继续使用 Node.js 搜索，下次启动时重试。
+
+离线环境可在安装和运行时设置 `JAGENT_RG_DOWNLOAD=0`。npm 离线安装也会跳过下载。手动设置的 `JAGENT_RG_PATH` 必须指向可用的可执行文件。
+
+聊天中每次 `grep` 和 `find` 的搜索结果会显示 **ripgrep (rg)** 或 **Node.js fallback**。在 **Settings → My Devices** 的设备详情中可查看启动时选用的引擎。ripgrep 遵循仓库的忽略规则，Node.js 实现跳过固定的目录。
 
 ## 通过 SSH 连接
 
@@ -61,6 +71,8 @@ Project 执行期间，Runner 会继续轮询取消请求、新任务和读取�
 桌面版和命令行 Runner 都声明了 `knowledge-transfer` 能力。可以告诉 JAgent 通过设备上的 ZIP 文件或目录[导入或导出记忆和 Skill](../../docs/guides/knowledge.md#share-memory-and-skills)。Runner 使用本地用户的权限读写文件。自定义 Runner 仅在需要此文件访问权限时启用该能力。
 
 ## 接入自己的工具
+
+`codingEnvironment()` 同步使用已安装的搜索工具。若需与命令行相同的 ripgrep 自动安装流程，可调用 `await prepareCodingEnvironment()`。
 
 调用 `AgentRunner.create` 时传入 Harness 地址、已登录的用户 ID 和设备工具。首次连接用 `enroll()` 注册设备，再调用 `serve()` 接收任务。[SDK 示例](README.md#embed-your-own-tools)
 

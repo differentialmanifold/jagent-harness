@@ -1,8 +1,17 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { readFileSync } from 'node:fs'
+import { zipSync } from 'fflate'
 import { fileURLToPath, urlToHttpOptions } from 'node:url'
 import pkg from './package.json' with { type: 'json' }
 import { buildRevision } from '../scripts/lib/build-info.mts'
+
+// Both desktop and web ship the same credential-free integration files.
+const skill = zipSync(Object.fromEntries(
+  ['SKILL.md', 'scripts/jagent.mts', 'references/api.md'].map(path => [
+    'jagent/' + path, readFileSync(new URL('../skills/jagent/' + path, import.meta.url))
+  ])
+))
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'JAGENT_')
@@ -14,6 +23,7 @@ export default defineConfig(({ mode }) => {
     host: apiUrl.host, port: Number(apiUrl.port || (apiUrl.protocol === 'https:' ? 443 : 80)) }
   const proxy = { '/api': { target } }
   return {
+    define: { __JAGENT_SKILL_ZIP__: JSON.stringify('data:application/zip;base64,' + Buffer.from(skill).toString('base64')) },
     plugins: [vue(), {
       name: 'console-build-info',
       apply: 'build',

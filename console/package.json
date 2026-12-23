@@ -26,6 +26,7 @@
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.20.8",
     "@types/qrcode": "^1.5.6",
+    "fflate": "^0.8.4",
     "typescript": "~5.9.3",
     "vue-tsc": "^3.4.1"
   }

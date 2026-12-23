@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12+. The Runner connects outbound to the Go Harness and registers seven tools: `read`, `ls`, `find`, `grep`, `write`, `edit` and `bash`. Windows requires Git for Windows to use `bash`. If ripgrep is available, `find` and `grep` use it. The Console shows the selected search backend.
+Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12+. The Runner connects outbound to the Go Harness and registers seven tools: `read`, `ls`, `find`, `grep`, `write`, `edit` and `bash`. Windows requires Git for Windows to use `bash`. See [Search tools](#search-tools) for automatic ripgrep setup.
 
 For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. The host must provide the interpreter and dependencies. Write results to the workspace because the Skill directory is temporary.
 
@@ -23,7 +23,17 @@ On first launch, enter the terminal code in **Settings → My Devices → Add de
 
 To upgrade the CLI Runner, let active jobs finish, stop the Runner and run `npm install --global jagent@latest`. Check `jagent version` and restart with your usual command. To upgrade the Runner built into Desktop, update the Desktop app.
 
-For offline use, replace `<version>` with the supplied version and run `npm install --global /path/to/jagent-<version>.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
+For offline use, replace `<version>` with the supplied version and run `npm install --global --offline /path/to/jagent-<version>.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
+
+## Search tools
+
+The npm installer checks for ripgrep (`rg`). The CLI and Desktop check again when starting local tools, including when npm skipped install scripts. The Runner uses an explicit absolute `JAGENT_RG_PATH` if configured. Otherwise it checks `PATH`, then its per-user cache under `~/.jagent-runner/bin`.
+
+If missing, the Runner downloads the pinned [VS Code ripgrep](https://github.com/microsoft/vscode-ripgrep) package for this platform from `registry.npmjs.org`. It checks the archive against the SHA-512 digest in [ripgrep.json](src/coding/ripgrep.json), extracts only the executable with `tar` and checks its version before caching it. The binary stays outside the app and the system `PATH`. A failed download or extraction logs a warning and leaves Node.js search available. Startup retries when the binary is still missing.
+
+For offline use, set `JAGENT_RG_DOWNLOAD=0` during installation and at runtime. An npm offline install also skips the download. An explicitly configured `JAGENT_RG_PATH` must point to a working executable.
+
+In Chat, each completed `grep` or `find` result reports **ripgrep (rg)** or **Node.js fallback**. Check device details under **Settings → My Devices** for the engine selected at startup. Ripgrep honors repository ignore files. The fallback skips a fixed set of directories.
 
 ## Connect through SSH
 
@@ -61,6 +71,8 @@ For an interrupted job, inspect its history and local effects before stopping th
 The Desktop and CLI Runner advertise `knowledge-transfer`. Ask JAgent to [share memory and Skills](../../docs/guides/knowledge.md#share-memory-and-skills) using a ZIP file or a directory on the device. The Runner reads or writes these files with the local user’s permissions. Only enable this capability on a custom Runner if it should have this filesystem access.
 
 ## Embed your own tools
+
+`codingEnvironment()` uses installed search tools synchronously. Use `await prepareCodingEnvironment()` for the same automatic ripgrep setup as the CLI.
 
 The package exports a typed SDK. Supply the tools available on the device. Add `workspaces` only if Projects choose a local directory.
 

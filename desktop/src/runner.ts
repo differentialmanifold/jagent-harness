@@ -1,4 +1,4 @@
-import { AgentRunner, codingEnvironment } from 'jagent'
+import { AgentRunner, prepareCodingEnvironment } from 'jagent'
 
 export interface StartRunner {
   server: string
@@ -17,7 +17,7 @@ let stopping = false
 
 async function start(options: StartRunner) {
   instance = await AgentRunner.create({
-    ...codingEnvironment(),
+    ...await prepareCodingEnvironment(),
     ...options,
     description: 'Desktop Coding Runner with local file, search and shell tools.',
     idleDisconnectSeconds: 0,

@@ -112,7 +112,8 @@
         <ModelsPanel v-if="activeItem === 'system-models'" ref="activePanelRef" @changed="$emit('changed')" />
         <DevicesPanel v-else-if="activeItem === 'system-devices'" />
         <LoginSessionsPanel v-else-if="activeItem === 'system-sessions'" />
-        <section v-else-if="setting && activeResource !== 'agent-rules'" class="agent-settings">
+        <ExternalAgentsPanel v-else-if="activeItem === 'external-agents'" />
+        <section v-else-if="setting && activeResource !== 'agent-rules'" class="agent-settings" :class="{ 'internal-settings': activeItem === 'internal' }">
           <slot :item="activeItem" />
         </section>
         <section v-else-if="activeItem === 'general'" class="project-general">
@@ -175,6 +176,7 @@ import McpPanel from './McpPanel.vue'
 import ModelsPanel from './ModelsPanel.vue'
 import DevicesPanel from './DevicesPanel.vue'
 import LoginSessionsPanel from './LoginSessionsPanel.vue'
+import ExternalAgentsPanel from './ExternalAgentsPanel.vue'
 
 const props = defineProps({
   agentName: { type: String, default: '' },
@@ -203,7 +205,8 @@ const settingsGroups = computed(() => [
   ] },
   { id: 'advanced', title: 'Advanced', items: [
     { key: 'agents', label: 'Agents', icon: UserFilled, hint: 'JAgent creates and reuses Agents when a task needs a separate role.' },
-    { key: 'internal', label: 'Internal chats', icon: ChatDotRound, hint: 'Inspect context recovery, learning reviews and dreaming.' },
+    { key: 'internal', label: 'Internal chats', icon: ChatDotRound, hint: 'Read reviews, dreams and context recovery chats by Agent.' },
+    { key: 'external-agents', label: 'External agents', icon: Connection, hint: 'Connect an assistant such as Codex to JAgent.' },
     { key: 'global-agent-rules', label: 'Project defaults', icon: Document, hint: 'Shared instructions for all Projects.' },
     { key: 'agent-global-agent-rules', label: 'Agent defaults', icon: Document, hint: 'Shared instructions for JAgent and its colleagues.' },
   ] },
@@ -315,6 +318,7 @@ defineExpose({ beforeLeave: confirmDiscard })
 <style scoped>
 .system-settings .configuration-sidebar { grid-template-rows: auto minmax(0, 1fr); }
 .agent-settings, .project-general { height: 100%; overflow: auto; padding: 20px; overflow-wrap: anywhere; }
+.internal-settings { padding: 0; }
 .project-general h3 { margin-top: 0; }
 .project-general p { line-height: 1.6; }
 </style>

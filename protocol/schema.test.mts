@@ -82,6 +82,10 @@ test('only enrolled devices can execute jobs', () => {
  assert.deepEqual(api.paths['/admin/users'].post.security, [{ operator: [] }])
  for (const action of ['register', 'login']) assert.deepEqual(api.paths['/access/' + action].post.security, [])
  assert.deepEqual(api.paths['/access/password'].post.security, [{ browserSession: [] }])
+ for (const [path, method] of [['/access/tokens', 'get'], ['/access/tokens/{id}', 'delete']]) {
+  assert.deepEqual(Object.keys(api.paths[path]), [method])
+  assert.deepEqual(api.paths[path][method].security, [{ browserSession: [] }])
+ }
  const validate = validator('protocol#/definitions/RunnerInfo')
  const device = JSON.parse(readFileSync(new URL('./fixtures/runner-registration.json', import.meta.url), 'utf8'))
  assert.equal(validate({ ...device, tools: [] }), false)
