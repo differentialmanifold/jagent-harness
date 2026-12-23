@@ -1,18 +1,12 @@
 <template>
   <div class="access-root">
     <div v-if="insecure" class="transport-notice" role="status">HTTP sends credentials and messages unencrypted. Use HTTPS for remote access.</div>
-    <WorkspaceApp v-if="ready" :key="user?.userId" />
+    <WorkspaceApp v-if="userId" :key="userId" />
     <main v-else class="access-welcome">
       <section>
         <strong>JAgentHarness</strong>
         <p class="address">{{ origin }}</p>
         <h1 v-if="checking">Connecting…</h1>
-        <template v-else-if="user">
-          <h1>Add a password</h1>
-          <p>Choose a password to sign in without pairing next time.</p>
-          <PasswordForm :user="user" @saved="enter" />
-          <el-button text @click="enter">Skip for now</el-button>
-        </template>
         <template v-else-if="registering">
           <h1>Create account</h1>
           <PasswordForm @saved="registered" @cancel="registering = false" />
@@ -45,16 +39,16 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, provide, ref } from 'vue'
-import { accessStatus, post, type Account } from './api/access.ts'
+import { accessStatus, post } from './api/access.ts'
 import { errorText } from './api/http.ts'
 import PasswordForm from './components/PasswordForm.vue'
 import { setStorageUser } from './utils/storage.ts'
 
 const desktop = new URLSearchParams(location.search).get('desktop')
 const origin = location.origin
-const checking = ref(true), ready = ref(false), busy = ref(false), insecure = ref(false)
+const checking = ref(true), busy = ref(false), insecure = ref(false)
 const registrationEnabled = ref(false), registering = ref(false)
-const user = ref<Account>(), originDeviceId = ref('')
+const userId = ref(''), originDeviceId = ref('')
 const username = ref(''), password = ref(''), error = ref('')
 type Challenge = { code: string; claim: string }
 type Approval = { approved: boolean; name: string; userId: string }
@@ -63,28 +57,26 @@ provide('originDeviceId', originDeviceId)
 let timer: ReturnType<typeof setTimeout>
 let disposed = false
 
-function enter() {
-  if (!user.value) return
-  if (desktop === 'login') { location.hash = 'signed-in'; return }
-  setStorageUser(user.value.userId)
-  ready.value = true
-  timer = setTimeout(refresh, 3000)
-}
-async function refresh(offerSetup = false) {
+async function refresh() {
   try {
     const status = await accessStatus()
     if (disposed) return
     registrationEnabled.value = status.registrationEnabled
     insecure.value = status.insecure && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     originDeviceId.value = status.originDeviceId || ''
-    user.value = status.user
     if (!status.user) {
-      ready.value = false
+      userId.value = ''
       if (desktop === 'workspace') location.hash = 'signed-out'
-    } else if (!offerSetup || !status.user.canSetup) enter()
+    } else if (desktop === 'login') {
+      location.hash = 'signed-in'
+    } else {
+      userId.value = status.user.userId
+      setStorageUser(userId.value)
+      timer = setTimeout(refresh, 3000)
+    }
   } catch (e) {
-    if (desktop === 'workspace' && !ready.value) location.hash = 'signed-out'
-    else if (ready.value && !disposed) timer = setTimeout(refresh, 3000)
+    if (desktop === 'workspace' && !userId.value) location.hash = 'signed-out'
+    else if (userId.value && !disposed) timer = setTimeout(refresh, 3000)
     else error.value = errorText(e)
   } finally { checking.value = false }
 }
@@ -122,8 +114,9 @@ async function finish() {
   busy.value = true
   try {
     await post('pairings/finish', { purpose: 'LOGIN', claim: pair.value!.claim, userId: owner.value!.userId })
+    checking.value = true
     cancel()
-    await refresh(true)
+    await refresh()
   } catch (e) { cancel(); error.value = errorText(e) } finally { busy.value = false }
 }
 async function login() {

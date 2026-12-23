@@ -20,7 +20,7 @@ A new account has its own JAgent and no devices. Desktop can [enable local tools
 | Sign in on another client without entering a password | **Sign in with pairing** on the new client | Signed-in client, **Settings → Login Sessions → Pair another client** |
 | Run tools from the CLI | Terminal running `jagent runner` | Signed-in client, **Settings → My Devices → Add device** |
 
-A server-approved session can add a password later in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
+Confirming a paired sign-in opens the Console or continues Desktop setup directly. There is no registration or password prompt. A server-approved session can optionally add a password in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
 
 ## Sign in on another client
 

@@ -8,7 +8,7 @@
 
 Desktop Runner 在身份目录下的 `sources/current` 中只保留一份 Harness 和配套 Console 源码。启动或重连时会检查版本摘要，等正在执行的任务结束后再替换源码。下载失败时保留上次的副本。同步成功后，Runner 会清理旧的哈希目录。原来使用这些目录的 Project 请通过 JAgent 获取的 `sourceWorkspace` 路径重新打开。
 
-Runner 自身的 TypeScript 代码保存在 npm 安装包的 `src/` 目录中，JAgent 可以通过 `runnerSourceWorkspace` 找到它。Runner 通过 npm 单独升级。
+Runner 自身的 TypeScript 代码保存在 npm 安装包的 `src/` 目录中，JAgent 可以通过 `runnerSourceWorkspace` 找到它。
 
 ## 安装与启动
 
@@ -20,6 +20,8 @@ jagent runner --server https://harness.example.com
 ```
 
 首次启动时，在已登录的控制台中打开 **Settings → My Devices → Add device**，输入终端配对码并核对工具。确认后，在终端核对账号并输入 `yes`。设备使用本地生成的凭据重连。
+
+升级命令行 Runner 时，等当前任务完成后停止 Runner，运行 `npm install --global jagent@latest`。用 `jagent version` 确认版本，再按原来的方式启动。桌面版内置的 Runner 随桌面应用一起升级。
 
 在离线环境中，将 `<version>` 替换为实际版本号，使用 `npm install --global /path/to/jagent-<version>.tgz` 安装同一个命令。发布包中包含运行时依赖。从源码构建 tarball 时，在 `sdk/node` 下运行 `npm ci` 和 `npm pack`。本地默认地址可直接运行 `jagent runner`。Runner 默认在终端运行。用 `npm uninstall --global jagent` 卸载命令。
 
@@ -56,7 +58,7 @@ Project 执行期间，Runner 会继续轮询取消请求、新任务和读取�
 
 遇到中断的任务，先检查历史和本地执行结果，再停止 Runner 并用 `jagent recover --session <id>` 恢复。[派发与恢复协议](../../protocol/README.md)
 
-桌面版和命令行 Runner 都声明了 `knowledge-transfer` 能力。可以告诉 JAgent 在指定设备路径[导入或导出记忆和 Skill](../../docs/guides/knowledge.md#share-memory-and-skills)。Runner 使用本地用户的权限读写文件。自定义 Runner 仅在需要此文件访问权限时启用该能力。
+桌面版和命令行 Runner 都声明了 `knowledge-transfer` 能力。可以告诉 JAgent 通过设备上的 ZIP 文件或目录[导入或导出记忆和 Skill](../../docs/guides/knowledge.md#share-memory-and-skills)。Runner 使用本地用户的权限读写文件。自定义 Runner 仅在需要此文件访问权限时启用该能力。
 
 ## 接入自己的工具
 

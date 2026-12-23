@@ -123,6 +123,12 @@ async function connect(profile: Profile) {
 }
 
 async function launch() {
+  const icon = join(import.meta.dirname, 'jagent.png')
+  if (process.platform === 'darwin') {
+    if (!app.isPackaged) app.dock?.setIcon(icon)
+  } else {
+    app.on('browser-window-created', (_, window) => window.setIcon(icon))
+  }
   setup = new BrowserWindow({
     width: 510, height: 430, resizable: false, title: 'JAgentHarness', show: false,
     webPreferences: { preload: join(import.meta.dirname, 'setup.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },

@@ -68,6 +68,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
     const password = 'some testing password'
     const signIn = async (enable: boolean, method: 'pair' | 'password' | 'register' = 'password') => {
       const setup = await app!.firstWindow()
+      assert.equal(await setup.locator('header img').evaluate(img => (img as HTMLImageElement).naturalWidth), 512)
       await app!.evaluate(({ dialog }, answer) => {
         dialog.showMessageBox = async () => ({ response: answer, checkboxChecked: false })
       }, enable ? 1 : 0)
@@ -82,10 +83,6 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await promisify(execFile)(resolve(binary!), ['--server', server, '--admin-token-file',
           join(dir, 'operator.token'), 'users', 'approve', code, '--yes'], { cwd: dir })
         await login.getByRole('button', { name: 'Confirm sign-in' }).click()
-        await login.getByLabel('Username').fill('tester')
-        await login.getByLabel('New password').fill(password)
-        await login.getByLabel('Confirm password').fill(password)
-        await login.getByRole('button', { name: 'Save password' }).click()
       } else if (method === 'register') {
         await login.getByRole('button', { name: 'Create account' }).click()
         await login.getByLabel('Username').fill('new-account')
@@ -105,6 +102,9 @@ test('Desktop supports pairing, local tools, session management and self-registr
     const page = app.windows().find(w => w !== setup) || await app.waitForEvent('window', { timeout: 15000 })
       .catch(async error => { throw new Error(error.message + ': ' + await setup.locator('output').textContent()) })
     await page.locator('.app-shell').waitFor({ timeout: 10000 })
+    const local = await page.evaluate(async () => (await (await fetch('/api/v1/access/status')).json()).user)
+    assert.equal(local.userId, 'local')
+    assert.equal(local.hasPassword, false)
     const result = await page.evaluate(async workspacePath => {
       const request = async (path: string, body?: object) => {
         const response = await fetch('/api/v1/' + path, body && {
@@ -141,6 +141,16 @@ test('Desktop supports pairing, local tools, session management and self-registr
     await project.locator('textarea.composer-input').fill('Read check.txt again')
     await project.getByRole('button', { name: 'Send message' }).click()
     await project.locator('.message.assistant').filter({ hasText: 'updated by desktop' }).first().waitFor({ timeout: 8000 })
+    // Password sign-in stays optional and is configured only from Settings.
+    await page.getByText('Settings', { exact: true }).first().click()
+    await page.getByRole('button', { name: 'Login Sessions' }).click()
+    await page.getByRole('button', { name: 'Set password' }).click()
+    const form = page.getByRole('dialog', { name: 'Account password' })
+    await form.getByLabel('Username').fill('tester')
+    await form.getByLabel('New password').fill(password)
+    await form.getByLabel('Confirm password').fill(password)
+    await form.getByRole('button', { name: 'Save password' }).click()
+    await page.getByRole('button', { name: 'Change password' }).waitFor()
     const exit = app.waitForEvent('close', { timeout: 10000 })
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.isVisible())!.close())
     await exit

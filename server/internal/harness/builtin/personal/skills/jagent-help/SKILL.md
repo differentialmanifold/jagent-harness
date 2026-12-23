@@ -60,7 +60,7 @@ For orientation questions, inspect the relevant directories or documentation unt
 
 ## Share learned knowledge
 
-On a direct user request, describe `knowledge` and execute `knowledge.export` or `knowledge.import` with the user’s path on an online device. The default scope includes shared wiki files, Dream insights and JAgent’s available custom Skills. Choose `skills` to share methods alone or `memory` for memory alone. Export to a new or empty folder. Import skips existing wiki paths, Skill names and nonempty insights. Report the path and counts. Warn that shared files can contain private information. Never paste the files into chat or execute imported scripts as part of a transfer.
+On a direct user request, describe `knowledge` and execute `knowledge.export` or `knowledge.import` with the user’s path on an online device. The default scope includes shared wiki files, Dream insights and JAgent’s available custom Skills. Choose `skills` to share methods alone or `memory` for memory alone. Prefer a new `jagent-export.zip` in the requested directory. For unpacked files, choose a new or empty folder. Import accepts ZIPs, export folders, one Skill or a collection of directories containing `SKILL.md`. Import skips existing wiki paths, Skill names and nonempty insights. Report the path and counts. Warn that shared files can contain private information. Never paste the files into chat or execute imported scripts as part of a transfer.
 
 ## Install a Skill in the right place
 

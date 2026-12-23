@@ -78,7 +78,7 @@ func TestBackgroundModelStreamsUseIdleLimit(t *testing.T) {
 				}
 				args := `{"action":"none"}`
 				if name == "submit_dream" {
-					args = `{"insights":"Test assumptions."}`
+					args = `{"insights":[]}`
 				}
 				call := model.Call{ID: "test", Type: "function", Function: model.Function{Name: name, Arguments: args}}
 				fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", jsonString(obj{"choices": []obj{{"delta": obj{"tool_calls": []model.Call{call}}}}}))

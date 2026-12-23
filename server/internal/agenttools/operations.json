@@ -894,18 +894,18 @@
   } ],
   "knowledge" : [ {
     "operation": "knowledge.export",
-    "description": "On explicit request, export the account wiki, Dream insights and JAgent's custom Skills to a new or empty directory on an online device. Files go directly to the Runner. Choose skills to share methods without private memory.",
+    "description": "On explicit user request, export the wiki, Dream insights and JAgent's custom Skills directly to an online device. Prefer a new .zip file. Use a new or empty folder for unpacked files. Choose skills to share methods without private memory.",
     "argumentsSchema": {
       "type": "object", "required": ["path"], "additionalProperties": false,
       "properties": {
-        "path": {"type": "string", "description": "Absolute device directory or ~/path."},
+        "path": {"type": "string", "description": "Absolute device path or ~/path. Use a .zip suffix for a ZIP archive."},
         "deviceId": {"type": "string", "description": "Defaults to the originating device, then JAgent's assigned device."},
         "scope": {"type": "string", "enum": ["all", "memory", "skills"], "description": "Defaults to all."}
       }
     }
   }, {
     "operation": "knowledge.import",
-    "description": "On explicit request, import a knowledge directory from an online device. Also accepts a memory/ or skills/ subdirectory, one Markdown file or a Skill directory containing SKILL.md. Existing wiki paths, Skill names and Dream insights are preserved. Importing never executes scripts.",
+    "description": "On explicit user request, import a ZIP or folder directly from an online device. Accepts JAgent exports, one Skill with SKILL.md, a collection of Skill folders, memory/ or a Markdown file. Use scope skills for Skills alone. Existing knowledge is preserved. No script is executed.",
     "argumentsSchema": {
       "type": "object", "required": ["path"], "additionalProperties": false,
       "properties": {

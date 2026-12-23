@@ -7,7 +7,7 @@
     <div v-if="user" class="sessions-actions">
       <el-button type="primary" @click="pairing = true">Pair another client</el-button>
       <el-button v-if="user.hasPassword || user.canSetup" @click="editing = true">{{ user.hasPassword ? 'Change password' : 'Set password' }}</el-button>
-      <p v-else>To set a password, sign in using a code approved by your Harness operator.</p>
+      <p v-else-if="user.userId !== 'local'">To set a password, sign in using a code approved by your Harness operator.</p>
     </div>
     <PairingDialog v-if="pairing" purpose="LOGIN" @close="pairing = false" @approved="ElMessage.success('Approved. Confirm the account on the new client.')" />
     <el-dialog v-if="user" v-model="editing" title="Account password" width="min(420px, 94vw)" destroy-on-close>

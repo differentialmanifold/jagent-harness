@@ -29,6 +29,8 @@ npm run package --prefix desktop
 
 The host platform's app directory appears under `desktop/target/`. Keep its files together. Packaging includes Electron, the compiled Console and the SDK with its dependencies. The build does not configure release signing or notarization.
 
+The [JAgent icon](assets/jagent.svg) has matching exports in `desktop/assets`. The packager uses `jagent.icns` on macOS and `jagent.ico` on Windows. Desktop uses `jagent.png` for the connection screen and window icons on Linux and Windows.
+
 ## Sign in and choose local tools
 
 Enter the Harness address. Choose **Create account** to register and sign in immediately, or [sign in with your password or a pairing code](../docs/guides/access.md). When prompted, choose how to use this computer.

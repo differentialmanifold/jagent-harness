@@ -14,7 +14,7 @@
 - **Skill files** 提供文件树，可创建和编辑 `skills/<name>/SKILL.md` 及配套文件，导入 ZIP，或导出该 Agent 的自定义文件。内置 Skill 只读。也可以让 Agent 通过 `skills save` 保存已验证的方法。
 - **MCP servers** 可添加私有服务、填写简短的 `description`、测试连接并限制可用工具。用户也可以要求 Agent 通过 `mcp add` 注册新地址。凭据和已有服务的变更请在控制台管理，避免把密钥发到聊天中。
 
-要分享包含脚本和参考文件的自定义 Skill，可以直接告诉 JAgent：“只把你的 Skill 导出到 `~/Documents/shared-methods`。” 将目录复制到另一台设备后，告诉 JAgent：“从 `~/Documents/shared-methods` 导入 Skill。” 也可以单独导入一个含 `SKILL.md` 的目录。已有同名 Skill 会整组跳过。详见[分享记忆和 Skill](knowledge.md#share-memory-and-skills)。
+要分享包含脚本和参考文件的自定义 Skill，可以直接告诉 JAgent：“只把你的 Skill 导出到 `~/Documents/shared-methods.zip`。” 将 ZIP 文件复制到另一台设备后，告诉 JAgent：“从 `~/Documents/shared-methods.zip` 导入 Skill。” 也可以导入含 `SKILL.md` 的单个 Skill 目录，或包含多个 Skill 子目录的文件夹。已有同名 Skill 会整组跳过。详见[分享记忆和 Skill](knowledge.md#share-memory-and-skills)。
 
 Agent 根据配置中的名称、说明和依赖做选择。可用 `mcp list` 查看已缓存且允许直接调用的 eager 工具说明。这些临时信息不会写入系统提示词。规划和列出工具时都不会连接 MCP 服务或加载 Skill 正文。Agent 可用 `skills read` 查阅和维护文件，只有 Project 能激活关联工具。
 

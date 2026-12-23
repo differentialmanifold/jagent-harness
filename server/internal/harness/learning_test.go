@@ -23,7 +23,10 @@ const (
 	reviewSkill   = "skills/review-skill/SKILL.md"
 )
 
-func reviewReply(op obj) string { return jsonString(op) }
+func reviewReply(op obj) string {
+	op["futureUse"] = "During deployments, check the active environment to avoid changing the wrong one."
+	return jsonString(op)
+}
 
 type reviewFixture struct {
 	db     *sql.DB
@@ -311,6 +314,20 @@ func TestReviewRejectsUnsupportedOperations(t *testing.T) {
 	}
 }
 
+func TestReviewSkipsEditsWithoutFutureUse(t *testing.T) {
+	for _, op := range []obj{
+		{"action": "memory.add", "category": "fact", "content": "The directory was listed."},
+		{"action": "skills.save", "path": "skills/list/SKILL.md", "content": "Run ls.", "futureUse": "  "},
+	} {
+		op["evidenceRef"], op["reason"] = 1, "The command succeeded."
+		f := newReviewFixture(t, "Keep this.", "", jsonString(op))
+		answer, err := f.review(t, f.evidence(obj{"messageId": reviewMessage, "sessionId": reviewSession, "role": "tool", "status": "SUCCEEDED", "content": "file.txt"}))
+		if err != nil || answer != "No durable change needed." || f.changes(t) != 0 || f.profile(t).Revision != 3 {
+			t.Errorf("routine %v: %q, %v", op["action"], answer, err)
+		}
+	}
+}
+
 func TestReviewRequiresEvidence(t *testing.T) {
 	baseMemory := "Keep this.\n\n[fact] old span"
 	cases := []struct {
@@ -392,7 +409,7 @@ func TestReviewEnforcesSkillPaths(t *testing.T) {
 }
 
 func TestReviewerWikiKeywordsAndUndo(t *testing.T) {
-	f := newReviewFixture(t, "Old project context.", "", reviewReply(obj{"action": "memory.add", "category": "lesson", "content": "Run the verification probe.", "keywords": []string{"telemetry"}, "reason": "Verified during deployment", "evidenceRef": 1}))
+	f := newReviewFixture(t, "Old project context.", "", reviewReply(obj{"action": "memory.add", "category": "lesson", "content": "The telemetry gateway shares staging and production credentials. Verify the active environment before deploying.", "keywords": []string{"telemetry"}, "reason": "Verified during deployment", "evidenceRef": 1}))
 	if _, err := f.review(t, f.defaultEvidence()); err != nil {
 		t.Fatal(err)
 	}

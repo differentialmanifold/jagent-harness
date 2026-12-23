@@ -179,9 +179,25 @@ test(
           })
         } else reply = { role: 'assistant', content: 'Ready to resume.' }
       }
-      if (last.role === 'user' && ['knowledge.export', 'knowledge.import'].includes(last.content)) {
+      if (last.role === 'user' && ['knowledge.export', 'export-zip', 'import-zip'].includes(last.content)) {
         reply = toolCall('transfer', 'harness', {
-          action: 'execute', operation: last.content, arguments: { path: join(dir, 'shared') },
+          action: 'execute', operation: last.content === 'import-zip' ? 'knowledge.import' : 'knowledge.export',
+          arguments: { path: join(dir, last.content.endsWith('-zip') ? 'shared.zip' : 'shared') },
+        })
+      } else if (last.content === 'knowledge.import') {
+        reply = toolCall('open_transfer', 'projects', { action: 'open', workspacePath: dir, projectName: 'Check before import' })
+      } else if (last.tool_call_id === 'open_transfer') {
+        reply = toolCall('inspect_transfer', 'projects', { action: 'send', sessionId: JSON.parse(last.content).sessionId, text: 'Check the import directory' })
+      } else if (last.tool_call_id === 'inspect_transfer') {
+        reply = { role: 'assistant', content: 'Checking the directory.' }
+      } else if (last.content === 'Check the import directory') {
+        reply = toolCall('list_transfer', 'ls', { path: 'shared' })
+      } else if (last.tool_call_id === 'list_transfer') {
+        assert.match(last.content, /skills/)
+        reply = { role: 'assistant', content: 'Import directory verified.' }
+      } else if (last.role === 'user' && String(last.content).includes('Import directory verified.')) {
+        reply = toolCall('transfer', 'harness', {
+          action: 'execute', operation: 'knowledge.import', arguments: { path: join(dir, 'shared') },
         })
       } else if (last.tool_call_id === 'transfer') {
         reply = { role: 'assistant', content: last.content }
@@ -510,7 +526,8 @@ test(
       const chat = chatBase + '/' + (await api(chatBase, { title: operation })).sessionId
       await api(chat, { text: operation, messageId: operation.replace('.', '_') })
       const row = await until(async () => {
-        const message = (await api(chat)).messages.find((m: WireRow) => m.source === 'USER')
+        const source = operation === 'knowledge.import' ? 'PROJECT' : 'USER'
+        const message = (await api(chat)).messages.find((m: WireRow) => m.source === source)
         assert.notEqual(message?.status, 'FAILED', message?.error)
         return message?.status === 'DONE' && message
       })
@@ -519,6 +536,12 @@ test(
     const exported = await transfer('knowledge.export')
     assert.equal(exported.deviceId, runner.deviceId)
     assert.equal(exported.exported, 3)
+    const archive = await transfer('export-zip')
+    assert.equal(archive.exported, 3)
+    assert.equal((await readFile(archive.path)).readUInt32LE(), 0x04034b50)
+    const reimport = await transfer('import-zip')
+    assert.equal(reimport.imported, 0)
+    assert.equal(reimport.skipped, 3)
     const exportedSkill = join(dir, 'shared', 'skills', 'check')
     assert.match(await readFile(join(exportedSkill, 'scripts/verify.sh'), 'utf8'), /SCRIPT-BODY-ONLY/)
     await writeFile(join(exportedSkill, 'data/value.txt'), 'never overwrite existing Skills')

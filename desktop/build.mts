@@ -21,6 +21,7 @@ rmSync(dist, { recursive: true, force: true })
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc'], { stdio: 'inherit' })
 cpSync(join(ui, 'dist'), join(dist, 'console'), { recursive: true })
 cpSync('src/setup.html', join(dist, 'setup.html'))
+cpSync('assets/jagent.png', join(dist, 'jagent.png'))
 
 if (process.argv.includes('--package')) {
   // Stage only built assets and the SDK's self-contained npm distribution.
@@ -34,6 +35,7 @@ if (process.argv.includes('--package')) {
   const paths = await packager({
     // Keep the SDK source path readable by the Runner's external shell tools.
     dir: dist, out: resolve('target'), overwrite: true, prune: false, asar: false,
+    icon: resolve('assets/jagent'),
     download: { checksums },
     electronVersion: pkg.devDependencies.electron, appBundleId: 'com.jagentharness.desktop',
   })
