@@ -21,6 +21,7 @@ import (
 func TestNightlyWikiLifecycle(t *testing.T) {
 	const insights = "Verify a change against an independent observation."
 	const fact = "The staging observatory uses an optical clock."
+	const old = "Ran the calibration script on staging."
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Messages []model.Message
@@ -34,12 +35,15 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 			t.Error("unexpected dream context")
 			return
 		}
-		var input struct{ WikiEntries []wiki.Entry }
-		if err := json.Unmarshal([]byte(messageText(q.Messages[1])), &input); err != nil || len(input.WikiEntries) != 1 || !strings.Contains(input.WikiEntries[0].Content, fact) {
+		var input struct {
+			WikiEntries      []wiki.Entry
+			PreviousInsights string
+		}
+		if err := json.Unmarshal([]byte(messageText(q.Messages[1])), &input); err != nil || input.PreviousInsights != old || len(input.WikiEntries) != 1 || !strings.Contains(input.WikiEntries[0].Content, fact) {
 			t.Error("incorrect wiki scope")
 			return
 		}
-		args := obj{"insights": insights, "entries": []obj{{"id": input.WikiEntries[0].ID, "reason": "Group by instrument", "topic": "Calibration", "keywords": []string{"stargazer", "optics"}}}}
+		args := obj{"insights": []string{insights}, "entries": []obj{{"id": input.WikiEntries[0].ID, "reason": "Group by instrument", "topic": "Calibration", "keywords": []string{"stargazer", "optics"}}}}
 		reply := model.Message{Role: "assistant", Calls: []model.Call{{ID: "dream", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(args)}}}}
 		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply}}})
 	}))
@@ -58,6 +62,9 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
 		return wiki.Put(ctx, tx, "other", wiki.Entry{Agent: primaryAgentID, ID: "private", Path: "private.md", Content: "private details"})
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.db.Exec("UPDATE harness_dreams SET insights=$2 WHERE owner=$1", owner, old); err != nil {
 		t.Fatal(err)
 	}
 	due := time.Now().Add(25 * time.Hour)
@@ -95,7 +102,7 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 	}
 	for _, agent := range []string{primaryAgentID, ""} {
 		_, prompt, _, err := f.s.projectPrompt(ctx, owner, job{Agent: agent})
-		if err != nil || strings.Contains(prompt, fact) || !strings.Contains(prompt, insights) {
+		if err != nil || strings.Contains(prompt, fact) || strings.Contains(prompt, old) || !strings.Contains(prompt, insights) {
 			t.Fatalf("incorrect system prompt for %q: %v", agent, err)
 		}
 	}
@@ -129,10 +136,36 @@ func TestNightlyWikiLifecycle(t *testing.T) {
 
 func TestDreamValidation(t *testing.T) {
 	docs := []wiki.Entry{{ID: "known"}}
-	for _, arguments := range []string{`{}`, `{"insights":null}`, `{"insights":"test","entries":[{"id":"other","topic":"test","keywords":[]}]}`, `{"insights":"x","extra":true}`} {
+	for _, arguments := range []string{
+		`{}`, `{"insights":null}`, `{"insights":"test"}`, `{"insights":[{}]}`,
+		`{"insights":[],"entries":[{"id":"other","reason":"test"}]}`,
+		`{"insights":[],"extra":true}`,
+		jsonString(obj{"insights": []string{strings.Repeat("字", insightLimit-1), "a"}}),
+	} {
 		msg := model.Message{Calls: []model.Call{{Function: model.Function{Name: dreamTool.Name, Arguments: arguments}}}}
 		if _, err := parseDream(msg, docs); err == nil {
 			t.Errorf("accepted invalid dream %s", arguments)
+		}
+	}
+}
+
+func TestDreamUsesSelectedInsights(t *testing.T) {
+	const rule = "Check for a completed action before retrying after a timeout."
+	const preference = "The user prefers concise explanations in Chinese."
+	atLimit := strings.Repeat("字", insightLimit)
+	for _, tc := range []struct {
+		submitted []string
+		want      string
+	}{
+		{[]string{}, ""},
+		{[]string{preference}, preference},
+		{[]string{" " + rule, "", preference, rule, "two\nlines"}, rule + "\n" + preference},
+		{[]string{atLimit}, atLimit},
+	} {
+		msg := model.Message{Calls: []model.Call{{Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": tc.submitted})}}}}
+		result, err := parseDream(msg, nil)
+		if err != nil || result.Insights != tc.want {
+			t.Errorf("injected memory = %q, want %q, err %v", result.Insights, tc.want, err)
 		}
 	}
 }
@@ -165,14 +198,14 @@ func TestDreamSynthesizesWholeLongEntry(t *testing.T) {
 		if strings.Contains(part.Content, marker) {
 			insights = "Final guidance"
 		}
-		reply := model.Message{Role: "assistant", Calls: []model.Call{{ID: "dream", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": insights})}}}}
+		reply := model.Message{Role: "assistant", Calls: []model.Call{{ID: "dream", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": []string{insights}})}}}}
 		json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": reply}}})
 	}))
 	client := model.Client{Config: model.Config{BaseURL: provider.URL, Model: "test", Window: 1800, Attempts: 1}, HTTP: provider.Client()}
 	doc := wiki.Entry{ID: "long", Agent: primaryAgentID, Content: strings.Repeat("核对。", 2500) + marker}
 	batch, result, err := synthesize(t.Context(), client, "", []wiki.Entry{doc}, "Curate")
 	provider.Close()
-	if err != nil || requests < 2 || text.String() != doc.Content || len(batch) != 1 || *result.Insights != "Final guidance" {
+	if err != nil || requests < 2 || text.String() != doc.Content || len(batch) != 1 || result.Insights != "Final guidance" {
 		t.Fatalf("incomplete synthesis (%d requests, %v)", requests, err)
 	}
 }
@@ -206,7 +239,7 @@ func TestDreamConsolidationWithConcurrentEditor(t *testing.T) {
 					return
 				}
 				changes := []obj{{"id": "old", "reason": "The latest observation corrects the calibration.", "content": "The optic needs blue calibration.", "wikiPath": "Atlas/calibration.md"}, {"id": "new", "reason": "The corrected file includes the new observation.", "remove": true}}
-				msg := model.Message{Role: "assistant", Calls: []model.Call{{ID: "tool", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": principle, "entries": changes})}}}}
+				msg := model.Message{Role: "assistant", Calls: []model.Call{{ID: "tool", Type: "function", Function: model.Function{Name: dreamTool.Name, Arguments: jsonString(obj{"insights": []string{principle}, "entries": changes})}}}}
 				json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": msg}}})
 			}))
 			defer provider.Close()

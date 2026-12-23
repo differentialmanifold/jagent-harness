@@ -2,14 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
   <title>JAgentHarness</title>
   <style>
     * { box-sizing: border-box }
     body { margin: 0; background: #f6f8fb; color: #1d2939; font: 14px/1.5 system-ui, sans-serif }
     main { padding: 32px 38px }
-    header { display: flex; align-items: center; gap: 10px; font-weight: 650 }
-    header span { background: #245eca; color: white; border-radius: 9px; padding: 5px 8px; font: bold 16px/22px monospace }
+    header { display: flex; align-items: center; gap: 6px; margin-left: -4px; font-weight: 650 }
     h1 { margin: 22px 0 6px; font-size: 24px; letter-spacing: -.6px }
     p { margin: 0 0 20px; color: #475467 }
     label { font-weight: 600 }
@@ -25,7 +24,7 @@
 </head>
 <body>
   <main>
-    <header><span>&gt;_</span> JAgentHarness</header>
+    <header><img src="jagent.png" width="42" height="42" alt=""> JAgentHarness</header>
     <h1>Connect to JAgent</h1>
     <p>Enter your Harness address to continue.</p>
     <form id="login">

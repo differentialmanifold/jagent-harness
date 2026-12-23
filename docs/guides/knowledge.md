@@ -18,13 +18,17 @@ To organize a file, choose **New file** or **Edit**, enter a relative path such 
 
 Ask JAgent in **Chat**. For example, try one of these requests.
 
-> Export your memory and Skills to `~/Documents/jagent-export` on this computer.
+> Export your memory and Skills to `~/Documents/jagent-export.zip` on this computer.
 
-> Export only your Skills to `~/Documents/shared-methods` on my Mac.
+> Export only your Skills to `~/Documents/shared-methods.zip` on my Mac.
 
-> Import the knowledge from `/home/sam/jagent-export` on my Linux device.
+> Import the Skills from `/home/sam/shared-methods.zip` on my Linux device.
 
-Use an absolute path or `~/` on an online [Runner](../../sdk/node/README.md). Desktop defaults to the device that sent the message. Web chat uses JAgent’s assigned device. Name a different device when needed. The destination must be new or empty. The Runner transfers files directly with the Harness. Chat receives a path and counts.
+> Import all Skills from `~/Downloads/my-tools`.
+
+Use an absolute path or `~/` on an online [Runner](../../sdk/node/README.md). Desktop defaults to the device that sent the message. Web chat uses JAgent’s assigned device. Name a different device when needed. JAgent can finish your request after a Project checks the directory. The Runner transfers files directly with the Harness. Chat receives a path and counts.
+
+Use a new `.zip` file for easy sharing, or specify a new or empty folder for unpacked files. Both formats contain the same files.
 
 | File or directory | Contents |
 | --- | --- |
@@ -33,9 +37,23 @@ Use an absolute path or `~/` on an online [Runner](../../sdk/node/README.md). De
 | `insights.md` | Shared Dream insights, when available |
 | `skills/<name>/` | JAgent’s available custom Skills, including `SKILL.md`, scripts and references |
 
-You can transfer just memory or just Skills. Review the folder before sharing it. Memory can include private preferences and facts, and scripts may contain sensitive text. Built-in Skills, other Agents’ private Skills, conversations, model credentials and MCP configuration are excluded.
+Review the contents before sharing. Memory can include private preferences and facts, and scripts may contain sensitive text. Built-in Skills, other Agents’ private Skills, conversations, model credentials and MCP configuration are excluded.
 
-To share, copy the folder to the recipient’s device. They can import the whole folder, just its `memory/` or `skills/` directory, one Markdown file, or one Skill directory containing `SKILL.md`. Use the whole folder to preserve the wiki’s topics and keywords. New wiki entries are searchable immediately. Existing wiki paths, nonempty Dream insights and entire Skills with an existing name are skipped. Validation errors roll back the import. Review unfamiliar Skills before using them. Importing runs no scripts.
+Copy the ZIP or folder to the recipient’s device and ask JAgent to import it. You can select memory or Skills alone. A complete export preserves wiki topics and keywords. JAgent also accepts a `memory/` directory or a single Markdown file.
+
+**Standard Skill folders work without an export.** Point JAgent at a single Skill or the parent of several Skills. Each Skill needs a `SKILL.md` file. Scripts and references keep their relative paths. For example, the following folder imports two Skills. You can also zip it. If `SKILL.md` sits at the ZIP root, the Runner uses the archive filename without `.zip` as the Skill name.
+
+```text
+my-tools/
+  db-query/
+    SKILL.md
+    scripts/query.py
+  pdf-docs/
+    SKILL.md
+    references/guide.md
+```
+
+Existing wiki paths, nonempty Dream insights and entire Skills with an existing name are skipped. New wiki entries are searchable immediately. Validation errors roll back the import. Review unfamiliar Skills before using them. Importing runs no scripts.
 
 A transfer supports up to 2,048 UTF-8 files and 32 MiB of text. The encoded import must also fit the [Harness request size limit](../../server/README.md#runtime-settings). Use smaller groups if needed. Symbolic links and binary files are rejected.
 
@@ -63,8 +81,8 @@ With learning enabled, the Harness queues one automatic Review when a conversati
 Suppose you ask for an export and spend several exchanges clarifying the requirements. After JAgent delivers the report, Review traces the final reply and execution evidence back to the original goal. It can consult exchanges since the last resolved Review in this chat, or from the beginning if none has resolved. If the history exceeds the context budget, Review gets the first exchange and the most recent ones. These excerpts provide context only.
 
 - **Unresolved** means the goal or outcome is unclear, or work remains. Review saves nothing.
-- **No change** means the request was resolved without a new lesson. A one-time November export might need no lasting record.
-- **Saved** means Review found a durable lesson in resolved work. For example, “Always use CSV” can support a preference after the export succeeds. Review may make one wiki or Skill edit backed by a citation from the current execution.
+- **No change** is the default for completed work. Routine commands, successful checks, one-time choices and known information stay in the conversation.
+- **Saved** means Review cited evidence and identified a future decision the lesson would change. It can make one edit for a lasting preference, a recurring constraint or correction that prevents a costly mistake, or a verified, non-obvious method worth reusing. “Export this report as CSV” is a one-time choice. “Always use CSV for our invoices” can justify a wiki preference.
 
 Only **Saved** and **No change** move the history boundary to the reply reviewed. An unresolved task stays in context for the next review without triggering a retry on its own. Review evaluates the goal, outcome and lesson in one model call. It can retry an invalid submission once. Open **Settings → Advanced → Internal chats** to inspect the decision or any failure. **Review latest reply** also works for ordinary chat. To save a preference immediately, ask JAgent to remember it.
 
@@ -80,7 +98,9 @@ BM25 ranks words, keywords, paths and topics. Exact keywords take priority, incl
 
 By default, JAgent opens a dedicated **Dreaming** session at 03:00 in the server timezone. Dream reviews new files first, followed by changed files and older material. It reads related files together to consolidate duplicates, incorporate new evidence, correct errors and remove obsolete content. Each edit has an audit trail. A version check protects files changed while Dream was reading them.
 
-Dream also maintains up to 1,200 characters of injected memory. It selects transferable principles that can guide decisions across unrelated sessions. Project details belong in the searchable wiki. The Harness includes these principles in the system prompt for all personal Agents and Project sessions in the account.
+**Injected memory** appears in the system prompt of every personal Agent and Project in the account. Dream weighs new and previous insights as it reviews the wiki. It keeps principles and lasting user preferences that would materially improve future decisions even without the original context. Injected memory can be empty and has a limit of 1,200 characters.
+
+For example, a single explicit request to “Always use metric units” can justify a standing preference. Project facts stay in the searchable wiki, and reusable procedures belong in Skills.
 
 ## Scheduled tasks
 

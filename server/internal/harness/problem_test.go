@@ -132,7 +132,7 @@ func TestReviewAfterExecutionAcrossClarification(t *testing.T) {
 				len(data.Evidence) != 3 || data.Evidence[1]["toolName"] != "schedules" || data.Evidence[1]["status"] != "SUCCEEDED" {
 				t.Errorf("incorrect follow-up evidence %v", data)
 			}
-			args = obj{"action": "memory.add", "category": "preference", "content": "CSV exports", "evidenceRef": request["evidenceRef"], "reason": "Explicit preference"}
+			args = obj{"action": "memory.add", "category": "preference", "content": "CSV exports", "evidenceRef": request["evidenceRef"], "reason": "Explicit preference", "futureUse": "Default future exports to CSV to avoid asking for the format again."}
 			if attempts.Add(1) == 1 {
 				close(reviewStarted)
 				select {

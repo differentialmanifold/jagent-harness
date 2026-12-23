@@ -14,7 +14,7 @@ Open **Settings → Skills & MCP**.
 - **Skill files** opens the file tree. Create `skills/<name>/SKILL.md` and its supporting files, import a ZIP or export the Agent’s own files. Built-in files are read-only. You can also ask the Agent to save a verified method using `skills save`.
 - **MCP servers** lets you configure a private server, add a short `description`, test connectivity and restrict the tools it provides. An Agent can register a new endpoint on request with `mcp add`. Manage credentials and changes to existing servers in the Console. Never paste credentials into chat.
 
-To share custom Skills with scripts and references, ask JAgent to “Export only your Skills to `~/Documents/shared-methods`.” See [Share memory and Skills](knowledge.md#share-memory-and-skills) for import instructions and limits.
+To share custom Skills with scripts and references, ask JAgent to “Export only your Skills to `~/Documents/shared-methods.zip`.” See [Share memory and Skills](knowledge.md#share-memory-and-skills) for import instructions and limits.
 
 The Agent plans from configured names, descriptions and dependencies. It can use `mcp list` to see any cached descriptions of allowed eager tools. These temporary details stay out of the system prompt. Neither planning nor listing contacts MCP servers or loads Skill bodies. The Agent can inspect a file for maintenance with `skills read`. Only a Project can activate its linked tools.
 

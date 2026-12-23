@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>JAgent</title>
+  <defs>
+    <linearGradient id="tile" x1=".25" y1="0" x2=".7" y2="1">
+      <stop stop-color="#378aff"/>
+      <stop offset=".55" stop-color="#1c5be9"/>
+      <stop offset="1" stop-color="#2531b6"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#88c8ff"/>
+      <stop offset=".5" stop-color="#205dec"/>
+      <stop offset="1" stop-color="#1c2598"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tile)" stroke="url(#rim)" stroke-width="6"
+        d="M389 103h246c98 0 147 0 195 26a159 159 0 0 1 65 65c26 48 26 97 26 195v246c0 98 0 147-26 195a159 159 0 0 1-65 65c-48 26-97 26-195 26H389c-98 0-147 0-195-26a159 159 0 0 1-65-65c-26-48-26-97-26-195V389c0-98 0-147 26-195a159 159 0 0 1 65-65c48-26 97-26 195-26Z"/>
+  <path fill="none" stroke="#fff" stroke-width="124" stroke-linecap="round"
+        d="M653 496v85c0 96-67 155-163 155-78 0-140-32-174-91"/>
+  <rect x="281" y="371" width="116" height="147" rx="58" fill="#fff"/>
+  <path fill="#87ffe5" d="M641 218q12-34 24 0c12 41 29 58 70 70q34 12 0 24c-41 12-58 29-70 70q-12 34-24 0c-12-41-29-58-70-70q-34-12 0-24c41-12 58-29 70-70Z"/>
+</svg>

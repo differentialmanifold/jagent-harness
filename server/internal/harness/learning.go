@@ -128,13 +128,16 @@ Start at the final reply and work backward through the execution evidence. The m
 Compare the results with the full goal. Prior exchanges are context only. Cite only numbered execution evidence.
 An explanation may satisfy a question by itself. For actions, look for confirmation in tool results, Project reports or user feedback. A claim of success alone is insufficient.
 Choose unresolved for a clarification, progress update, blocked or failed job, or uncertain outcome. Explain what is missing. Never learn from unresolved work.
-For resolved requests, choose none for routine, one-off or already known results. Otherwise cite a numbered evidence item and give a reason for one durable preference, fact or verified reusable method. Save facts at descriptive Markdown paths in the account wiki with significant keywords. Never store credentials.`
+For resolved requests default to none. Routine operations, standard commands, successful checks, one-off choices, run details, generic advice and existing knowledge need no record.
+Make at most one change. Require evidence of an explicit lasting preference, a recurring constraint or correction that prevents a costly mistake, or a verified non-obvious method that solves a recurring problem. A successful action alone proves none of these. Never infer a standing preference from a single choice. Cite the evidence and state in futureUse exactly when a different decision would be made and why it matters. If unsure, choose none.
+Keep only the reusable lesson. Use descriptive wiki paths and keywords for facts and preferences, Skills for methods. Never store credentials.`
 
 var submitReviewTool = model.Tool{
 	Name: "submit_review", Description: "Choose unresolved for incomplete or uncertain work, none for resolved work with no durable lesson, or one evidence-backed edit for resolved work.",
 	Parameters: obj{"type": "object", "required": []string{"action"}, "additionalProperties": false, "properties": obj{
 		"action":      obj{"type": "string", "enum": []string{"unresolved", "none", "memory.add", "memory.edit", "memory.remove", "skills.save", "skills.patch"}},
-		"reason":      obj{"type": "string", "description": "Why the request remains unresolved or why a change will help in future work."},
+		"reason":      obj{"type": "string", "description": "Why the request remains unresolved or what the cited evidence establishes."},
+		"futureUse":   obj{"type": "string", "description": "Required for edits. Name a likely future situation, the decision this changes and the mistake or repeated effort it prevents."},
 		"evidenceRef": obj{"type": "integer", "minimum": 1, "description": "Number of a supplied evidence item supporting this change."},
 		"keywords":    obj{"type": "array", "maxItems": 16, "items": obj{"type": "string", "maxLength": 64}, "description": "Significant terms or aliases for this wiki entry."},
 		"id":          obj{"type": "string", "description": "For a wiki edit or removal, use the ID of the supplied wiki file."},
@@ -185,6 +188,10 @@ func reviewOperation(reply model.Message, e *reviewEvidence) (obj, error) {
 			return nil, invalid("Review may only patch a previously read skill or create a new manifest")
 		}
 		op["path"] = path
+	}
+	// A resolved task without a concrete future use needs no edit or retry.
+	if strings.TrimSpace(str(op, "futureUse")) == "" {
+		return obj{"action": "none"}, nil
 	}
 	op["revision"] = e.Revision
 	return op, nil

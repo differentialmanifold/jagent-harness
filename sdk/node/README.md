@@ -8,7 +8,7 @@ For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentR
 
 The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to JAgent.
 
-The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. JAgent sees this path as `runnerSourceWorkspace`. Upgrade the Runner separately with npm.
+The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. JAgent sees this path as `runnerSourceWorkspace`.
 
 ## Install and connect
 
@@ -20,6 +20,8 @@ jagent runner --server https://harness.example.com
 ```
 
 On first launch, enter the terminal code in **Settings → My Devices → Add device** in a signed-in Console. Review the tools and approve. Check the account in the terminal and type `yes`. The device then reconnects with its own locally generated credential.
+
+To upgrade the CLI Runner, let active jobs finish, stop the Runner and run `npm install --global jagent@latest`. Check `jagent version` and restart with your usual command. To upgrade the Runner built into Desktop, update the Desktop app.
 
 For offline use, replace `<version>` with the supplied version and run `npm install --global /path/to/jagent-<version>.tgz`. It includes its runtime dependencies. To produce it from a checkout, run `npm ci` and `npm pack` in `sdk/node`. For the default local Harness use `jagent runner`. The Runner starts headless. Use `npm uninstall --global jagent` to remove the CLI.
 
@@ -56,7 +58,7 @@ The Runner polls for cancellations, new work and read requests while Projects ru
 
 For an interrupted job, inspect its history and local effects before stopping the Runner and using `jagent recover --session <id>`. [Dispatch and recovery](../../protocol/README.md)
 
-The Desktop and CLI Runner advertise `knowledge-transfer`. Ask JAgent to [share memory and Skills](../../docs/guides/knowledge.md#share-memory-and-skills) at a device path. The Runner reads or writes these files with the local user’s permissions. Only enable this capability on a custom Runner if it should have this filesystem access.
+The Desktop and CLI Runner advertise `knowledge-transfer`. Ask JAgent to [share memory and Skills](../../docs/guides/knowledge.md#share-memory-and-skills) using a ZIP file or a directory on the device. The Runner reads or writes these files with the local user’s permissions. Only enable this capability on a custom Runner if it should have this filesystem access.
 
 ## Embed your own tools
 

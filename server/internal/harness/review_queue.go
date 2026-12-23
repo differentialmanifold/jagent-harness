@@ -16,11 +16,11 @@ import (
 
 const reviewSource = "KNOWLEDGE_REVIEW"
 
-// Keep callbacks with their user request until it has a reply ready for Review.
+// Project callbacks need their originating user request even when Review is off.
 func linkWork(ctx context.Context, tx *sql.Tx, owner, session, parent, member string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO harness_work_links(owner,session,member,root)
- SELECT $1,$2,$4,p.root FROM harness_problems p WHERE p.owner=$1 AND p.session=$2 AND p.answered_run=''
- AND p.root=COALESCE((SELECT root FROM harness_work_links WHERE owner=$1 AND session=$2 AND member=$3),$3)
+ SELECT $1,$2,$4,i.run FROM harness_inbox i WHERE i.owner=$1 AND i.session=$2 AND i.source IN ('USER','FEISHU')
+ AND i.run=COALESCE((SELECT root FROM harness_work_links WHERE owner=$1 AND session=$2 AND member=$3),$3)
  ON CONFLICT(owner,session,member) DO UPDATE SET root=excluded.root`, owner, session, parent, member)
 	return err
 }

@@ -1,6 +1,6 @@
 {
   "name": "jagent",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Node.js Coding Runner and local tool SDK for JAgentHarness",
   "license": "MIT",
   "repository": {
@@ -41,17 +41,20 @@
   "dependencies": {
     "diff": "^8.0.2",
     "minimatch": "^11.0.9",
-    "yauzl": "^3.4.0"
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "@types/node": "~20.19.43",
     "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "typescript": "~5.9.3"
   },
   "bundleDependencies": [
     "diff",
     "minimatch",
-    "yauzl"
+    "yauzl",
+    "yazl"
   ],
   "homepage": "https://github.com/differentialmanifold/jagent-harness"
 }

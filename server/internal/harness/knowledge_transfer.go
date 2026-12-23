@@ -18,17 +18,29 @@ type memoryTags struct {
 	Keywords []string `json:"keywords"`
 }
 
+// Only JAgent can resume a user-requested transfer after a Project reports back.
+// Resolve the original request and device from the Harness, never the report.
+func transferOrigin(ctx context.Context, db reader, owner string, j job) (receipt, error) {
+	origin, err := scanReceipt(db.QueryRowContext(ctx, `SELECT u.body,u.status,u.answer,u.error
+ FROM harness_inbox i JOIN harness_inbox u ON u.owner=i.owner AND u.session=i.session AND u.agent=i.agent
+ AND u.run=CASE WHEN i.source='PROJECT' THEN
+   (SELECT root FROM harness_work_links WHERE owner=i.owner AND session=i.session AND member=i.run)
+ ELSE i.run END
+ WHERE i.owner=$1 AND i.run=$2 AND i.session=$3 AND i.agent=$4 AND i.status='RUNNING'
+ AND i.source IN ('USER','FEISHU','PROJECT') AND u.source IN ('USER','FEISHU') AND u.status IN ('RUNNING','DONE')`,
+		owner, j.Request.Run, j.Request.Session, primaryAgentID))
+	if err == sql.ErrNoRows {
+		return receipt{}, invalid("Knowledge transfers require a user request in this chat")
+	}
+	return origin, err
+}
+
 // File bodies travel only between the account's Harness and the selected
 // device. Return a small, explicit summary to the conversation.
 func (s *Server) transferKnowledge(ctx context.Context, owner string, j job, name string, args obj) (any, error) {
-	var direct bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_inbox
- WHERE owner=$1 AND run=$2 AND session=$3 AND source IN ('USER','FEISHU') AND status='RUNNING')`,
-		owner, j.Request.Run, j.Request.Session).Scan(&direct); err != nil {
+	origin, err := transferOrigin(ctx, s.db, owner, j)
+	if err != nil {
 		return nil, err
-	}
-	if !direct {
-		return nil, invalid("Request the transfer directly in Chat")
 	}
 	p, err := getProfile(ctx, s.db, owner, primaryAgentID)
 	if err != nil {
@@ -36,7 +48,7 @@ func (s *Server) transferKnowledge(ctx context.Context, owner string, j job, nam
 	}
 	path := str(args, "path")
 	if strings.TrimSpace(path) == "" || len(path) > 2048 {
-		return nil, invalid("Specify a directory on the device")
+		return nil, invalid("Specify a path on the device")
 	}
 	scope := cmp.Or(str(args, "scope"), "all")
 	importing := name == "knowledge.import"
@@ -48,7 +60,7 @@ func (s *Server) transferKnowledge(ctx context.Context, owner string, j job, nam
 	if scope != "skills" && !policy.Allows("memory", memory) || scope != "memory" && !policy.Allows("skills", skills) {
 		return nil, invalid("Requested memory or Skill action is disabled")
 	}
-	id := cmp.Or(str(args, "deviceId"), j.OriginDevice, p.Device)
+	id := cmp.Or(str(args, "deviceId"), origin.OriginDevice, p.Device)
 	if id == "" {
 		return nil, invalid("Choose an online device for the transfer")
 	}

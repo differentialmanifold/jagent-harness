@@ -1,12 +1,63 @@
 package harness
 
 import (
+	"database/sql"
 	"maps"
 	"strings"
 	"testing"
 
+	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 	"github.com/differentialmanifold/jagent-harness/server/internal/wiki"
 )
+
+func TestTransferOrigin(t *testing.T) {
+	for _, learning := range []string{"true", "false"} {
+		t.Run("learning="+learning, func(t *testing.T) {
+			t.Setenv("JAGENT_PERSONAL_LEARNING_ENABLED", learning)
+			ctx := t.Context()
+			db, _ := replicaDB(t)
+			err := store.Transaction(ctx, db, func(tx *sql.Tx) error {
+				const owner, chat = "local", "chat"
+				check := func(run, source, parent, device string, allowed bool) {
+					t.Helper()
+					r := receipt{ID: run, Run: run, Session: chat, Agent: primaryAgentID, Source: source, Parent: parent, OriginDevice: device}
+					if err := enqueue(ctx, tx, owner, r); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := tx.Exec("UPDATE harness_inbox SET status='RUNNING' WHERE id=$1", run); err != nil {
+						t.Fatal(err)
+					}
+					j := job{Agent: primaryAgentID, Request: submission{Session: chat, Run: run}}
+					origin, err := transferOrigin(ctx, tx, owner, j)
+					if (err == nil) != allowed || allowed && origin.OriginDevice != "laptop" {
+						t.Fatalf("%s: origin %v, error %v", run, origin, err)
+					}
+					if _, err := tx.Exec("UPDATE harness_inbox SET status='DONE' WHERE id=$1", run); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := transferOrigin(ctx, tx, owner, j); err == nil {
+						t.Fatal("transfer after run finished")
+					}
+				}
+				check("request", "USER", "", "laptop", true)
+				if err := linkWork(ctx, tx, owner, chat, "request", "project"); err != nil {
+					return err
+				}
+				check("callback", "PROJECT", "project", "", true)
+				check("unlinked", "PROJECT", "unknown", "", false)
+				check("peer", "AGENT_REPLY", "project", "", false)
+				check("timer", "CHECK", "project", "", false)
+				check("schedule", "SCHEDULED", "", "", false)
+				check("scheduled-project", "PROJECT", "schedule", "", false)
+				check("external", "FEISHU", "", "laptop", true)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 func TestKnowledgeTransfer(t *testing.T) {
 	ctx := t.Context()

@@ -36,7 +36,7 @@ The built-in `local` account requires no registration. Choose **Sign in with pai
 jagent-server users approve H974-HAMK
 ```
 
-Use the launcher’s printed command for a custom port or token file. From a checkout the executable is `./server/bin/jagent-server`. From an extracted release use `./jagent-server`. Check the account and request type, type `yes` and choose **Confirm sign-in** on the client. Add a password for future logins or select **Skip for now**.
+Use the launcher’s printed command for a custom port or token file. From a checkout the executable is `./server/bin/jagent-server`. From an extracted release use `./jagent-server`. Check the account and request type, type `yes` and choose **Confirm sign-in** on the client. This signs you in directly. The `local` account needs no username or password.
 
 ## Give JAgent its first job
 

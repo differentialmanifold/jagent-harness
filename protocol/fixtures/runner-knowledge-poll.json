@@ -3,7 +3,7 @@
     "requestId": "req_export",
     "action": "export",
     "scope": "skills",
-    "path": "~/shared-methods",
+    "path": "~/shared-methods.zip",
     "files": {
       "skills/check/SKILL.md": "# Check\nRun scripts/check.sh.",
       "skills/check/scripts/check.sh": "echo checked\n"
