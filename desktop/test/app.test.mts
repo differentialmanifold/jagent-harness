@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { parseEnv, promisify } from 'node:util'
 import { _electron } from 'playwright-core'
 
@@ -21,8 +22,16 @@ test('Desktop supports pairing, local tools, session management and self-registr
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
-      const last = JSON.parse(Buffer.concat(chunks).toString()).messages.at(-1)
-      const message = last.role === 'tool'
+      const { messages, tools } = JSON.parse(Buffer.concat(chunks).toString())
+      const last = messages.at(-1)
+      const review = tools?.some((tool: { function: { name: string } }) => tool.function.name === 'submit_review')
+      const message = review
+        ? { role: 'assistant', content: null, tool_calls: [
+          { id: 'review', type: 'function', function: { name: 'submit_review', arguments: '{"action":"none"}' } },
+        ] }
+        : last.content === 'A question for review'
+        ? { role: 'assistant', content: 'An answer for review' }
+        : last.role === 'tool'
         ? { role: 'assistant', content: 'Result: ' + last.content }
         : { role: 'assistant', content: null, tool_calls: [
           { id: 'check', type: 'function', function: { name: 'read', arguments: '{"path":"check.txt"}' } },
@@ -115,17 +124,19 @@ test('Desktop supports pairing, local tools, session management and self-registr
       }
       const { defaultDeviceId } = await request('personal/defaults')
       const runners = await request('devices')
-      const { runnerSourceWorkspace } = await request('devices/' + defaultDeviceId)
+      const { runnerSourceWorkspace, toolDiagnostics } = await request('devices/' + defaultDeviceId)
       const { sessionId } = await request('sessions', { title: 'Desktop', deviceId: defaultDeviceId, workspacePath })
       const response = await fetch('/api/v1/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ sessionId, stream: true, messages: [{ role: 'user', content: 'read check.txt' }] }),
       })
-      return { defaultDeviceId, runners, runnerSourceWorkspace, stream: await response.text(), cookie: document.cookie, node: typeof process }
+      return { defaultDeviceId, runners, runnerSourceWorkspace, toolDiagnostics, stream: await response.text(), cookie: document.cookie, node: typeof process }
     }, dir)
     assert.equal(result.runners.length, 1)
     assert.equal(result.defaultDeviceId, result.runners[0].deviceId)
     assert.equal(result.runners[0].online, true)
+    assert.match(result.toolDiagnostics.grep, /^(ripgrep \(|Node.js fallback)/)
+    assert.equal(result.toolDiagnostics.find, result.toolDiagnostics.grep)
     assert.match(await readFile(join(result.runnerSourceWorkspace, 'runner.ts'), 'utf8'), /class AgentRunner/)
     assert.match(result.stream, /event: response/)
     assert.match(result.stream, /read by desktop/)
@@ -193,6 +204,38 @@ test('Desktop supports pairing, local tools, session management and self-registr
         assert.match(account.userId, /^user_/)
         assert.equal(account.hasPassword, true)
         assert.deepEqual(await registered.evaluate(async () => (await fetch('/api/v1/devices')).json()), [])
+        await registered.locator('.app-tabs').getByRole('button', { name: 'Settings' }).click()
+        await registered.getByRole('button', { name: 'External agents' }).click()
+        const empty = registered.getByText('No assistants have access.')
+        await empty.waitFor()
+        assert.equal(await registered.getByRole('button', { name: 'Generate token' }).count(), 0)
+
+        const skill = async (...args: string[]) => {
+          const script = fileURLToPath(new URL('../../skills/jagent/scripts/jagent.mts', import.meta.url))
+          const { stdout } = await promisify(execFile)(process.execPath, [script, ...args], {
+            env: { ...process.env, JAGENT_SERVER_URL: server, JAGENT_USER_TOKEN: '', JAGENT_SKILL_HOME: join(dir, 'assistant') }
+          })
+          return JSON.parse(stdout)
+        }
+        const { code } = await skill('pair', '--name', 'Paired assistant')
+        await registered.getByRole('button', { name: 'Pair assistant' }).click()
+        await registered.getByLabel('Pairing code').fill(code)
+        await registered.getByRole('button', { name: 'Review assistant' }).click()
+        await registered.getByText('Paired assistant', { exact: true }).waitFor()
+        await registered.getByRole('button', { name: 'Approve assistant' }).click()
+        const pending = registered.getByText(/Awaiting assistant/)
+        await pending.waitFor()
+        assert.equal((await skill('pair', '--finish', code)).userId, account.userId)
+        assert.equal((await skill('whoami')).userId, account.userId)
+        await pending.waitFor({ state: 'hidden' })
+        await registered.getByRole('button', { name: 'Login Sessions' }).click()
+        await registered.getByRole('button', { name: 'External agents' }).click()
+        await registered.getByText('Paired assistant', { exact: true }).waitFor()
+        await registered.getByText(/Access granted/).waitFor()
+        await registered.getByRole('button', { name: 'Revoke', exact: true }).click()
+        await registered.getByRole('button', { name: 'Revoke access', exact: true }).click()
+        await empty.waitFor()
+        await assert.rejects(skill('whoami'), /UNAUTHORIZED/)
         await app.close()
         app = undefined
         break
@@ -216,13 +259,38 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await ui.getByRole('button', { name: 'New chat' }).waitFor()
         assert.equal(await ui.locator('.app-tabs [aria-current]').innerText(), 'Chat')
         assert.equal(await ui.getByLabel('Agent', { exact: true }).count(), 0)
+        const composer = ui.locator('.personal-panel textarea.composer-input')
+        await composer.fill('A question for review')
+        await ui.locator('.personal-panel').getByRole('button', { name: 'Send message' }).click()
+        await ui.getByText('An answer for review', { exact: true }).first().waitFor()
+        await composer.fill('Unsent follow-up')
         await navigate('Tasks')
         await tab('Schedules')
         await ui.getByText('Dreaming', { exact: true }).first().waitFor()
         await navigate('Knowledge')
         await tab('Learning history')
+        await ui.getByRole('button', { name: 'Review latest reply' }).click()
+        await ui.getByText('Recent reviews', { exact: true }).click()
+        await ui.getByRole('button', { name: 'Open review chat' }).first().click()
+        const reviewDialog = ui.getByRole('dialog', { name: 'Learning review' })
+        await reviewDialog.locator('.message.assistant').filter({ hasText: 'No durable change needed.' }).first().waitFor()
+        assert.equal(await reviewDialog.locator('.composer').count(), 0)
+        await ui.keyboard.press('Escape')
+        await reviewDialog.waitFor({ state: 'hidden' })
         assert.equal(await ui.getByRole('tab', { name: /Skill/ }).count(), 0)
         await navigate('Settings')
+        await ui.getByRole('button', { name: 'External agents', exact: true }).click()
+        const archive = join(dir, 'jagent-skill.zip')
+        await app.evaluate(({ BrowserWindow }, path) => {
+          for (const window of BrowserWindow.getAllWindows()) {
+            window.webContents.session.once('will-download', (_, item) => item.setSavePath(path))
+          }
+        }, archive)
+        await ui.getByText('Download JAgent Skill', { exact: true }).click()
+        for (let i = 0; i < 50 && !await readFile(archive).catch(() => false); i++) await sleep(100)
+        const zip = await readFile(archive)
+        for (const entry of ['SKILL.md', 'references/api.md', 'scripts/jagent.mts'])
+          assert.ok(zip.includes('jagent/' + entry), entry)
         await ui.getByRole('button', { name: 'Skills & MCP' }).click()
         await ui.getByRole('button', { name: 'Skill files' }).click()
         await ui.getByText('playwright-cli', { exact: true }).first().waitFor()
@@ -250,6 +318,15 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await ui.locator('.agent-row').getByText('JAgent', { exact: true }).waitFor()
         await ui.getByRole('button', { name: 'Internal chats' }).click()
         await ui.getByRole('heading', { name: 'Internal chats' }).waitFor()
+        const internal = ui.getByRole('navigation', { name: 'Internal conversations' })
+        await internal.getByRole('heading', { name: 'JAgent' }).waitFor()
+        await internal.getByRole('button', { name: /A question for review/ }).click()
+        const transcript = ui.getByRole('region', { name: 'Internal chat transcript' })
+        await transcript.locator('.message.assistant').filter({ hasText: 'No durable change needed.' }).first().waitFor()
+        assert.equal(await transcript.locator('.composer').count(), 0)
+        assert.equal(await ui.locator('.app-tabs [aria-current]').innerText(), 'Settings')
+        await navigate('Chat')
+        assert.equal(await composer.inputValue(), 'Unsent follow-up')
         await ui.locator('.app-shell > header').getByText('Projects', { exact: true }).click()
         await ui.locator('.project-view-tabs').getByText('Configuration').click()
         const navigation = ui.locator('.project-workspace .configuration-navigation')

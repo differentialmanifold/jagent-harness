@@ -4,6 +4,10 @@
 
 Desktop bundles the shared Vue Console and the same Desktop Runner used by the CLI. Sign in to chat, then optionally enable local tools. The app connects directly to the Go Harness over HTTP(S).
 
+When local tools start, the Runner looks for ripgrep on the computer and tries a verified download if it is missing. Packaging leaves the binary out of the app. Chat-only mode skips this check. See [Search tools](../sdk/node/README.md#search-tools) for offline setup and diagnostics.
+
+Use **Settings → Advanced → External agents** to [download the JAgent Skill and connect another assistant](../docs/guides/external-agents.md).
+
 ## Run from a checkout
 
 Use Node.js 22.18+ and run these commands at the repository root. The first build installs dependencies and downloads Electron. On Windows, install Git for Windows for the Runner's shell tool.

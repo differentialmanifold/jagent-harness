@@ -126,7 +126,7 @@ In **Chat**, ask JAgent to “Send Sam the message ‘The build is ready’.” 
 
 Use **Settings → Personalization** to edit the current Agent or pause it. Renaming JAgent keeps its primary role. You can also ask it to change its own instructions, pause a colleague, or retire one. Retirement pauses the Agent and removes it from discovery. Its history remains available in **Settings → Advanced → Agents**. Open it and choose **Restore Agent** to resume.
 
-JAgent handles context recovery, learning reviews and Dream in separate conversations. Open **Settings → Advanced → Internal chats** while viewing JAgent to inspect them.
+Open **Settings → Advanced → Internal chats** to read a transcript alongside the conversation list. Chats are grouped by Agent and then by purpose (learning review, Dream or context recovery). Reviews appear under the Agent whose work was reviewed. Internal chats are read-only. Switch back to **Chat** to continue your conversation.
 
 - Use **…** beside a chat to rename or delete it. Deletion is blocked during an active Agent turn. It removes queued messages and detaches follow-ups; projects, memory and Skills remain. A later Feishu message creates a new chat.
 - Open **Settings → Runtime Context** to inspect the current model, available tools and discoverable Skills. Listed Skills have not necessarily been read by the model.

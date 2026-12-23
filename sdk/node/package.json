@@ -1,6 +1,6 @@
 {
   "name": "jagent",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Node.js Coding Runner and local tool SDK for JAgentHarness",
   "license": "MIT",
   "repository": {
@@ -24,11 +24,13 @@
   "files": [
     "dist",
     "src",
+    "install.mjs",
     "tsconfig.json",
     "README*.md",
     "LICENSE"
   ],
   "scripts": {
+    "postinstall": "node install.mjs",
     "build": "tsc",
     "test": "npm run build && npm run typecheck && node --test test/*.test.ts",
     "prepack": "npm run build",

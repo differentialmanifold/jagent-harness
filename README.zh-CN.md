@@ -72,7 +72,7 @@ flowchart TB
 | 记录偏好或安排定时检查 | [Wiki、Dream 与定时任务](docs/guides/knowledge.md) |
 | 让 JAgent 复用脚本或调用服务 | [Skills 与 MCP](docs/guides/skills-and-mcp.zh-CN.md) |
 | 请 JAgent 解释或配置当前系统 | [配置指南](docs/guides/configuration.md#ask-jagent-to-configure-jagentharness) |
-| 从其他 AI 助手委托任务 | [外部 Agent 接入](docs/guides/external-agents.md) |
+| 从其他 AI 助手委托任务 | [外部 Agent 接入](docs/guides/external-agents.zh-CN.md) |
 
 <details>
 <summary>直接在 Project 聊天时，Runner 如何执行工具</summary>

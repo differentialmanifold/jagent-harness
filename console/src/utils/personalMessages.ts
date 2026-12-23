@@ -18,6 +18,7 @@ function presentPersonalMessage(message: Message, inboxMessage: Metadata | undef
   const titles: Record<string, string> = {
     KNOWLEDGE_REVIEW: 'Learning review',
     WIKI_DREAM: 'Dreaming',
+    CONTEXT_REPAIR: 'Context recovery',
     SCHEDULED: 'Scheduled task',
     AGENT: `Message from ${sender}`,
     AGENT_REPLY: `Reply from ${sender}`,

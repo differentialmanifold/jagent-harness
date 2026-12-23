@@ -7,11 +7,13 @@ import { mkdtemp, rm, readFile, writeFile, mkdir, link, realpath, chmod } from '
 import { codingEnvironment, LocalWorkspaces } from '../dist/index.js'
 import { outputDirectory } from '../dist/capture.js'
 import { posixLoginShell } from '../dist/coding/bash.js'
-import { search as runSearch, ripgrep } from '../dist/coding/search.js'
+import { ripgrep } from '../dist/coding/ripgrep.js'
+import { search as runSearch } from '../dist/coding/search.js'
 import type { TestContext } from 'node:test'
 import type { Arguments, ToolContext, ToolResult } from '../dist/index.js'
 
 interface SearchResult {
+  engine: 'ripgrep' | 'node'
   files: string[]
   matches: { path: string; line: number; byteColumn: number; preview: string }[]
   truncated: boolean
@@ -132,6 +134,7 @@ test('search backends agree on globs, hidden files, ignore directories, Unicode 
   for (const engine of new Set([undefined, ripgrep()])) {
     const found = await search('find', engine, { pattern: 'src/**/*.txt' }, ctx)
     assert.deepEqual(found.content.files, ['src/.hidden.txt'])
+    assert.equal(found.content.engine, engine ? 'ripgrep' : 'node')
     const result = await search(
       'grep',
       engine,
@@ -139,6 +142,7 @@ test('search backends agree on globs, hidden files, ignore directories, Unicode 
       ctx,
     )
     assert.equal(result.content.truncated, true)
+    assert.equal(result.content.engine, found.content.engine)
     assert.deepEqual(result.content.matches, [
       { path: 'src/.hidden.txt', line: 1, byteColumn: 3, preview: 'match ٣' },
     ])

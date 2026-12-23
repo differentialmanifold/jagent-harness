@@ -7,11 +7,12 @@ The client talks to the authenticated user's JAgent. Include any request for a s
 ```ts
 import { JAgentClient } from '/absolute/path/to/jagent/scripts/jagent.mts'
 
-const client = new JAgentClient() // JAGENT_SERVER_URL and JAGENT_USER_TOKEN
+const client = new JAgentClient() // Uses the paired token for JAGENT_SERVER_URL
+const account = await client.whoami()
 const chats = await client.conversations()
 ```
 
-Choose the relevant returned chat. For a separate topic, obtain a new `sessionId` with `client.createConversation(title)`.
+Check the account before reading chats. The CLI filters out internal chats. The SDK returns all chats, so choose one without `internalKind` before sending a message. For a separate topic, obtain a new `sessionId` with `client.createConversation(title)`.
 
 ```ts
 const sessionId = 'session_id_from_the_conversation_list'
@@ -26,15 +27,29 @@ Constructor options: `server`, `token`, and per-request `timeoutMs` (default 15 
 
 `send(sessionId, text, { messageId, modelId, images })` optionally accepts a caller-chosen message ID. Otherwise it generates one before making the request. Sending the same ID with the same Agent, conversation and text returns the original receipt; reusing it for different content is a conflict.
 
+## Pairing
+
+Pairing is the only way to issue a new external agent token. Use `client.pair({ name: "Codex on laptop" })` to get the public code and expiration time. After the user approves that code in **External agents**, call `client.pair({ finish: code })` from the same environment. It returns `{approved: false}` while waiting, or `{approved: true, userId, tokenId}` after saving the token. Verify the account with `whoami()`.
+
+The CLI and SDK share one pending request and one saved token per Harness base URL under `~/.jagent/external/`. Use separate private `JAGENT_SKILL_HOME` directories for independent assistants. A new pairing replaces the saved token locally. Revoke unused access under **Settings → Advanced → External agents**. An explicit `token` or `JAGENT_USER_TOKEN` overrides saved access and disables pairing.
+
+For a custom HTTP client, use JSON and these public endpoints without an Authorization header.
+
+1. `POST /api/v1/pairings/start` with `{"purpose":"AGENT_TOKEN","name":"Codex on laptop"}`. Show only the public code. Keep the `claim` private.
+2. After user approval, `POST /api/v1/pairings/poll` with `{claim}`. Check `purpose` and `approved` and take `userId` from the response.
+3. `POST /api/v1/pairings/finish` with `{purpose:"AGENT_TOKEN",claim,userId}`. Store the returned `token` securely. The claim is single-use. On HTTP 410, stop. If the result is uncertain, ask the user to check External agents and revoke any unused approval before starting over.
+
 ## Endpoints
 
-Send the User Token as `Authorization: Bearer <token>`. JSON request bodies use `Content-Type: application/json`.
+Use `Authorization: Bearer <token>` for the calls below and `Content-Type: application/json` for JSON bodies.
+
+`whoami` calls `GET /api/v1/access/identity` and returns `userId`, `name` and optional `username`. `models` calls `GET /api/v1/models`.
 
 All paths below start with `/api/v1/personal/agents/agent_primary`. The user token determines whose JAgent receives the request.
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /conversations` | — | Conversation IDs, titles and running flags |
+| `GET /conversations` | — | IDs, titles and running flags. Read-only chats include `internalKind` (`review`, `dream` or `recovery`). Reviews also include `reviewedAgentId`. |
 | `POST /conversations` | `{"title":"Todo CLI"}` | Conversation including `sessionId` |
 | `POST /conversations/{session}` | `{"text":"Goal…","messageId":"msg_…"}` | Persisted inbox receipt; processing is asynchronous |
 | `GET /conversations/{session}/status` | Optional `messageId` query | Current activity counts and, when requested, that message's status, answer and error |

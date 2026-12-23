@@ -23,7 +23,7 @@
 | 让 JAgent 配置模型、管理 Console 资源 | [JAgent 管理能力（英文）](guides/configuration.md#ask-jagent-to-configure-jagentharness) | Chat |
 | 管理 Skill 文件和 MCP 服务 | [Skills 与 MCP](guides/skills-and-mcp.zh-CN.md) | Settings → Skills & MCP |
 | 通过飞书与 Agent 交流 | [飞书连接](guides/feishu.md) | Settings → Channels |
-| 让其他 AI 助手直接调用 JAgent | [外部 Agent 接入](guides/external-agents.md) | 无需操作 UI；会话也显示在 Chat |
+| 接入 Codex 或其他 AI 助手 | [外部 Agent 接入](guides/external-agents.zh-CN.md) | Settings → Advanced → External agents |
 
 ## 部署与扩展
 

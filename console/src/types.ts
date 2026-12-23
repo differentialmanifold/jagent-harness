@@ -96,6 +96,9 @@ export interface Session {
   workspacePath?: string
   running?: boolean
   latestTurnFailed?: boolean
+  agentId?: string
+  reviewedAgentId?: string
+  createdAt?: number | string
   internalKind?: string
 }
 

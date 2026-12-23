@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { codingEnvironment } from './coding/index.js'
+import { prepareCodingEnvironment } from './coding/index.js'
 import { digest, load, missing, save } from './files.js'
 import { origin } from './http.js'
 import { routeKey } from './ssh.js'
@@ -133,7 +133,7 @@ async function main() {
         ? 'HTTP from the SSH host to the Harness is unencrypted. Use a trusted network or HTTPS.'
         : 'Plain HTTP sends credentials unencrypted. Use a trusted network or HTTPS.',
     )
-  const coding = codingEnvironment()
+  const coding = await prepareCodingEnvironment()
   console.log('Search backend (find, grep): ' + coding.diagnostics.grep)
   const userId = profile?.user ?? f.user
   const enroll = !userId || f.enroll

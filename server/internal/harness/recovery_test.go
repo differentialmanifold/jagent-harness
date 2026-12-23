@@ -17,6 +17,34 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
+func TestRecoveryChatIsReadOnly(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := t.Context()
+	if err := f.s.ensurePrimaryAgent(ctx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	var session string
+	err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+		chat, err := newConversation(ctx, tx, "local", primaryAgentID, "Recovery")
+		if err != nil {
+			return err
+		}
+		session = chat.ID
+		if err := enqueue(ctx, tx, "local", receipt{ID: "repair", Agent: primaryAgentID, Session: session, Source: repairSource}); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='DONE' WHERE id='repair'")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "personal/agents/agent_primary/conversations/" + session
+	if code, body := f.bearer(t, "POST", path, `{"text":"continue"}`); code != 400 || !strings.Contains(string(body), "read-only") {
+		t.Fatalf("posting to a recovery chat: %d %s", code, body)
+	}
+}
+
 func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 	for _, mode := range []string{"preflight", "preflight-partial", "preflight-partial-restart", "provider", "restart", "user-text", "rejected-after-repair"} {
 		t.Run(mode, func(t *testing.T) {

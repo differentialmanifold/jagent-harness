@@ -13,7 +13,7 @@
     <label>Confirm password
       <el-input v-model="confirm" type="password" autocomplete="new-password" required />
     </label>
-    <p v-if="user">Saving a password signs out your other sessions.</p>
+    <p v-if="user">Saving a password signs out your other sessions and revokes access for all external assistants.</p>
     <el-alert v-if="error" type="error" :closable="false" :title="error" />
     <el-button type="primary" native-type="submit" :loading="busy">{{ user ? 'Save password' : 'Create account' }}</el-button>
     <el-button v-if="!user" text :disabled="busy" @click="emit('cancel')">Back to sign in</el-button>

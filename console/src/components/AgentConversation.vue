@@ -27,15 +27,17 @@
       :allow-images="true"
       :show-model-status="false"
       :composer-rows="2"
-      :disabled="!agent.enabled || !!transcript"
+      :read-only="readOnly"
+      :disabled="!agent.enabled"
       :submitting-input="busy"
       :message-revision="chat.messageRevision + inboxRevision"
       :context-usage="chat.contextUsage"
-      :placeholder="transcript ? transcript + ' transcript' : 'What would you like to do?'"
+      placeholder="What would you like to do?"
       @send="send"
     >
       <template #empty>
-        <div v-if="agent.enabled && !session?.internalKind" class="welcome">
+        <el-empty v-if="readOnly" description="No messages recorded." :image-size="60" />
+        <div v-else-if="agent.enabled" class="welcome">
           <h2>How can I help?</h2>
           <p v-if="!agent.deviceId">You can chat now. To work with local files, connect a computer in Settings → My Devices.</p>
           <p v-else>Describe a task or ask a question. I’ll report back here.</p>
@@ -49,7 +51,7 @@
     class="personal-error"
   >
     {{ message.deliveryError }}
-    <el-button size="small" @click="retryDelivery(message.id)">Retry delivery</el-button>
+    <el-button v-if="!readOnly" size="small" @click="retryDelivery(message.id)">Retry delivery</el-button>
   </div>
 </template>
 
@@ -77,7 +79,6 @@ const props = defineProps<{
   busy: boolean
   action: (fn: () => Promise<void>) => Promise<void>
   readingPositions: Map<string, { id: string; offset: number }>
-  transcript?: string
 }>()
 const emit = defineEmits<{ missing: [id: string]; error: [message: string] }>()
 
@@ -92,9 +93,12 @@ const inboxRevision = ref(0)
 const messages = computed(() => pages.inbox.messages)
 const agentRunning = computed(() => props.session?.running ||
   messages.value.some(m => m.status === 'PENDING' || m.status === 'RUNNING'))
-const chatStatus = computed(() => !props.agent.enabled
-  ? 'Paused — resume this Agent to send messages'
-  : agentRunning.value ? 'Working on your request…' : props.agent.name)
+const readOnly = computed(() => !!props.session?.internalKind)
+const chatStatus = computed(() => {
+  if (readOnly.value) return agentRunning.value ? 'Running · Read-only' : 'Read-only'
+  if (!props.agent.enabled) return 'Paused — resume this Agent to send messages'
+  return agentRunning.value ? 'Working on your request…' : props.agent.name
+})
 const archived = computed(() => pages.hasArchivedEvents ? archivedMessages(id, pages.events.messages) : [])
 const persisted = computed(() => mergeTimeline(pages.history.messages, archived.value))
 const displayMessages = computed(() =>
@@ -155,7 +159,7 @@ async function loadEarlier() {
 }
 
 async function send() {
-  if (!id || !props.agent.enabled || props.transcript || props.busy || chat.addingImages) return
+  if (!id || !props.agent.enabled || readOnly.value || props.busy || chat.addingImages) return
   if (!chat.draft.trim() && !chat.draftImages.length) return
   await props.action(async () => {
     const text = chat.draft

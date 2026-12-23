@@ -1,33 +1,13 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { opendir, stat } from 'node:fs/promises'
-import { createReadStream, existsSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { createReadStream } from 'node:fs'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { minimatch } from 'minimatch'
 import { success, type Arguments, type ToolContext } from '../types.js'
 import { display, integer, location, text } from './files.js'
 
 const excluded = ['.git', 'target', 'node_modules', 'dist', 'build']
-export function ripgrep(configured = process.env.JAGENT_RG_PATH) {
-  if (configured && !isAbsolute(configured)) throw new Error('JAGENT_RG_PATH must be absolute')
-  const executable = process.platform === 'win32' ? 'rg.exe' : 'rg'
-  const candidates = configured
-    ? [configured]
-    : (process.env.PATH ?? '')
-        .split(delimiter)
-        .filter((p) => isAbsolute(p))
-        .map((p) => join(p, executable))
-  for (const command of candidates) {
-    if (!existsSync(command)) continue
-    const probe = spawnSync(command, ['--version'], {
-      encoding: 'utf8',
-      timeout: 3000,
-      windowsHide: true,
-    })
-    if (probe.status === 0 && probe.stdout.startsWith('ripgrep ')) return command
-  }
-  if (configured) throw new Error('Could not run the specified ripgrep executable: ' + configured)
-}
 function globMatch(pattern: string, path: string) {
   return (
     !pattern ||

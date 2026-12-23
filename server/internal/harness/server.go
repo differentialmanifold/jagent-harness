@@ -353,6 +353,13 @@ func (s *Server) authorize(c *request, mode access) error {
 func (s *Server) requestUser(c *request, mode access) (store.User, error) {
 	switch {
 	case mode != browserOnly && c.bearer != "":
+		if strings.HasPrefix(c.bearer, agentTokenPrefix) {
+			user, err := store.ByAgentToken(c.Context(), s.db, c.bearer)
+			if err == nil && !agentTokenRoute(c.Pattern) {
+				return store.User{}, fail(403, "AGENT_TOKEN_SCOPE", "This token can only access the JAgent Skill API")
+			}
+			return user, err
+		}
 		return store.ByToken(c.Context(), s.db, c.bearer)
 	case mode != bearerOnly && c.cookie != "":
 		return store.ByCookie(c.Context(), s.db, c.cookie)

@@ -108,3 +108,4 @@ The launcher reads `.env.local` from its state directory. Shell variables take p
 | `JAGENT_RUNNER_IDLE_DISCONNECT_TIMEOUT_SECONDS` | Exit after continuous idle disconnection, default 86400 seconds. Zero keeps reconnecting |
 | `JAGENT_OPEN_BROWSER` | Set `false` to skip the browser in the all-in-one local launcher |
 | `JAGENT_RG_PATH` | Optional absolute path to ripgrep |
+| `JAGENT_RG_DOWNLOAD` | Set to `0` to skip automatic [ripgrep installation](sdk/node/README.md#search-tools) on the Runner machine |

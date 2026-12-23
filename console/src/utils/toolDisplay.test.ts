@@ -33,7 +33,7 @@ test('summarizes the clean find and grep schemas', () => {
   )
 })
 
-test('shows truncation and the selected search backend', () => {
+test('search summaries show the engine that ran each call, results and truncation', () => {
   assert.equal(
     toolMessageSubtitle({
       toolName: 'find',
@@ -45,7 +45,7 @@ test('shows truncation and the selected search backend', () => {
         engine: 'ripgrep'
       })
     }),
-    '*.go in . | 1+ files | rg'
+    'ripgrep (rg) | *.go in . | 1+ files'
   )
   assert.equal(
     toolMessageSubtitle({
@@ -66,7 +66,7 @@ test('shows truncation and the selected search backend', () => {
         engine: 'node'
       })
     }),
-    '"func" in src · *.go · literal · ignore case | 0 matches | Node.js fallback'
+    'Node.js fallback | "func" in src · *.go · literal · ignore case | 0 matches'
   )
 })
 

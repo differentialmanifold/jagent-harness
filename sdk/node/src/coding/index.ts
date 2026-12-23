@@ -3,13 +3,22 @@ import catalog from './catalog.json' with { type: 'json' }
 import type { ToolDefinition } from '../types.js'
 import { LocalWorkspaces } from '../workspaces.js'
 import { read, ls, write, FileProblem } from './files.js'
-import { search, ripgrep } from './search.js'
+import { search } from './search.js'
+import { ensureRipgrep, ripgrep } from './ripgrep.js'
 import { bash } from './bash.js'
 import { edit } from './edit.js'
 
 export function codingEnvironment(options: { rg?: string; workspaceRoot?: string } = {}) {
-  const rg = ripgrep(options.rg),
-    backend = rg ? 'ripgrep (' + rg + ')' : 'Node.js fallback'
+  return environment(ripgrep(options.rg), options.workspaceRoot)
+}
+
+// Local Runner startup may install rg. Embedding the SDK stays synchronous and offline.
+export async function prepareCodingEnvironment() {
+  return environment(await ensureRipgrep())
+}
+
+function environment(rg?: string, workspaceRoot?: string) {
+  const backend = rg ? 'ripgrep (' + rg + ')' : 'Node.js fallback'
   const handlers: Record<string, ToolDefinition['execute']> = {
     read,
     ls,
@@ -47,6 +56,6 @@ export function codingEnvironment(options: { rg?: string; workspaceRoot?: string
     diagnostics: { find: backend, grep: backend },
     instructions: catalog.instructions,
     capabilities: ['coding', 'knowledge-transfer'],
-    workspaces: new LocalWorkspaces(options.workspaceRoot),
+    workspaces: new LocalWorkspaces(workspaceRoot),
   }
 }

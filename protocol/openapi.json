@@ -42,6 +42,33 @@
         "in": "header",
         "name": "Authorization",
         "description": "Admin <token> authenticates the operator CLI to the running Harness."
+      },
+      "agentToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "User-approved access token for the JAgent Skill. Limited to identity, access status, model listing and JAgent conversations and tasks."
+      }
+    },
+    "schemas": {
+      "AgentToken": {
+        "type": "object",
+        "required": ["id", "name", "createdAt"],
+        "properties": {
+          "id": {"type": "string", "description": "Non-secret revocation identifier"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "createdAt": {"type": "integer", "format": "int64", "description": "Unix milliseconds, zero until the token is collected"},
+          "pendingUntil": {"type": "integer", "format": "int64", "description": "Approval expiry in Unix milliseconds, present only while awaiting collection"}
+        }
+      },
+      "IssuedAgentToken": {
+        "allOf": [
+          {"$ref": "#/components/schemas/AgentToken"},
+          {
+            "type": "object",
+            "required": ["token"],
+            "properties": {"token": {"type": "string", "readOnly": true}}
+          }
+        ]
       }
     }
   },
@@ -917,6 +944,7 @@
     },
     "/models": {
       "get": {
+        "security": [{"bearer": []}, {"browserSession": []}, {"agentToken": []}],
         "summary": "Read configured models and their capabilities; API keys are masked",
         "responses": {
           "200": {
@@ -984,11 +1012,7 @@
             "description": "Invalid or expired credential"
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
+        "security": [{"bearer": []}, {"agentToken": []}]
       }
     },
     "/personal/defaults": {
@@ -1332,6 +1356,34 @@
             "device": []
           }
         ]
+      }
+    },
+    "/access/tokens": {
+      "get": {
+        "summary": "List the signed-in user’s external agent tokens",
+        "security": [{"browserSession": []}],
+        "responses": {
+          "200": {
+            "description": "Pending approvals followed by active tokens, newest first. Secrets are omitted.",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/AgentToken"}}}}
+          },
+          "401": {"description": "Sign in through the browser or desktop app"}
+        }
+      }
+    },
+    "/access/tokens/{id}": {
+      "delete": {
+        "summary": "Revoke a pending approval or active external agent token owned by the signed-in user",
+        "security": [{"browserSession": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {
+            "description": "Idempotent revocation. Previously accepted work can continue.",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"revoked": {"const": true}}}}}
+          },
+          "401": {"description": "Sign in through the browser or desktop app"},
+          "403": {"description": "Cross-origin mutation denied"}
+        }
       }
     },
     "/access/sessions": {
@@ -1883,6 +1935,14 @@
                 "oneOf": [
                   {
                     "type": "object",
+                    "required": ["purpose", "name"],
+                    "properties": {
+                      "purpose": {"const": "AGENT_TOKEN"},
+                      "name": {"type": "string", "minLength": 1, "maxLength": 80}
+                    }
+                  },
+                  {
+                    "type": "object",
                     "properties": {
                       "purpose": {
                         "const": "LOGIN"
@@ -1976,6 +2036,7 @@
     "/pairings/info": {
       "post": {
         "summary": "Review a pairing request",
+        "description": "AGENT_TOKEN requires the signed-in user's browser session. Operator credentials can review LOGIN and DEVICE only.",
         "security": [
           {
             "browserSession": []
@@ -2082,7 +2143,8 @@
                       "type": "string",
                       "enum": [
                         "LOGIN",
-                        "DEVICE"
+                        "DEVICE",
+                        "AGENT_TOKEN"
                       ]
                     }
                   },
@@ -2103,6 +2165,7 @@
           "401": {
             "description": "Invalid or expired credential"
           },
+          "403": {"description": "User approval required or cross-origin request denied"},
           "410": {
             "description": "Pairing expired, rejected, consumed or mismatched"
           }
@@ -2112,6 +2175,7 @@
     "/pairings/approve": {
       "post": {
         "summary": "Approve the reviewed request for the confirmed account",
+        "description": "AGENT_TOKEN requires the signed-in user's browser session. Operator credentials can review LOGIN and DEVICE only.",
         "security": [
           {
             "browserSession": []
@@ -2141,7 +2205,8 @@
                     "type": "string",
                     "enum": [
                       "LOGIN",
-                      "DEVICE"
+                      "DEVICE",
+                      "AGENT_TOKEN"
                     ]
                   },
                   "userId": {
@@ -2183,6 +2248,7 @@
           "401": {
             "description": "Invalid or expired credential"
           },
+          "403": {"description": "User approval required or cross-origin request denied"},
           "410": {
             "description": "Pairing expired, rejected, consumed or mismatched"
           }
@@ -2192,6 +2258,7 @@
     "/pairings/reject": {
       "post": {
         "summary": "Reject the reviewed request for the confirmed account",
+        "description": "AGENT_TOKEN requires the signed-in user's browser session. Operator credentials can review LOGIN and DEVICE only.",
         "security": [
           {
             "browserSession": []
@@ -2221,7 +2288,8 @@
                     "type": "string",
                     "enum": [
                       "LOGIN",
-                      "DEVICE"
+                      "DEVICE",
+                      "AGENT_TOKEN"
                     ]
                   },
                   "userId": {
@@ -2263,6 +2331,7 @@
           "401": {
             "description": "Invalid or expired credential"
           },
+          "403": {"description": "User approval required or cross-origin request denied"},
           "410": {
             "description": "Pairing expired, rejected, consumed or mismatched"
           }
@@ -2312,7 +2381,8 @@
                       "type": "string",
                       "enum": [
                         "LOGIN",
-                        "DEVICE"
+                        "DEVICE",
+                        "AGENT_TOKEN"
                       ]
                     }
                   },
@@ -2366,7 +2436,7 @@
                     "type": "object",
                     "properties": {
                       "purpose": {
-                        "const": "LOGIN"
+                        "enum": ["LOGIN", "AGENT_TOKEN"]
                       },
                       "claim": {
                         "type": "string"
@@ -2411,11 +2481,12 @@
         },
         "responses": {
           "200": {
-            "description": "LOGIN sets an HttpOnly cookie. DEVICE returns the enrolled device ID.",
+            "description": "LOGIN sets an HttpOnly cookie. DEVICE returns the enrolled device ID. AGENT_TOKEN returns the named token once.",
             "content": {
               "application/json": {
                 "schema": {
                   "oneOf": [
+                    {"$ref": "#/components/schemas/IssuedAgentToken"},
                     {
                       "type": "object",
                       "properties": {

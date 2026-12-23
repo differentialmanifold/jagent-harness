@@ -15,6 +15,10 @@ func pairExpired() error {
 	return fail(410, "PAIR_EXPIRED", "Pairing code expired, declined or already used")
 }
 
+func approvalRequired() error {
+	return fail(403, "USER_APPROVAL_REQUIRED", "Approve this assistant in Settings → Advanced → External agents")
+}
+
 func pairingCode() string {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	var random [8]byte
@@ -25,7 +29,7 @@ func pairingCode() string {
 	return string(random[:])
 }
 
-type devicePreview struct {
+type pairingPreview struct {
 	Name     string   `json:"name"`
 	Platform string   `json:"platform,omitempty"`
 	Type     string   `json:"runnerType,omitempty"`
@@ -44,17 +48,24 @@ func (s *Server) pairingRoutes() {
 func (s *Server) startPairing(c *request) (any, error) {
 	var d struct {
 		Purpose string
-		devicePreview
+		pairingPreview
 	}
 	if err := c.body(&d); err != nil {
 		return nil, err
 	}
-	if d.Purpose == "LOGIN" {
+	switch d.Purpose {
+	case "LOGIN":
 		if d.Name != "Web browser" && d.Name != "JAgent Desktop" {
 			return nil, invalid("Select a login client")
 		}
-		d.devicePreview = devicePreview{Name: d.Name}
-	} else if d.Purpose == "DEVICE" {
+		d.pairingPreview = pairingPreview{Name: d.Name}
+	case "AGENT_TOKEN":
+		name, err := agentTokenName(d.Name)
+		if err != nil {
+			return nil, err
+		}
+		d.pairingPreview = pairingPreview{Name: name}
+	case "DEVICE":
 		if strings.TrimSpace(d.Name) == "" || len(d.Name) > 128 || len(d.Platform) > 256 || !toolName.MatchString(d.Type) || len(d.Tools) == 0 || len(d.Tools) > 128 {
 			return nil, invalid("Enter a device name, Runner type and tools")
 		}
@@ -63,8 +74,8 @@ func (s *Server) startPairing(c *request) (any, error) {
 				return nil, invalid("Invalid tool name")
 			}
 		}
-	} else {
-		return nil, invalid("Specify LOGIN or DEVICE")
+	default:
+		return nil, invalid("Specify LOGIN, DEVICE or AGENT_TOKEN")
 	}
 	code, claim := pairingCode(), store.Secret("jdp_")
 	expires := time.Now().Add(5 * time.Minute).UnixMilli()
@@ -74,7 +85,7 @@ func (s *Server) startPairing(c *request) (any, error) {
 		}
 		res, err := tx.ExecContext(c.Context(), `INSERT INTO harness_pairings(code,id,claim_hash,purpose,metadata,expires_at)
             SELECT $1,$2,$3,$4,$5,$6 WHERE (SELECT COUNT(*) FROM harness_pairings)<128 ON CONFLICT DO NOTHING`,
-			code, store.Secret("pair_"), store.Hash(claim), d.Purpose, jsonString(d.devicePreview), expires)
+			code, store.Secret("pair_"), store.Hash(claim), d.Purpose, jsonString(d.pairingPreview), expires)
 		if err != nil {
 			return err
 		}
@@ -96,6 +107,9 @@ func (s *Server) reviewPairing(c *request) (any, error) {
 	code := strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(b.Code)), "-", "")
 	var session any
 	if c.admin {
+		if b.Purpose == "AGENT_TOKEN" {
+			return nil, approvalRequired()
+		}
 		if b.User == "" {
 			b.User = "local"
 		}
@@ -123,6 +137,9 @@ func (s *Server) reviewPairing(c *request) (any, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if c.admin && purpose == "AGENT_TOKEN" {
+			return nil, approvalRequired()
 		}
 		return obj{"id": id, "purpose": purpose, "device": json.RawMessage(raw), "expiresAt": expires, "user": c.user}, nil
 	}
@@ -183,12 +200,13 @@ func (s *Server) finishPairing(c *request) (any, error) {
 		return nil, err
 	}
 	// A public code is insufficient. The private claim can be consumed just
-	// once, in the transaction that creates the session or device.
+	// once, in the transaction that issues the credential.
+	var pairID, raw string
 	consume := func(tx *sql.Tx) (string, bool, error) {
-		var id, raw string
+		var id string
 		var session sql.NullString
 		err := tx.QueryRowContext(c.Context(), `DELETE FROM harness_pairings WHERE claim_hash=$1 AND purpose=$3 AND user_id=$4
-            AND `+livePairing+` RETURNING user_id,session_hash,metadata`, store.Hash(b.Claim), now(), b.Purpose, b.UserID).Scan(&id, &session, &raw)
+            AND `+livePairing+` RETURNING user_id,session_hash,metadata,id`, store.Hash(b.Claim), now(), b.Purpose, b.UserID).Scan(&id, &session, &raw, &pairID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", false, pairExpired()
 		}
@@ -196,7 +214,7 @@ func (s *Server) finishPairing(c *request) (any, error) {
 			return "", false, err
 		}
 		if r := b.Device; r != nil {
-			preview := devicePreview{Name: r.Name, Platform: r.Platform, Type: r.Type}
+			preview := pairingPreview{Name: r.Name, Platform: r.Platform, Type: r.Type}
 			for _, t := range r.Tools {
 				preview.Tools = append(preview.Tools, t.Name)
 			}
@@ -208,6 +226,27 @@ func (s *Server) finishPairing(c *request) (any, error) {
 	}
 	if b.Purpose == "LOGIN" && b.Device == nil {
 		return s.startSession(c, consume)
+	}
+	if b.Purpose == "AGENT_TOKEN" && b.Device == nil {
+		var token agentToken
+		err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
+			owner, operator, err := consume(tx)
+			if err != nil {
+				return err
+			}
+			if operator {
+				return denied()
+			}
+			var preview pairingPreview
+			if err := json.Unmarshal([]byte(raw), &preview); err != nil {
+				return err
+			}
+			token = agentToken{ID: pairID, Name: preview.Name, Created: now(), Token: store.Secret(agentTokenPrefix)}
+			_, err = tx.ExecContext(c.Context(), `INSERT INTO harness_agent_tokens(id,user_id,name,secret_hash,created_at)
+				VALUES($1,$2,$3,$4,$5)`, token.ID, owner, token.Name, store.Hash(token.Token), token.Created)
+			return err
+		})
+		return token, err
 	}
 	if b.Purpose != "DEVICE" || b.Device == nil {
 		return nil, invalid("Invalid pairing purpose or descriptor")
