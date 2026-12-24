@@ -75,12 +75,10 @@ test('Desktop supports pairing, local tools, session management and self-registr
     })
     const token = parseEnv(await readFile(credentials, 'utf8')).JAGENT_USER_TOKEN
     const password = 'some testing password'
-    const signIn = async (enable: boolean, method: 'pair' | 'password' | 'register' = 'password') => {
+    const signIn = async (method: 'pair' | 'password' | 'register' = 'password') => {
       const setup = await app!.firstWindow()
       assert.equal(await setup.locator('header img').evaluate(img => (img as HTMLImageElement).naturalWidth), 512)
-      await app!.evaluate(({ dialog }, answer) => {
-        dialog.showMessageBox = async () => ({ response: answer, checkboxChecked: false })
-      }, enable ? 1 : 0)
+      await setup.getByText(/read and edit files and run commands/).waitFor()
       const opened = app!.waitForEvent('window')
       await setup.getByRole('button', { name: 'Continue' }).click()
       const login = await opened
@@ -107,7 +105,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
       return setup
     }
     app = await launch()
-    const setup = await signIn(true, 'pair')
+    const setup = await signIn('pair')
     const page = app.windows().find(w => w !== setup) || await app.waitForEvent('window', { timeout: 15000 })
       .catch(async error => { throw new Error(error.message + ': ' + await setup.locator('output').textContent()) })
     await page.locator('.app-shell').waitFor({ timeout: 10000 })
@@ -169,13 +167,12 @@ test('Desktop supports pairing, local tools, session management and self-registr
     const response = await fetch(server + '/api/v1/access/status', { headers: { Authorization: 'Bearer ' + token } })
     assert.equal((await response.json() as { defaultDeviceOnline: boolean }).defaultDeviceOnline, false)
 
-    // A client can sign in without a Runner. Opting in later should preserve
-    // the same device, and subsequent launches should use the scoped identity.
+    // Password sign-in reuses this computer. Restarting must respect device revocation.
     const path = join(dir, 'desktop', 'connection.json')
-    for (const mode of ['chat', 'enroll', 'restart', 'revoked']) {
-      if (mode === 'chat' || mode === 'enroll') await rm(path)
+    for (const mode of ['password', 'restart', 'revoked']) {
+      if (mode === 'password') await rm(path)
       app = await launch()
-      const start = mode === 'chat' || mode === 'enroll' ? await signIn(mode === 'enroll') : await app.firstWindow()
+      const start = mode === 'password' ? await signIn() : await app.firstWindow()
       const ui = app.windows().find(w => w !== start) || await app.waitForEvent('window', { timeout: 8000 })
         .catch(async error => { throw new Error(error.message + ': ' + await start.locator('output').textContent()) })
       await ui.locator('.app-shell').waitFor({ timeout: 5000 })
@@ -196,14 +193,17 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await ui.locator('.el-message-box').getByRole('button', { name: 'Sign out' }).click()
         await closed
         assert.equal(await start.getByLabel('Harness address').inputValue(), server)
-        await signIn(false, 'register')
+        await signIn('register')
         const registered = app.windows().find(w => w !== start) || await app.waitForEvent('window')
         await registered.locator('.app-shell').waitFor()
-        const account = await registered.evaluate(async () => (await (await fetch('/api/v1/access/status')).json()).user)
+        const { user: account, originDeviceId } = await registered.evaluate(async () => (await fetch('/api/v1/access/status')).json())
         assert.equal(account.username, 'new-account')
         assert.match(account.userId, /^user_/)
         assert.equal(account.hasPassword, true)
-        assert.deepEqual(await registered.evaluate(async () => (await fetch('/api/v1/devices')).json()), [])
+        const devices = await registered.evaluate(async () => (await fetch('/api/v1/devices')).json())
+        assert.equal(devices.length, 1)
+        assert.equal(devices[0].online, true)
+        assert.equal(devices[0].deviceId, originDeviceId)
         await registered.locator('.app-tabs').getByRole('button', { name: 'Settings' }).click()
         await registered.getByRole('button', { name: 'External agents' }).click()
         const empty = registered.getByText('No assistants have access.')
@@ -242,8 +242,8 @@ test('Desktop supports pairing, local tools, session management and self-registr
       }
       assert.equal(state.devices.length, 1)
       assert.equal(state.devices[0].runnerType, 'desktop')
-      assert.equal(state.devices[0].online, mode !== 'chat')
-      assert.equal(state.status.originDeviceId, mode === 'chat' ? undefined : result.defaultDeviceId)
+      assert.equal(state.devices[0].online, true)
+      assert.equal(state.status.originDeviceId, result.defaultDeviceId)
       const profile = JSON.parse(await readFile(path, 'utf8'))
       assert.equal(profile.credentials, undefined)
       assert.equal(profile.user, 'local')
@@ -253,7 +253,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
           (await fetch('/api/v1/devices/' + id, { method: 'DELETE' })).ok, result.defaultDeviceId)
         assert.equal(revoked, true)
       }
-      if (mode === 'chat') {
+      if (mode === 'password') {
         const tab = (name: string) => ui.getByRole('tab', { name, exact: true }).click()
         const navigate = (name: string) => ui.locator('.app-tabs').getByRole('button', { name, exact: true }).click()
         await ui.getByRole('button', { name: 'New chat' }).waitFor()

@@ -8,6 +8,8 @@
 
 Desktop Runner 在身份目录下的 `sources/current` 中只保留一份 Harness 和配套 Console 源码。启动或重连时会检查版本摘要，等正在执行的任务结束后再替换源码。下载失败时保留上次的副本。同步成功后，Runner 会清理旧的哈希目录。原来使用这些目录的 Project 请通过 JAgent 获取的 `sourceWorkspace` 路径重新打开。
 
+用于排查问题的源码快照保留了桌面端的 SVG 和 PNG 图标。打包 macOS 或 Windows 桌面应用时，请使用包含 `.icns` 和 `.ico` 文件的完整仓库。
+
 Runner 自身的 TypeScript 代码保存在 npm 安装包的 `src/` 目录中，JAgent 可以通过 `runnerSourceWorkspace` 找到它。
 
 ## 安装与启动

@@ -10,7 +10,7 @@ A login gives you access to an account. A [device](../../README.md#architecture)
 2. Choose a username of 3–48 letters (a–z), digits, dots, hyphens or underscores. Start with a letter or digit. Names are case-insensitive. `local` and the prefix `user_` are reserved.
 3. Enter and confirm a password of 15–256 characters. Choose **Create account** to sign in immediately. No approval code or access to the server host is required.
 
-A new account has its own JAgent and no devices. Desktop can [enable local tools](../../desktop/README.md#sign-in-and-choose-local-tools) after sign-in. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
+Each account has its own JAgent. Web registration leaves the account without a device. [Desktop](../../desktop/README.md#sign-in-and-use-local-tools) automatically connects this computer. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
 
 ### When to use pairing
 
@@ -29,7 +29,7 @@ Enter your username and password, or choose **Sign in with pairing**. On a signe
 
 Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions and revokes external agent tokens.
 
-Desktop also asks whether to enable local tools. Chat only creates a login session. Enabling tools enrolls this computer under the signed-in account and associates the session with the device. The Harness can identify where a request came from even when the Project runs on another device.
+Signing in to Desktop enrolls this computer and links the login session to its device. While Desktop is open, the Harness can read and edit files and run commands as your OS user. The Harness can identify where a request came from even when the Project runs on another device.
 
 ## Connect an external assistant
 

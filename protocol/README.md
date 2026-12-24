@@ -52,7 +52,7 @@ The following [contact operations](../docs/guides/agents.md#contacts) require a 
 
 A device is a persistent instance of a Runner implementation. Both the CLI and Desktop use `runnerType: "desktop"`. Keep the generated random device secret private. Send it in `X-Device-Secret` only during enrollment. To rotate an existing device secret, include `X-Previous-Secret`. Re-enrollment after revocation requires a fresh secret.
 
-- A signed-in app submits its full descriptor to `POST /devices/enroll` after local consent. This associates the login with the device. Account API clients can enroll a device without creating a login.
+- After sign-in, Desktop automatically submits its full Runner descriptor to `POST /devices/enroll`. This associates the login with the device. Account API clients can enroll a device without creating a login.
 - A terminal follows the [pairing flow](#pairing) with `purpose: "DEVICE"`. The Harness verifies that the submitted descriptor matches the reviewed metadata.
 
 The device credential authorizes `/device/*`, source synchronization and session state for assigned jobs. `POST /device/disconnect` ends the online lease. In a login session, `DELETE /devices/{id}` revokes the credential, clears its origin associations and cancels outstanding jobs. Hiding an offline device only changes discovery.
@@ -240,9 +240,15 @@ A Runner receiving `resumeContext: true` can resume the saved exchange with `mes
 
 `GET /api/v1/models` returns model configuration with credentials masked; `POST /api/v1/models` saves it using its `revision`. `POST /api/v1/models/{id}/test` checks a saved connection. Connection fields match `harness.model.*`, including temperature, timeout and streaming options. The catalog includes `defaultModelId` and read-only `source` (`environment` or `saved`). Saved configuration takes priority over the environment. Capability metadata describes accepted inputs, strengths and limitations; see [schema.json](schema.json).
 
+The initial model and new profiles default to `"inputTypes": ["text", "image"]`. Use `["text"]` for text-only providers. Omitting `inputTypes` on an existing model preserves its saved setting. The connection test checks text only.
+
 A model’s optional `maxCompletionTokens` maps to the provider field `max_completion_tokens`. Omit it or send `null` or `0` to use the provider default. An explicit limit must be a positive integer below `contextWindowTokens`. The Harness reserves this space when budgeting input.
 
-A public chat can set `modelId`; omitting it selects the current default. Neither Project nor personal Agent conversations have a model-selection tool. The caller selects a model before submission; personal Agents can pass along a user-requested model when delegating work. The selected configuration stays fixed for the run. Runners preserve the assigned request and cannot override it. Tool messages may contain an `images` array in the same format as user attachments. Preserve it when journaling and returning results. The server retains originals and adapts unsupported input types for the selected provider.
+A public chat can set `modelId`. Omitting it selects the current default. The caller selects a model before submission. Projects and personal Agents have no model-selection tool, though personal Agents can pass along a user-requested model when delegating work. The selected model stays fixed for the run. Runners preserve the assigned request and cannot override it.
+
+Tool messages may contain an `images` array in the same format as user attachments. Preserve it when journaling and returning results. Runners continue returning images as usual during [automatic text-only recovery](../docs/guides/configuration.md#models-and-execution-environments).
+
+When an image request receives HTTP 400 or 422, the Harness records the failed turn and starts a new turn under the same `runId`. A failed `turn_end` can therefore precede a successful `agent_end`. Wait for the terminal run event before treating the run as finished. Personal chat history marks excluded user inputs with `contextExcluded: true`. The original attachments remain available by ID.
 
 A completed `ChatResponse` may include `attachmentIds` for images selected in the final answer. Each reference identifies a stored message and a one-based image index **in that session**. A Runner preserves these IDs on job completion; it does not resend image bytes in the completion receipt. Web clients display the final assistant message’s `images` from session history.
 

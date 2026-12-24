@@ -2,9 +2,9 @@
 
 [Quick start](../QUICK_START.md) · [User credentials](../docs/guides/access.md) · [Desktop Runner](../sdk/node/README.md)
 
-Desktop bundles the shared Vue Console and the same Desktop Runner used by the CLI. Sign in to chat, then optionally enable local tools. The app connects directly to the Go Harness over HTTP(S).
+Desktop bundles the shared Vue Console and the same Desktop Runner used by the CLI. Signing in automatically connects this computer as a device. The app connects directly to the Go Harness over HTTP(S).
 
-When local tools start, the Runner looks for ripgrep on the computer and tries a verified download if it is missing. Packaging leaves the binary out of the app. Chat-only mode skips this check. See [Search tools](../sdk/node/README.md#search-tools) for offline setup and diagnostics.
+When local tools start, the Runner looks for ripgrep on the computer and tries a verified download if it is missing. Packaging leaves the binary out of the app. See [Search tools](../sdk/node/README.md#search-tools) for offline setup and diagnostics.
 
 Use **Settings → Advanced → External agents** to [download the JAgent Skill and connect another assistant](../docs/guides/external-agents.md).
 
@@ -35,18 +35,13 @@ The host platform's app directory appears under `desktop/target/`. Keep its file
 
 The [JAgent icon](assets/jagent.svg) has matching exports in `desktop/assets`. The packager uses `jagent.icns` on macOS and `jagent.ico` on Windows. Desktop uses `jagent.png` for the connection screen and window icons on Linux and Windows.
 
-## Sign in and choose local tools
+## Sign in and use local tools
 
-Enter the Harness address. Choose **Create account** to register and sign in immediately, or [sign in with your password or a pairing code](../docs/guides/access.md). When prompted, choose how to use this computer.
+Enter a trusted Harness address. Choose **Create account** or [sign in with a password or pairing code](../docs/guides/access.md). Desktop automatically starts the embedded Runner. While the app is open, Projects can read and edit files and run commands as your OS user. Use the web Console to chat without connecting this computer.
 
-| Choice | Result |
-| --- | --- |
-| **Continue with chat only** | Chat with JAgent and use devices already connected to the account. |
-| **Enable local tools** | Start the embedded Desktop Runner. Projects can read and edit files and run commands as your OS user while the app is open. |
+Look for **This device** in **Settings → My Devices**. A Project can run on another device even when you send a message from this one.
 
-Open **Chat**. If you enabled tools, look for **This device** in **Settings → My Devices**. A Project can run on another device even when you send a message from this one.
-
-**File → Change Connection…** stops local tools and returns to sign-in. Closing the window quits the app. Revoking a device leaves the login available for chat. Sign out separately through **Login Sessions**.
+Closing the window stops the Runner. Reopening Desktop reconnects the same device. Revoking the device leaves chat available and keeps the Runner disconnected on restart. To reconnect a revoked device or a previously chat-only session, use **File → Change Connection…** and sign in again.
 
 The packaged app stores device state under `~/.jagent-runner` by default. The same Harness origin, account and `JAGENT_RUNNER_HOME` reuse the same device ID. The first device is JAgent’s default.
 

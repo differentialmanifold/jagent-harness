@@ -8,7 +8,7 @@
 
 1. 在源码仓库里[准备运行环境并配置模型](QUICK_START.md#install-and-start)。
 2. 运行 `node scripts/start.mts local` 打开网页控制台，或运行 `node scripts/start.mts desktop` 使用[桌面应用](desktop/README.md)。
-3. 选择 **Create account** 注册账号，在桌面应用中启用本机工具。要使用网页启动器自动接入的设备，请[登录内置的 `local` 账号](QUICK_START.md#developer-sign-in)。其他网页账号可[配对自己的电脑](docs/guides/access.md#remote-harness-and-frontend-local-runner)。
+3. 选择 **Create account** 注册账号。桌面应用会自动接入本机。要使用网页启动器自动接入的设备，请[登录内置的 `local` 账号](QUICK_START.md#developer-sign-in)。其他网页账号可[配对自己的电脑](docs/guides/access.md#remote-harness-and-frontend-local-runner)。
 4. 打开 **Chat**，发送以下请求。
 
    > 在新工作目录里创建 CHECKLIST.md，写入“运行测试”和“写发布说明”。勾选第一项，再读回文件，告诉我文件路径和剩下的待办项。
@@ -19,7 +19,7 @@
 
 ## 整体架构
 
-**登录后就能聊天，需要在某台机器上执行工具时再接入设备。** 客户端负责登录账号和交流，Runner 提供工具。注册到账号下的每个持久化 Runner 实例就是一台**设备**。
+**登录后即可聊天，设备负责执行本地工具。** 客户端负责登录账号和交流，Runner 提供工具。注册到账号下的每个持久化 Runner 实例就是一台**设备**。
 
 ```mermaid
 flowchart TB
@@ -57,9 +57,9 @@ flowchart TB
 
 **一个日常对话入口。** 登录后直接与 JAgent 对话。它可以在你的账号内创建或复用其他 Agent、调整自身设置并检查执行结果。双方互相添加为[联系人](docs/guides/agents.zh-CN.md#联系人)后，还能跨账号收发文字消息。
 
-**桌面应用有两个角色。** 可以只把它当作聊天客户端。启用本机工具后，它还会启动内置的 Desktop Runner。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。手机和机器人 Runner 仍在规划中。
+**桌面应用有两个角色。** 登录桌面应用后，它会打开 Console 并自动启动内置的 Desktop Runner。通过网页登录仅打开 Console，不会接入本机。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。手机和机器人 Runner 仍在规划中。
 
-**命令在哪台机器上执行？** 你可以在 MacBook 上请 JAgent 测试 Linux 服务器上的仓库。Harness 运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。MacBook 可以一直保持仅聊天模式。
+**命令在哪台机器上执行？** 你可以在 MacBook 上请 JAgent 测试 Linux 服务器上的仓库。Harness 运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。你可以在 MacBook 上查看结果。
 
 要在负载均衡器后部署多个 Harness 实例，请参阅[水平扩展](server/README.md#horizontal-scaling)。
 

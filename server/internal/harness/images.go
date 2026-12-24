@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 )
 
 func validateImages(images []imageRef) error {
@@ -163,6 +164,15 @@ func (s *Server) replyImages(ctx context.Context, owner string, j job, msg *mode
 	err = json.Unmarshal([]byte(selected), &images)
 	return images, err
 }
+
+func (m contextMessage) attachmentText() string {
+	text := messageText(m.Message)
+	for i, id := range imageIDs(m.id, m.images) {
+		text += "\nImage attachment " + id + ": " + m.images[i].Name
+	}
+	return text
+}
+
 func visualMessage(text string, images []imageRef) model.Message {
 	parts := []obj{{"type": "text", "text": text}}
 	for _, img := range images {
@@ -173,4 +183,62 @@ func visualMessage(text string, images []imageRef) model.Message {
 		parts = append(parts, obj{"type": "image_url", "image_url": detail})
 	}
 	return model.Message{Role: "user", Content: parts}
+}
+
+func imageFallbackNotice(status model.HTTPError) model.Message {
+	return model.Message{Role: "system", Content: fmt.Sprintf(
+		"Images are omitted for the rest of this run because the provider returned HTTP %d on an earlier request with images. You have only attachment references. Do not claim to have inspected the images.", status)}
+}
+
+func imageRejection(err error, recent []contextMessage) model.HTTPError {
+	var status model.HTTPError
+	if !errors.As(err, &status) || (status != http.StatusBadRequest && status != http.StatusUnprocessableEntity) {
+		return 0
+	}
+	for _, m := range recent {
+		if len(m.images) > 0 && !m.OmitImages {
+			return status
+		}
+	}
+	return 0
+}
+
+// Repeat the excluded input as a new turn, preserving its original memory
+// snapshot and attachment IDs. Completed tool calls stay in the previous turn.
+func retryInput(ctx context.Context, tx *sql.Tx, owner string, j job, failed, turn string, recent []contextMessage) error {
+	replayed := false
+	for _, m := range recent {
+		if m.turn != failed || m.Role != "user" {
+			continue
+		}
+		shown := messageText(m.Message)
+		if shown == "" {
+			shown = "Continue without images."
+		}
+		m.Content = m.attachmentText()
+		if err := recordMessage(ctx, tx, owner, j, turn, m, obj{"content": shown}); err != nil {
+			return err
+		}
+		replayed = true
+	}
+	if replayed {
+		return nil
+	}
+	return record(ctx, tx, owner, j, turn, model.Message{Role: "user", Content: "Continue from the interrupted response using the results already available. Do not repeat completed tool operations."}, nil)
+}
+
+// Earlier turns and tool results are still valid. Keep their text and the
+// original files, but don't send the rejected images again on the next run.
+func saveImageFallback(ctx context.Context, tx *sql.Tx, owner string, j job, cfg model.Config, recent []contextMessage) error {
+	for _, m := range recent {
+		if len(m.images) == 0 || m.OmitImages {
+			continue
+		}
+		m.OmitImages = true
+		if _, err := tx.ExecContext(ctx, "UPDATE harness_messages SET body=$1 WHERE owner=$2 AND session=$3 AND id=$4", jsonString(m), owner, j.Request.Session, m.id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE harness_run_models SET config=$1 WHERE owner=$2 AND id=$3", jsonString(cfg), owner, j.Request.Run)
+	return err
 }

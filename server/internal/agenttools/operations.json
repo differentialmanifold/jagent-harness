@@ -65,7 +65,7 @@
             },
             "inputTypes" : {
               "type" : "array",
-              "description" : "Accepted inputs, including text; add image for image input support. Declaring support is not a test.",
+              "description" : "Defaults to text and image. For text-only models, specify only text.",
               "items" : {
                 "type" : "string",
                 "description" : "Value"
@@ -163,7 +163,7 @@
             },
             "inputTypes" : {
               "type" : "array",
-              "description" : "Accepted inputs, including text; add image for image input support. Declaring support is not a test.",
+              "description" : "Omit to keep the current inputs. Include text and image to enable images, or only text to disable them.",
               "items" : {
                 "type" : "string",
                 "description" : "Value"

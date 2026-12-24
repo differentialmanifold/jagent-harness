@@ -74,6 +74,45 @@ test('a switched or stopped stream cannot update the current chat or report it m
   assert.equal(b.running, false)
 })
 
+test('a failed turn marks its input excluded while the run continues with a text retry', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  const failed = { ...start, turnId: 'first' }
+  const retry = { ...start, turnId: 'second' }
+  const input = { runId: 'job', role: 'user', content: 'describe' }
+  const events = [
+    start,
+    { ...failed, type: 'message_end', payload: { message: { ...input, messageId: 'original', turnId: 'first', images: [{ url: 'data:image/png;base64,AA==' }] } } },
+    { ...failed, type: 'turn_start' },
+    { ...failed, type: 'message_start' },
+    { ...failed, type: 'message_end', payload: { message: { messageId: 'error', runId: 'job', turnId: 'first', role: 'assistant', content: 'HTTP 400', stopReason: 'failed' } } },
+    { ...failed, type: 'turn_end', payload: { status: 'failed' } },
+    { ...retry, type: 'message_end', payload: { message: { ...input, messageId: 'retry', turnId: 'second' } } },
+    { ...retry, type: 'turn_start' },
+    { ...retry, type: 'message_start' },
+    { ...retry, type: 'message_end', payload: { message: { messageId: 'answer', runId: 'job', turnId: 'second', role: 'assistant', content: 'Done' } } },
+    { ...retry, type: 'agent_end' }
+  ].map((event, i) => ({ ...event, eventId: String(i) }))
+  events.slice(0, 6).forEach(event => sources[0].emit('event', event))
+  assert.equal(state.running, true)
+  assert.equal(state.messages[0].contextExcluded, true)
+  events.slice(6).forEach(event => sources[0].emit('event', event))
+  function checkTimeline() {
+    assert.equal(state.running, false)
+    assert.deepEqual(state.messages.map(m => m.messageId), ['original', 'error', 'retry', 'answer'])
+    assert.equal(state.messages[0].contextExcluded, true)
+    assert.equal(state.messages[1].failed, true)
+    assert.equal(state.messages[2].contextExcluded, undefined)
+    assert.equal(state.messages[3].runCompleted, true)
+  }
+  checkTimeline()
+  sources[0].emit('snapshot', { events })
+  checkTimeline()
+  observer.stop()
+})
+
 test('response recovery discards the partial draft and replays only the accepted answer', t => {
   const sources = mockStreams(t)
   const observer = createSessionObserver({ onMissing: assert.fail })

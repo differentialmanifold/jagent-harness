@@ -6,7 +6,7 @@
 
 - **首次安装** — [启动 Harness 并发送第一个请求](../QUICK_START.md#install-and-start)。
 - **已有服务** — [注册或登录账号](guides/access.md)后打开 **Chat**。还没有设备也可以聊天。
-- **操作文件或运行命令** — 在[桌面应用](../desktop/README.md)启用本机工具，或[配对另一台电脑](guides/access.md#remote-harness-and-frontend-local-runner)。[架构图](../README.zh-CN.md#整体架构)展示了客户端、账号与设备的关系。
+- **操作文件或运行命令** — 登录[桌面应用](../desktop/README.md)，或[配对另一台电脑](guides/access.md#remote-harness-and-frontend-local-runner)。[架构图](../README.zh-CN.md#整体架构)展示了客户端、账号与设备的关系。
 
 ## 使用功能
 

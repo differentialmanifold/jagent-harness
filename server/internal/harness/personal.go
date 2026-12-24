@@ -635,7 +635,7 @@ func (s *Server) personalHistory(c *request, p agentProfile) (any, error) {
 	if reverse {
 		cursor = q.Get("before")
 	}
-	query := "SELECT m.id,m.run,t.body,m.created_at FROM harness_messages m JOIN harness_transcripts t ON t.owner=m.owner AND t.session=m.session AND t.id=m.id WHERE m.owner=$1 AND m.session=$2"
+	query := "SELECT m.id,m.run,t.body,m.created_at,COALESCE(x.visible,true) FROM harness_messages m JOIN harness_transcripts t ON t.owner=m.owner AND t.session=m.session AND t.id=m.id LEFT JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id WHERE m.owner=$1 AND m.session=$2"
 	args := []any{c.id(), session}
 	if cursor != "" {
 		var seq int64
@@ -663,12 +663,16 @@ func (s *Server) personalHistory(c *request, p agentProfile) (any, error) {
 	for rows.Next() {
 		var id, run, raw string
 		var ms int64
-		if err := rows.Scan(&id, &run, &raw, &ms); err != nil {
+		var visible bool
+		if err := rows.Scan(&id, &run, &raw, &ms, &visible); err != nil {
 			return nil, err
 		}
 		var m obj
 		if err = json.Unmarshal([]byte(raw), &m); err != nil {
 			return nil, err
+		}
+		if !visible && m["role"] == "user" {
+			m["contextExcluded"] = true
 		}
 		m["messageId"] = id
 		m["runId"] = run

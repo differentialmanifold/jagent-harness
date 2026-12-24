@@ -21,7 +21,13 @@ The Agent selects Skills and MCP tools when sending work to a Project. Each Proj
 
 In **Settings → Models**, configure **Model**, **Base URL** and **API key**, matching the environment setup in Quick start. The initial model displays the values from `JAGENT_MODEL`, `JAGENT_OPENAI_BASE_URL` and `JAGENT_OPENAI_API_KEY` and is editable like any other entry. Saving stores the configuration in the database; saved settings take priority on restart without rewriting environment variables. Keys are masked; leave the key blank to retain it. Save, then use **Test connection** to check connectivity.
 
-**Image input** is visible with the main settings. **More options** contains provider settings, context size, an idle timeout and an optional capability description. The timeout fails a call when the connection cannot be opened or no further bytes arrive for that many seconds. A streamed answer may continue past it while the provider keeps sending data. These settings describe the model for people configuring and selecting it; the connection test checks text connectivity, not image support.
+**Image input** is on by default for the initial model and newly added models. Turn it off for text-only models so the Harness sends attachment references without image data. Existing saved settings stay unchanged. **Test connection** checks text only.
+
+If the provider returns HTTP 400 or 422 for a request containing images, Chat shows the failed turn and marks the unanswered input **Not included in future context**. The Harness automatically retries once in a new turn. You may see your question twice. The original keeps its images for viewing. The retry sends the text and attachment references and tells the model why the images were omitted.
+
+After a successful retry, the rest of that run uses text only. Later messages do not resend the rejected images. New attachments in a new run use your saved **Image input** setting. If the retry fails, the Harness reports the original error.
+
+**More options** contains provider settings, context size, an idle timeout and an optional capability description. The timeout fails a call when the connection cannot be opened or no further bytes arrive for that many seconds. A streamed answer may continue past it while the provider keeps sending data.
 
 Under **More options**, leave **Output token limit** blank to use the provider’s default. If the provider accepts `max_completion_tokens`, set a positive limit below **Context window (tokens)** to reserve that much space for each response. A larger reserve leaves less room for input. Save the change before starting a new run. See [conversation recovery](projects.md#conversation-recovery) if responses keep getting cut off.
 

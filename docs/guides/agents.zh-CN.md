@@ -65,7 +65,9 @@ Agent 应先通过 Project 查看现有实现，再决定怎么改。可以观�
 
 ## 试一试：让 JAgent 把截图发回来并描述内容
 
-在 **Settings → Models** 为一个确实支持看图的模型开启 **Image input**。将截图放在 Desktop Runner 的项目目录下，在 JAgent 的网页对话中发送：
+选择支持看图的模型，并在 **Settings → Models** 确认 **Image input** 已开启。新模型默认开启此选项。如果供应商对含图片的请求返回 HTTP 400 或 422，对话中会先显示失败记录，随后 Harness 会[去掉图片数据自动重试一次](configuration.md#models-and-execution-environments)，并告知模型原因。原图仍可查看。重试成功后，后续消息只保留该图片的引用，不会重复发送原图。下一次运行中的新图片仍按已保存的设置处理。
+
+将截图放在 Desktop Runner 的项目目录下，在 JAgent 的网页对话中发送：
 
 > 打开 `<目录>` 对应的项目，根据 `screen.png` 的实际画面描述布局和颜色，把截图原图和描述一起发到当前对话。
 
@@ -173,7 +175,7 @@ JAgent 会加载 `jagent-help`，读取登记的源码位置和版本，通过�
 
 ## 配置模型
 
-在 **Settings → Models** 配置默认模型、服务地址和密钥。发送按钮旁的模型选择只对下一轮生效。需要看图时，请为支持图片的模型启用 **Image input**。详见[模型选择与图片处理](configuration.md#models-and-execution-environments)和[模型凭据插件](../../server/README.md#model-credential-plugin)。
+在 **Settings → Models** 配置默认模型、服务地址和密钥。发送按钮旁的模型选择只对下一轮生效。初始模型和新增模型默认开启 **Image input**。如果模型只支持文本，请关闭此选项。已保存的设置保持不变。详见[模型选择与图片处理](configuration.md#models-and-execution-environments)和[模型凭据插件](../../server/README.md#model-credential-plugin)。
 
 ## 工具输出与会话恢复
 

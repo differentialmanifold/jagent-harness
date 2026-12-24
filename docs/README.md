@@ -6,7 +6,7 @@
 
 - **New installation** — [Start the Harness and send your first request](../QUICK_START.md#install-and-start).
 - **Existing installation** — [Create an account or sign in](guides/access.md) and open **Chat**. You can chat before connecting a device.
-- **Local files or commands** — Enable tools in [Desktop](../desktop/README.md) or [pair a computer](guides/access.md#remote-harness-and-frontend-local-runner). The [architecture diagram](../README.md#architecture) shows how clients and devices share an account.
+- **Local files or commands** — Sign in to [Desktop](../desktop/README.md) or [pair a computer](guides/access.md#remote-harness-and-frontend-local-runner). The [architecture diagram](../README.md#architecture) shows how clients and devices share an account.
 
 ## Use JAgentHarness
 

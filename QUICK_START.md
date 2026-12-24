@@ -21,10 +21,10 @@ From a source checkout, use the Go version in [server/go.mod](server/go.mod) and
    | Interface | Command | What starts |
    | --- | --- | --- |
    | Web | `node scripts/start.mts local` | Harness, [Console](http://127.0.0.1:5175) and a local device |
-   | Desktop | `node scripts/start.mts desktop` | Harness and Desktop with optional local tools |
+   | Desktop | `node scripts/start.mts desktop` | Harness and Desktop with local tools enabled at sign-in |
 
 3. **Choose an account.** On the web or Desktop, **Create account** signs you in immediately with a new username and password. No operator approval is needed. To use the device the web launcher started for the built-in `local` account, follow [developer sign-in](#developer-sign-in) instead.
-4. Open **Chat**. For the file example, enable local tools in Desktop or [pair a computer](docs/guides/access.md#remote-harness-and-frontend-local-runner) with your account. Verify that **Settings → My Devices** shows it as **Online**.
+4. Open **Chat**. Desktop connects this computer automatically. For the file example on the web, use an existing device or [pair a computer](docs/guides/access.md#remote-harness-and-frontend-local-runner). Verify that **Settings → My Devices** shows it as **Online**.
 
 Stop the local stack with Ctrl+C or quit the combined Desktop app. Both launchers use the same local device state. Stop one before starting the other. [Double-click shortcuts](scripts/README.md) · [Login and pairing help](docs/guides/access.md)
 
@@ -48,7 +48,7 @@ Expect a file path and one open item, “Write release notes”. Check the tool 
 
 1. **Harness host.** Export the model variables above. Extract the [release archive](https://github.com/differentialmanifold/jagent-harness/releases) for your OS and CPU. From a persistent working directory, run `./jagent-server` (`jagent-server.exe` on Windows). Verify it with `./jagent-server status` on that host. It listens on `127.0.0.1:18181` by default. Registration is open by default. [Review who can use your model](server/README.md#storage-and-credentials) before exposing the server. Use a tunnel or a [reverse proxy](docs/guides/access.md#remote-harness-and-frontend-local-runner) for remote access.
 2. **Client.** Enter the reachable Harness URL in Desktop or [host the matching web Console](console/README.md#build-and-host). Select **Create account** to register directly. [Existing accounts](docs/guides/access.md#sign-in-on-another-client) can use a password or another signed-in client.
-3. **Execution machine.** If you need files or shell access there, enable local tools in Desktop or run the [CLI](sdk/node/README.md#install-and-connect) in an interactive terminal.
+3. **Execution machine.** Signing in to Desktop allows the Harness to read and edit local files and run commands while the app is open. To connect a computer without Desktop, run the [CLI](sdk/node/README.md#install-and-connect) in an interactive terminal.
 
    ```sh
    npm install --global jagent

@@ -417,6 +417,9 @@ test(
     assert.ok(environment.sourceWorkspace.startsWith(await realpath(join(dir, 'runner'))))
     for (const path of ['console/src/App.vue', 'server/go.mod', 'QUICK_START.md', 'sdk/node/src/cli.ts'])
       await access(join(environment.sourceWorkspace, path))
+    const assets = join(environment.sourceWorkspace, 'desktop', 'assets')
+    for (const ext of ['png', 'svg']) await access(join(assets, 'jagent.' + ext))
+    for (const ext of ['icns', 'ico']) await assert.rejects(access(join(assets, 'jagent.' + ext)), { code: 'ENOENT' })
     await access(join(environment.runnerSourceWorkspace, 'cli.ts'))
     if (sshd) {
       // Drop the established transport just as a laptop losing its network would.

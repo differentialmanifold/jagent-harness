@@ -353,7 +353,7 @@ func (s *Server) manageModels(ctx context.Context, owner, name string, a obj) (a
 	}
 	switch name {
 	case "models.add":
-		p := profile{Enabled: true, Provider: "openai-compatible", Window: 128000, Inputs: []string{"text"}, Capabilities: []string{}, Timeout: 120, Stream: true, Usage: true}
+		p := profile{Enabled: true, Provider: "openai-compatible", Window: 128000, Capabilities: []string{}, Timeout: 120, Stream: true, Usage: true}
 		if err = json.Unmarshal([]byte(jsonString(a["model"])), &p); err != nil {
 			return nil, invalid("Invalid model")
 		}

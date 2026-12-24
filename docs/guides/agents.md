@@ -73,7 +73,9 @@ Use a real repository URL and branch. The Agent discovers Runner capabilities, r
 
 ### Try it: return and describe a screenshot
 
-Enable **Image input** for a model that supports vision in **Settings → Models**. Save a screenshot in a directory on your Desktop Runner. In JAgent's web chat, send:
+Choose a model that supports vision. In **Settings → Models**, check that **Image input** is on. New models have it on by default. If a provider rejects an image request with HTTP 400 or 422, Chat shows the failed turn followed by an [automatic text-only retry](configuration.md#models-and-execution-environments). You can still view the original image. Later messages keep its reference without resending it.
+
+Save a screenshot in a directory on your Desktop Runner. In JAgent's web chat, send:
 
 > Open the project in `<directory>`. Use the actual pixels of `screen.png` to describe its layout and colors. Return the original screenshot here with the description.
 

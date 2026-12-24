@@ -193,6 +193,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, err
 		}
 	}
+	var imageFailure error
 	for step := 0; ; step++ {
 		tools, system, resources, err := s.projectPrompt(ctx, owner, j)
 		if err != nil {
@@ -237,9 +238,13 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 		}
 		var messages []model.Message
+		var recent []contextMessage
 		var prepareErr error
 		if !readyToRetry {
-			messages, prepareErr = s.preparedContext(ctx, owner, j, turn, system, tools, client)
+			messages, recent, prepareErr = s.preparedContext(ctx, owner, j, turn, system, tools, client)
+			if status := client.Config.ImageFallback; status != 0 {
+				messages = append(messages, imageFallbackNotice(status))
+			}
 			if repeats == 3 {
 				messages = append(messages, model.Message{Role: "system", Content: "Three consecutive tool batches produced the same failure. Change your approach or explain the blocker."})
 			}
@@ -294,6 +299,24 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			return result, nil
 		}
 		if err != nil {
+			if status := imageRejection(err, recent); client.Config.Images && status != 0 {
+				if saved := s.recordFailure(ctx, owner, j, turn, err); saved != nil {
+					return result, saved
+				}
+				next := store.Secret("turn_")
+				if saved := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
+					return retryInput(ctx, tx, owner, j, turn, next, recent)
+				}); saved != nil {
+					return result, saved
+				}
+				turn, imageFailure = next, err
+				client.Config.Images = false
+				client.Config.ImageFallback = status
+				continue
+			}
+			if imageFailure != nil {
+				err = imageFailure
+			}
 			if errors.Is(err, model.ErrContextLimit) || errors.Is(err, errCompaction) {
 				if err = s.beginRepair(ctx, owner, j, turn, err); err == nil {
 					err = s.waitRepair(ctx, owner, j)
@@ -349,6 +372,11 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			}
 		}
 		if err := s.runTx(ctx, owner, j, func(tx *sql.Tx) error {
+			if imageFailure != nil {
+				if err := saveImageFallback(ctx, tx, owner, j, client.Config, recent); err != nil {
+					return err
+				}
+			}
 			var chat string
 			e := tx.QueryRowContext(ctx, "DELETE FROM harness_context_recoveries WHERE owner=$1 AND run=$2 RETURNING chat", owner, j.Request.Run).Scan(&chat)
 			if e == nil {
@@ -371,6 +399,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		}); err != nil {
 			return result, err
 		}
+		imageFailure = nil
 		for _, sc := range serverCalls {
 			// Check the durable stop flag before each side effect, including remote MCP.
 			var cancelled bool
