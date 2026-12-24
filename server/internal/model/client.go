@@ -65,6 +65,7 @@ type Config struct {
 	BaseURL, Key, Model          string
 	UseExecCredential            bool `json:"useExecCredential,omitempty"`
 	Stream, IncludeUsage, Images bool
+	ImageFallback                HTTPError `json:"imageFallback,omitempty"`
 	Temperature                  *float64
 	Window                       int
 	MaxCompletionTokens          int
@@ -209,8 +210,9 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
 			}
-			if readErr != nil && !HTTPError(resp.StatusCode).Retryable() {
-				return nil, "", readErr
+			status := HTTPError(resp.StatusCode)
+			if readErr != nil && !status.Retryable() {
+				return nil, "", fmt.Errorf("%w: %w", status, readErr)
 			}
 			// Some compatible providers only accept their default choice.
 			if (resp.StatusCode == 400 || resp.StatusCode == 422) && request["tool_choice"] != nil && strings.Contains(strings.ToLower(string(detail)), "tool_choice") {
@@ -223,9 +225,8 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 				continue
 			}
 			if contextRejection(resp.StatusCode, detail) {
-				return nil, "", fmt.Errorf("%w: provider returned HTTP %d", ErrContextLimit, resp.StatusCode)
+				return nil, "", fmt.Errorf("%w: %w", ErrContextLimit, status)
 			}
-			status := HTTPError(resp.StatusCode)
 			err = status
 			retry = status.Retryable()
 		}

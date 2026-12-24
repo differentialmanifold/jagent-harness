@@ -41,6 +41,8 @@ Ask JAgent to change the Project’s inline output budget for future runs. The `
 
 ### Conversation recovery
 
+**Image request rejected.** Chat keeps the failed turn visible while the Harness [retries without images](configuration.md#models-and-execution-environments). If a Runner tool supplied the image, the retry uses the saved tool result so the operation does not need to run again.
+
 **Incomplete response or invalid arguments.** If the provider reports that it reached the output limit, or a tool call lacks a valid JSON object, the Harness rejects the entire batch. Chat shows up to two retries. The model gets instructions to shorten its answer, split large operations or correct the arguments. The Harness keeps earlier tool results and retries only the rejected response. After three unsuccessful attempts, check the error and the last completed tool before asking the Agent to continue. For repeated truncation, try smaller tasks or check the [output token limit](configuration.md#models-and-execution-environments).
 
 **Input too large.** If compaction cannot fit a request or the model provider rejects its input length, the Harness pauses the run and opens a recovery chat under JAgent. Other chats can continue. JAgent can shorten repetitive results while retaining the originals by reference. When the request fits, the original run resumes at the model call. Check the session for an error if repair fails or the provider rejects it again at the same checkpoint.

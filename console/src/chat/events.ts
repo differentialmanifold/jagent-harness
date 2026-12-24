@@ -1,5 +1,5 @@
 import type { SessionState } from './session.ts'
-import type { AgentEvent, Metadata } from '../types.ts'
+import type { AgentEvent, Message, Metadata } from '../types.ts'
 import {
   applyRunInputBatch,
   eventRunId,
@@ -29,6 +29,11 @@ import {
   appendCustomEventMessage
 } from './messages.ts'
 import { excludedInputIds } from '../utils/failedTurn.ts'
+
+function markExcludedInputs(state: SessionState, failure: Message) {
+  const excluded = new Set(excludedInputIds(state.messages, failure))
+  for (const message of state.messages) if (excluded.has(message.messageId)) message.contextExcluded = true
+}
 
 export function archivedMessages(sessionId: string, events: AgentEvent[]) {
   const archive = createSessionRuntimeState(sessionId)
@@ -90,6 +95,8 @@ export function handleAgentEvent(eventName: string, event: AgentEvent, state: Se
     }
   } else if (type === 'message_end' || type === 'context_message_repaired') {
     mergeMessage(payload.message && { ...payload.message }, state, type === 'context_message_repaired')
+    // A failed turn can be followed by an automatic retry in the same run.
+    if (payload.message?.stopReason === 'failed') markExcludedInputs(state, payload.message)
   } else if (type === 'tool_execution_start') {
     startToolExecution(event, payload, state)
   } else if (type === 'tool_execution_update') {
@@ -134,11 +141,10 @@ export function handleAgentEvent(eventName: string, event: AgentEvent, state: Se
         runId: event.runId, turnId: failedTurnId, role: 'assistant', stopReason: 'failed',
         failed: true, content: payload.message || payload.error || 'Agent request failed' }
       state.messages.push(failure)
+      markExcludedInputs(state, failure)
     }
     failure.failed = true
     failure.runDurationMillis = runDurationMillis
-    const excluded = new Set(excludedInputIds(state.messages, failure))
-    for (const message of state.messages) if (excluded.has(message.messageId)) message.contextExcluded = true
     markMessagesChanged(state)
     finishActiveTurn('failed', state)
     endRun(state)

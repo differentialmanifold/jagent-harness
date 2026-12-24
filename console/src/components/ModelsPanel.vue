@@ -60,7 +60,7 @@
         <div class="model-image-input">
           <label :for="`model-image-${model.id}`">
             <strong>Image input</strong>
-            <span>Enable if this model can read image attachments.</span>
+            <span>Turn off for models that only accept text.</span>
           </label>
           <el-switch
             :id="`model-image-${model.id}`"
@@ -188,7 +188,7 @@ function add() {
     provider: "openai-compatible",
     baseUrl: "",
     apiKey: "",
-    inputTypes: ["text"],
+    inputTypes: ["text", "image"],
     capabilities: [],
     description: "",
     contextWindowTokens: 128000,

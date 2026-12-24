@@ -27,10 +27,10 @@ Describe only what is needed. Read the target before editing, preserve unrelated
 A user's request to configure a model is allowed. A visual task can use an enabled image-capable model without changing the default.
 
 1. Describe `models`, then call `models.list` to obtain the current revision, IDs and connection settings.
-2. Use `models.add` with a new stable ID, display name and the provider's model name. For image input, include both `text` and `image` in `inputTypes` when supported by that model. Use `models.update` for changes to an existing ID.
+2. Use `models.add` with a new stable ID, display name and the provider's model name. New models accept text and images by default. For text-only models, set `inputTypes` to `["text"]`. Use `models.update` for changes to an existing ID.
 3. To reuse a connection's stored API key, pass its model ID as `credentialsFrom` when adding and use exactly the same provider and base URL. The key is copied server-side and never returned. Do not ask the user to paste keys into chat. A new endpoint needing a new key requires secure entry in Console Models; explain this specific missing prerequisite, rather than claiming models cannot be added. Changing an existing provider or URL clears its previous key.
 4. Preserve the default unless the user requested changing it. Adding a model does not switch the current run. Execution still uses the user-selected model or the default.
-5. Use `models.test` to check text connectivity and report its actual result. This test does not verify image understanding; declaring image support is not an image test. Verify with a real image request before claiming that capability was tested.
+5. Use `models.test` to check text connectivity. Verify vision with a real image request. After HTTP 400 or 422 on an image request, Chat shows the failed turn and the Harness retries once without images. If it succeeds, the run continues with text and attachment references. Later messages do not resend the rejected images. Explain the limitation if it affects the answer. A text-only retry cannot verify vision.
 
 Normal configuration work does not require a source Project. If a needed resource or operation is absent from `describe`, state the unsupported step and consult the matching source or the documented Console workflow. Browser uploads, new secret entry and external account authorization can require user participation; a Skill does not bypass that requirement.
 

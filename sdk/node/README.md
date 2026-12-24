@@ -8,6 +8,8 @@ For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentR
 
 The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to JAgent.
 
+The troubleshooting snapshot keeps the Desktop SVG and PNG icons. To package Desktop for macOS or Windows, use a full checkout with the `.icns` and `.ico` files.
+
 The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. JAgent sees this path as `runnerSourceWorkspace`.
 
 ## Install and connect

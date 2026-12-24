@@ -35,7 +35,7 @@ func preparedTestMessages(t *testing.T, s *Server, owner string, j job) []model.
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages, err := s.preparedContext(ctx, owner, j, "turn", system, tools, model.Client{})
+	messages, _, err := s.preparedContext(ctx, owner, j, "turn", system, tools, model.Client{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ms, err := s.preparedContext(ctx, owner, j, "t", "System", nil, client)
+	ms, _, err := s.preparedContext(ctx, owner, j, "t", "System", nil, client)
 	if err != nil || len(ms) != 3 || !strings.Contains(messageText(ms[0]), "previous task") {
 		t.Fatalf("compacted context: %d %v", len(ms), err)
 	}
@@ -133,7 +133,7 @@ func TestCompactionPreservesHistoryAndResumesAtCursor(t *testing.T) {
 	if stored != 7 || seq != 5 {
 		t.Fatalf("retained %d messages, cursor %d", stored, seq)
 	}
-	ms, err = s.preparedContext(ctx, owner, j, "t", "System", nil, client)
+	ms, _, err = s.preparedContext(ctx, owner, j, "t", "System", nil, client)
 	if err != nil || len(ms) != 3 {
 		t.Fatalf("resume: %d %v", len(ms), err)
 	}
@@ -171,7 +171,7 @@ func TestCompactionCountsReasoningBeforePreflight(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ms, err := s.preparedContext(ctx, "u", j, "t", "System", nil, client)
+	ms, _, err := s.preparedContext(ctx, "u", j, "t", "System", nil, client)
 	if err != nil || len(ms) != 21 || calls != 1 {
 		t.Fatalf("compaction: %d messages, %d summaries, %v", len(ms), calls, err)
 	}
@@ -207,7 +207,7 @@ func TestCompactionEndReportsEstimatedTokenCounts(t *testing.T) {
 		}
 	}
 	tools := []model.Tool{{Name: "read", Parameters: obj{"type": "object"}}}
-	ms, err := s.preparedContext(ctx, "u", j, "t", "System", tools, client)
+	ms, _, err := s.preparedContext(ctx, "u", j, "t", "System", tools, client)
 	if err != nil {
 		t.Fatal(err)
 	}

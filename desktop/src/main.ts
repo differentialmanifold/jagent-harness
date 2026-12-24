@@ -83,7 +83,7 @@ async function connect(profile: Profile) {
   status('Connecting…', true)
   try {
     const { browser, originDeviceId } = await consoleSession(profile.server, profile.user)
-    // A revoked device leaves its login intact. Enabling tools again requires consent.
+    // Restoring a session must never re-enroll a revoked device.
     if (!profile.deviceId || profile.deviceId !== originDeviceId) {
       delete profile.deviceId
       return await openConsole(profile, browser)
@@ -157,32 +157,24 @@ async function launch() {
       const server = serverOrigin(address)
       const user = await signIn(server, setup)
       const profile: Profile = { server, user: user.userId }
-      const { response } = await dialog.showMessageBox(setup, {
-        type: 'question', message: 'Enable local tools on this computer?',
-        detail: user.name + ' (' + user.userId + ') on ' + server +
-          ' will be able to read and edit files and run commands as your OS user while JAgent is open.',
-        buttons: ['Continue with chat only', 'Enable local tools'], defaultId: 0, cancelId: 0,
+      const { browser } = await consoleSession(server, user.userId)
+      const { AgentRunner, codingEnvironment } = await import('jagent')
+      const local = await AgentRunner.create({
+        ...codingEnvironment(), server, userId: user.userId, home: process.env.JAGENT_RUNNER_HOME,
+        name: process.env.JAGENT_RUNNER_NAME, version: app.getVersion(),
       })
-      if (response === 1) {
-        const { browser } = await consoleSession(server, user.userId)
-        const { AgentRunner, codingEnvironment } = await import('jagent')
-        const local = await AgentRunner.create({
-          ...codingEnvironment(), server, userId: user.userId, home: process.env.JAGENT_RUNNER_HOME,
-          name: process.env.JAGENT_RUNNER_NAME, version: app.getVersion(),
-        })
-        try {
-          await local.enroll(async (device, headers) => {
-            const result = await browser.fetch(server + '/api/v1/devices/enroll', {
-              method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-              body: JSON.stringify(device), credentials: 'include', redirect: 'error',
-              bypassCustomProtocolHandlers: true, signal: AbortSignal.timeout(15000),
-            })
-            if (!result.ok) throw new Error('Device enrollment failed. Check your account and try again.')
-            await result.text()
+      try {
+        await local.enroll(async (device, headers) => {
+          const result = await browser.fetch(server + '/api/v1/devices/enroll', {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify(device), credentials: 'include', redirect: 'error',
+            bypassCustomProtocolHandlers: true, signal: AbortSignal.timeout(15000),
           })
-          profile.deviceId = local.identity.deviceId
-        } finally { await local.close() }
-      }
+          if (!result.ok) throw new Error('Device enrollment failed. Check your account and try again.')
+          await result.text()
+        })
+        profile.deviceId = local.identity.deviceId
+      } finally { await local.close() }
       connecting = false
       await connect(profile)
     } catch (error) {

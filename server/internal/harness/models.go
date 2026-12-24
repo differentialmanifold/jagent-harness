@@ -39,6 +39,8 @@ type catalog struct {
 	Models   []profile `json:"models"`
 }
 
+func defaultModelInputs() []string { return []string{"text", "image"} }
+
 func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 	var raw string
 	var out catalog
@@ -50,7 +52,7 @@ func (s *Server) catalog(ctx context.Context, owner string) (catalog, error) {
 			BaseURL: cfg.BaseURL, APIKey: cfg.Key, Configured: cfg.Key != "" || cfg.UseExecCredential,
 			Window: cfg.Window, MaxCompletionTokens: cfg.MaxCompletionTokens, Temperature: cfg.Temperature,
 			Timeout: int(model.ConfiguredTimeout(s.model.HTTP).Seconds()), Stream: cfg.Stream, Usage: cfg.IncludeUsage,
-			Enabled: true, Inputs: []string{"text"}, Capabilities: []string{},
+			Enabled: true, Inputs: defaultModelInputs(), Capabilities: []string{},
 		}
 		return catalog{Source: "bootstrap", Default: p.ID, Models: []profile{p}}, nil
 	}
@@ -133,10 +135,22 @@ func (s *Server) saveCatalog(ctx context.Context, owner string, cat catalog) (an
 	if old.Revision != cat.Revision {
 		return nil, invalid("Model settings changed; reload before saving")
 	}
+	previous := make(map[string]profile, len(old.Models))
+	for _, p := range old.Models {
+		previous[p.ID] = p
+	}
 	enabled := false
 	seen := map[string]bool{}
 	for i := range cat.Models {
 		p := &cat.Models[i]
+		prev, exists := previous[p.ID]
+		if p.Inputs == nil {
+			if exists {
+				p.Inputs = prev.Inputs
+			} else {
+				p.Inputs = defaultModelInputs()
+			}
+		}
 		if seen[p.ID] || !toolName.MatchString(p.ID) || p.Provider != "openai-compatible" || strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Model) == "" || p.Window < 1024 || p.Window > 10000000 || p.Timeout < 1 || p.Timeout > 3600 || !slices.Contains(p.Inputs, "text") {
 			return nil, invalid("Invalid model profile")
 		}
@@ -155,13 +169,8 @@ func (s *Server) saveCatalog(ctx context.Context, owner string, cat catalog) (an
 		} else if p.APIKey != "" {
 			return nil, invalid("Set a model URL for this key")
 		}
-		if p.APIKey == "" {
-			for _, prev := range old.Models {
-				if prev.ID == p.ID && model.SameBaseURL(prev.BaseURL, p.BaseURL) {
-					p.APIKey = prev.APIKey
-					break
-				}
-			}
+		if p.APIKey == "" && exists && model.SameBaseURL(prev.BaseURL, p.BaseURL) {
+			p.APIKey = prev.APIKey
 		}
 	}
 	if !enabled {

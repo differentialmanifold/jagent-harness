@@ -898,6 +898,8 @@
         },
         "inputTypes": {
           "type": "array",
+          "default": ["text", "image"],
+          "description": "New models accept text and images by default. Omit on update to keep the saved inputs.",
           "items": {
             "type": "string"
           }
