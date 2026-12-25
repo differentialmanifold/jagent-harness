@@ -92,6 +92,14 @@ test(
       }
       if (last.content === 'read the delegated file with browser research available') {
         assert.match(messages[0].content, /JAGENT_SKILLS_DIR/)
+        reply = toolCall('load_desktop', 'skill', { path: 'skills/computer-use/SKILL.md' })
+      } else if (last.tool_call_id === 'load_desktop') {
+        assert.match(last.content, /get_guide/)
+        reply = toolCall('check_desktop', 'bash', {
+          command: 'test -f "$JAGENT_SKILLS_DIR/computer-use/scripts/cua.mjs" && echo staged',
+        })
+      } else if (last.tool_call_id === 'check_desktop') {
+        assert.match(last.content, /"stdout":"staged/)
         reply = toolCall('load_bundle', 'skill', { path: 'skills/check/SKILL.md' })
       } else if (last.tool_call_id === 'load_bundle') {
         assert.match(last.content, /scripts\/verify.sh/)
@@ -116,7 +124,7 @@ test(
           assert.ok(!tools.some(t => t.function.name === 'skill'))
           reply = call('send_workspace', {
             action: 'send', sessionId, text: 'read the delegated file with browser research available',
-            skills: ['browser-research', 'check'],
+            skills: ['browser-research', 'computer-use', 'check'],
           })
         } else reply = { role: 'assistant', content: 'The Runner is checking the file.' }
       }

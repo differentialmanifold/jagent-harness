@@ -131,3 +131,34 @@ func TestRunnerSkillFiles(t *testing.T) {
 	}
 	d.request("GET", download, desk, nil, 403)
 }
+
+func TestComputerUseSkill(t *testing.T) {
+	f, ss := resourceFixture(t)
+	ctx := t.Context()
+	files := func() map[string]file {
+		t.Helper()
+		res, err := f.s.projectResources(ctx, "local", ss.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.files
+	}
+	if len(files()) != 0 {
+		t.Fatal("unrequested Skill")
+	}
+	dispatchSelection(t, f, ss, obj{"skills": []string{"computer-use"}})
+	var buf bytes.Buffer
+	if err := writeSkillsZip(&buf, files()); err != nil {
+		t.Fatal(err)
+	}
+	archive := readSkillZip(t, buf.Bytes())
+	for _, path := range []string{"SKILL.md", "scripts/cua.mjs", "scripts/install.mjs", "scripts/cua.json"} {
+		if archive["skills/computer-use/"+path] == "" {
+			t.Fatalf("missing %s", path)
+		}
+	}
+	toggleResource(t, f, "skill", "computer-use", false)
+	if len(files()) != 0 {
+		t.Fatal("disabled Skill still staged")
+	}
+}

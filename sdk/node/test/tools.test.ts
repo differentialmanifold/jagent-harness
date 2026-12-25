@@ -154,6 +154,8 @@ test('search backends agree on globs, hidden files, ignore directories, Unicode 
 })
 test('bash exposes isolated browser session, errors, timeout and cancellation', async (t) => {
   const { call } = await fixture(t)
+  const node = await call('bash', { command: 'ELECTRON_RUN_AS_NODE=1 "$JAGENT_NODE" -p process.version' })
+  assert.equal(node.content.stdout.trim(), process.version)
   const success = await call('bash', { command: 'echo "$PLAYWRIGHT_CLI_SESSION"' })
   assert.equal(
     success.content.stdout.trim(),

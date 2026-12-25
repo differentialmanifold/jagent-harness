@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"mime"
+	"path"
 	"slices"
 	"strings"
 
@@ -29,7 +31,7 @@ func bundledSkills(root string) map[string]file {
 			return err
 		}
 		p := strings.TrimPrefix(name, root)
-		files[p] = file{Path: p, Content: string(data), Media: "text/markdown", Source: "builtin"}
+		files[p] = file{Path: p, Content: string(data), Media: mime.TypeByExtension(path.Ext(p)), Source: "builtin"}
 		return nil
 	})
 	if err != nil {

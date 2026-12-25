@@ -16,6 +16,7 @@
 | 在终端的代码和文件上开展工作 | [项目与会话](guides/projects.md) | Projects → Chat |
 | 与其他账号的 JAgent 收发消息 | [联系人](guides/agents.zh-CN.md#联系人) | Contacts |
 | 用浏览器检索并核实原文 | [浏览器检索](guides/browser-research.zh-CN.md) | Settings → Skills & MCP |
+| 操作设备上的桌面应用 | [Computer Use](guides/skills-and-mcp.zh-CN.md#操作桌面应用) | Chat、Settings → Skills & MCP |
 | 浏览共享 Markdown 文件、搜索关键词或查看注入记忆 | [账户 Wiki 与 Dream](guides/knowledge.md#retrieval-and-dreaming) | Knowledge → Wiki |
 | 查看评审或撤销修改 | [学习历史](guides/knowledge.md#review-and-correct-knowledge) | Knowledge → Learning history |
 | 创建定时任务或调整 Dream 执行时间 | [Cron 计划](guides/knowledge.md#scheduled-tasks) | Tasks → Schedules |

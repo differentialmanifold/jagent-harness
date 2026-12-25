@@ -16,6 +16,7 @@
 | Exchange messages with another account’s JAgent | [Contact permissions](guides/agents.md#contacts) | Contacts |
 | Chat about code or files on a terminal | [Projects and conversations](guides/projects.md) | Projects → Chat |
 | Search the web with a browser and verify original sources | [Browser research](guides/browser-research.md) · [中文](guides/browser-research.zh-CN.md) | Settings → Skills & MCP |
+| Operate an app on a device’s desktop | [Computer Use](guides/skills-and-mcp.md#computer-use) · [中文](guides/skills-and-mcp.zh-CN.md#操作桌面应用) | Chat, Settings → Skills & MCP |
 | Browse shared Markdown files, search by keyword or inspect injected memory | [Account wiki and Dream](guides/knowledge.md#retrieval-and-dreaming) | Knowledge → Wiki |
 | Inspect reviews or undo a change | [Learning history](guides/knowledge.md#review-and-correct-knowledge) | Knowledge → Learning history |
 | Schedule recurring work or change when Dream runs | [Cron schedules](guides/knowledge.md#scheduled-tasks) | Tasks → Schedules |
