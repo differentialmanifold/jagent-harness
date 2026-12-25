@@ -41,6 +41,24 @@ Agent 打开 Project 会话后，可以在调用 `projects` 时按需填写资�
 
 Project 保留自己的指令、工具选择和可选的 MCP 配置。同名 MCP 服务优先采用项目配置。Agent 按会话选择 Skill。系统设置中的 Agent 和 Project 默认项只保留共享指令。
 
+## 操作桌面应用
+
+JAgent 优先使用现有工具、命令行、脚本和 API，网页交互使用 Playwright。只有这些方式都无法完成某个步骤时，才应使用 Computer Use 操作桌面。例如，即使后续步骤需要桌面应用，从网页下载报表这一步仍可在浏览器中完成。
+
+要体验桌面操作，可以在主显示器上打开一个空白文本编辑器，让 JAgent 操作屏幕上已打开的文档。
+
+> 在我的笔记本电脑上，把“Hello JAgent”输入空白文档，确认文字已经出现，先不要保存。
+
+在 **Settings → Skills & MCP → Availability** 确认内置的 `computer-use` Skill 可用。与浏览器操作一样，JAgent 判断任务是否需要这个 Skill，并在派发时为目标设备上的 Project 对话选择它。Project 用现有的 **bash** 工具调用 Cua，用 **read** 查看截图。需要查看画面时，请启用这两个工具并选择[支持看图的模型](configuration.md#models-and-execution-environments)。
+
+Runner 需要运行在已解锁的 x64 或 ARM64 桌面上，支持 macOS、Windows 和使用 glibc 的 Linux。Linux 建议使用 X11，Wayland 支持情况取决于桌面环境和应用。在 macOS 上，截图需要屏幕录制权限，输入需要辅助功能权限。
+
+首次使用时，Skill 脚本在设备上 从 `registry.npmjs.org` 下载固定版本的 [Cua Driver SDK](https://github.com/trycua/cua/blob/main/libs/cua-driver/typescript/README.md) 及其依赖，校验完整性后用 `tar` 解压。Runner 自带 Node 运行环境，无需另行安装 npm、Python 或 Cua。后续运行复用 `~/.jagent-runner/environments/computer-use` 中的缓存。若已设置 `JAGENT_RUNNER_HOME`，则使用该目录下的 `environments/computer-use`。
+
+Project 通过 `get_guide` 读取内嵌 SDK 的官方指南，用 `describe` 查询原生工具和参数。Skill 在本次运行的多次 Bash 调用间复用 Cua 会话。操作结束时用 `close` 关闭会话。Runner 清理临时目录或会话闲置五分钟后，脚本也会自动退出。
+
+**JAgent 截图前不会在设备上弹窗请求批准。** 请先关闭包含隐私信息的窗口。截图暂存在本次运行的 Skill 目录中。工具返回的文字和通过 **read** 打开的截图会发送给 Harness，可能发送给模型供应商并保留在对话历史中。如需中断，请在对话中点击 **Stop**。
+
 ## 运行随 Skill 提供的脚本
 
 选择 **Skill files → Import zip**。ZIP 支持 `skills/<name>/SKILL.md`、`<name>/SKILL.md` 或根目录下的 `SKILL.md`。清单位于根目录时，导入工具使用 YAML 中的 `name` 或压缩包名。配套文件应放在清单所在目录或其子目录中。

@@ -74,6 +74,8 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
       env: {
         ...process.env,
         ...(windows ? { CHERE_INVOKING: '1' } : {}),
+        // The packaged desktop app can run Skill scripts without a system Node installation.
+        JAGENT_NODE: process.execPath.replaceAll('\\', '/'),
         JAGENT_SKILLS_DIR: ctx.skillsDirectory?.replaceAll('\\', '/'),
         PLAYWRIGHT_CLI_SESSION: 'ja-' + digest(ctx.sessionId).slice(0, 20),
       },

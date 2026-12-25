@@ -41,6 +41,24 @@ Each send replaces that chat’s selection. Repeat needed names on follow-ups. O
 
 The Project keeps its own instructions, enabled tools and optional MCP servers. A Project server takes precedence over a selected server of the same name. The Agent selects Skills for each chat. Only instructions are shared through the Agent and Project defaults in Settings.
 
+## Computer Use
+
+Computer Use is a last resort. JAgent prioritizes direct tools, commands, scripts and APIs, and uses Playwright for browser interactions. It should operate the desktop only for steps those methods cannot complete. For example, downloading a report from a web page can stay in the browser even if a later step needs a desktop app.
+
+To try a desktop task, open a blank text editor on the primary display and ask JAgent to use the document already on screen.
+
+> On my laptop, type “Hello JAgent” into the blank document, check that it appears and leave it unsaved.
+
+Check **Settings → Skills & MCP → Availability** for the built-in `computer-use` Skill. As with browser automation, JAgent decides when it is needed and selects it when sending work to a Project on the target device. The Project uses **bash** to call Cua and **read** to inspect screenshots. For visual tasks, enable both tools and choose a model that can [see images](configuration.md#models-and-execution-environments).
+
+Use an unlocked x64 or ARM64 desktop running macOS, Windows or Linux with glibc. On Linux, prefer X11. Wayland support varies by desktop and app. On macOS, allow Screen Recording for captures and Accessibility for input.
+
+On first use, the Skill script downloads the pinned [Cua Driver SDK](https://github.com/trycua/cua/blob/main/libs/cua-driver/typescript/README.md) and its dependencies from `registry.npmjs.org`, checks their integrity and extracts them with `tar`. The Runner provides Node. No separate npm, Python or Cua installation is needed. Later runs reuse the local cache in `~/.jagent-runner/environments/computer-use` (under `JAGENT_RUNNER_HOME` when set).
+
+The Project reads the embedded SDK’s official instructions with `get_guide` and looks up native tools and arguments with `describe`. The Skill reuses one Cua session across Bash calls in the run. The Project calls `close` when finished. The helper also exits when the Runner removes the temporary Skill directory or after five idle minutes.
+
+**JAgent does not ask for local approval before capture.** Close private windows first. Screenshots stay in the temporary Skill directory for this run. Tool text and images opened with **read** go to the Harness, may reach the model provider and can remain in chat history. Use **Stop** in Chat to interrupt.
+
 ## Run a bundled script
 
 Use **Skill files → Import zip**. The ZIP can start with `skills/<name>/SKILL.md`, `<name>/SKILL.md` or a root-level `SKILL.md`. At the root the importer uses the YAML `name` or the archive name. Keep supporting files next to or below the manifest.

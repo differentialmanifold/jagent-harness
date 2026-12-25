@@ -50,7 +50,7 @@ Start with `docs/README.md` and the relevant guide. For implementation questions
 - For an interrupted response, inspect `model_retry` events and the failed message metadata. Check the last completed tool before continuing. A rejected batch ran no tools. Distinguish output truncation from input context repair using `docs/guides/projects.md`.
 - `docs/guides/configuration.md`: models, instructions, tools and Skill scopes.
 - `docs/guides/knowledge.md`: the account wiki, shared dream insights, and private Skills.
-- `docs/guides/skills-and-mcp.md`: Skill-activated MCP tools.
+- `docs/guides/skills-and-mcp.md` covers Skill selection, linked MCP tools and Computer Use setup. Use direct tools, commands, code, APIs and browser automation first. Only if a step needs desktop interaction, send `skills: ["computer-use"]` and `requiresVision: true` to the Project on the intended device. The Project uses Bash to call Cua and Read to inspect screenshots.
 - `docs/guides/agents.md`: Agent tasks, projects and delegation.
 - `QUICK_START.md`: startup and configuration reference.
 - `server/internal/`: HTTP, storage and Agent implementations.

@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12+. The Runner connects outbound to the Go Harness and registers seven tools: `read`, `ls`, `find`, `grep`, `write`, `edit` and `bash`. Windows requires Git for Windows to use `bash`. See [Search tools](#search-tools) for automatic ripgrep setup.
 
-For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. The host must provide the interpreter and dependencies. Write results to the workspace because the Skill directory is temporary.
+For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. For Node scripts, use `ELECTRON_RUN_AS_NODE=1 "$JAGENT_NODE" "$JAGENT_SKILLS_DIR/reports/scripts/run.mjs"` to use the Runner’s runtime, including on packaged Desktop. Other interpreters and dependencies must be available on the device. Write results to the workspace because the Skill directory is temporary.
 
 The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to JAgent.
 
