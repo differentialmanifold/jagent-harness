@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -235,19 +234,14 @@ func (s *Server) browse(c *request) (any, error) {
 }
 func (s *Server) poll(c *request) (any, error) {
 	id := c.device
+	query := c.URL.Query()
+	acceptJobs := query.Get("acceptJobs") != "false"
+	acceptRequests := query.Get("acceptRequests") != "false"
 	active := map[string]bool{}
-	for _, a := range strings.Split(c.URL.Query().Get("activeRun"), ",") {
+	for _, a := range strings.Split(query.Get("activeRun"), ",") {
 		if a != "" {
 			active[a] = true
 		}
-	}
-	available := len(active) == 0
-	if v := c.URL.Query().Get("availableSlots"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return nil, invalid("Invalid available slots")
-		}
-		available = n > 0
 	}
 	if _, err := s.db.ExecContext(c.Context(), "UPDATE harness_devices SET last_seen=$1 WHERE owner=$2 AND id=$3 AND revoked_at=0", now(), c.id(), id); err != nil {
 		return nil, err
@@ -263,11 +257,12 @@ func (s *Server) poll(c *request) (any, error) {
 			return nil, err
 		}
 		out := obj{}
-		if err := s.pollRequest(c, out); err != nil {
-			return nil, err
+		if acceptRequests {
+			if err := s.pollRequest(c, out); err != nil {
+				return nil, err
+			}
 		}
-		err := s.pollJobs(c, id, active, available, out)
-		if err != nil {
+		if err := s.pollJobs(c, id, active, acceptJobs, out); err != nil {
 			return nil, err
 		}
 		if len(out) > 0 {

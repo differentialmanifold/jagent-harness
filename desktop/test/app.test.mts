@@ -128,7 +128,13 @@ test('Desktop supports pairing, local tools, session management and self-registr
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ sessionId, stream: true, messages: [{ role: 'user', content: 'read check.txt' }] }),
       })
-      return { defaultDeviceId, runners, runnerSourceWorkspace, toolDiagnostics, stream: await response.text(), cookie: document.cookie, node: typeof process }
+      const stream = await response.text()
+      // Push the first reply beyond the recent 40-event snapshot.
+      for (let i = 0; i < 3; i++) {
+        const reply = await request('chat', { sessionId, messages: [{ role: 'user', content: 'Check again ' + i }] })
+        if (reply.status !== 'COMPLETED') throw new Error(JSON.stringify(reply))
+      }
+      return { defaultDeviceId, runners, runnerSourceWorkspace, toolDiagnostics, stream, cookie: document.cookie, node: typeof process }
     }, dir)
     assert.equal(result.runners.length, 1)
     assert.equal(result.defaultDeviceId, result.runners[0].deviceId)
@@ -144,6 +150,12 @@ test('Desktop supports pairing, local tools, session management and self-registr
     await writeFile(join(dir, 'check.txt'), 'updated by desktop')
     await page.getByRole('button', { name: 'Projects', exact: true }).click()
     const project = page.locator('.project-workspace')
+    const earlier = project.getByRole('button', { name: 'Load earlier messages' })
+    await earlier.waitFor({ timeout: 5000 })
+    const firstRequest = project.getByText('read check.txt', { exact: true })
+    assert.equal(await firstRequest.count(), 0)
+    await earlier.click()
+    await firstRequest.waitFor({ timeout: 5000 })
     await project.locator('.reply-process summary').first().click({ timeout: 8000 })
     await project.locator('.tool-run summary').first().click()
     await project.locator('.reply-process-messages').getByText('read by desktop', { exact: false }).first().waitFor({ timeout: 5000 })
@@ -167,8 +179,39 @@ test('Desktop supports pairing, local tools, session management and self-registr
     await project.getByRole('link', { name: /note\.txt/ }).click()
     for (let i = 0; i < 50 && !await readFile(download).catch(() => false); i++) await sleep(100)
     assert.deepEqual(await readFile(download), note)
+    // A transient lookup failure must not bind a new project to server tools.
+    await page.evaluate(() => {
+      const fetch = window.fetch
+      window.fetch = (url, options) => {
+        if (url !== '/api/v1/devices') return fetch(url, options)
+        window.fetch = fetch
+        return Promise.resolve(Response.json({ message: 'Devices unavailable' }, { status: 503 }))
+      }
+    })
+    await page.getByRole('button', { name: 'Add new project' }).click()
+    const picker = page.getByRole('dialog', { name: 'Add new project' })
+    await picker.getByText(/Devices unavailable/).waitFor({ timeout: 3000 })
+    await picker.getByPlaceholder('Project name').fill('Retry device lookup')
+    const add = picker.getByRole('button', { name: 'Add project', exact: true })
+    assert.equal(await add.isEnabled(), false)
+    await picker.getByRole('button', { name: 'Retry' }).click()
+    await picker.getByText(/· Online/).waitFor({ timeout: 3000 })
+    assert.equal(await add.isEnabled(), true)
+    await picker.getByRole('button', { name: 'Cancel' }).click()
     // Password sign-in stays optional and is configured only from Settings.
     await page.getByText('Settings', { exact: true }).first().click()
+    await page.getByRole('button', { name: 'My Devices' }).click()
+    const summary = page.locator('.devices-settings .summary')
+    await summary.filter({ hasText: '1 online' }).waitFor({ timeout: 3000 })
+    await page.evaluate(rows => {
+      const fetch = window.fetch
+      window.fetch = (url, options) => {
+        if (url !== '/api/v1/devices') return fetch(url, options)
+        window.fetch = fetch
+        return Promise.resolve(Response.json(rows.map((d: object) => ({ ...d, online: false }))))
+      }
+    }, result.runners)
+    await summary.filter({ hasText: '0 online' }).waitFor({ timeout: 5000 })
     await page.getByRole('button', { name: 'Login Sessions' }).click()
     await page.getByRole('button', { name: 'Set password' }).click()
     const form = page.getByRole('dialog', { name: 'Account password' })

@@ -1,9 +1,10 @@
 import { computed, ref, type Ref } from 'vue'
 import { primaryAgentId } from '../api/personal.ts'
 import { errorText, request } from '../api/http.ts'
+import { createDeviceDirectory } from './devices.ts'
 import { loadJson, saveJson } from '../utils/storage.ts'
 import { projectName, projectPathLabel } from '../utils/workspace.ts'
-import type { Project, Session, Device, Message, Attachment } from '../types.ts'
+import type { Project, Session, Message, Attachment } from '../types.ts'
 
 const DEFAULT_PROJECT_NAME = 'Default Project'
 
@@ -23,8 +24,10 @@ export function useProjectDirectory({
   originDeviceId, currentSession, sessions, anyRunning, loadSessions,
   selectSession, clearSelection, isRunning, forgetSession,
 }: DirectoryOptions) {
-  const devices = ref<Device[]>([])
-  const projectDeviceDraft = ref('')
+  const deviceDirectory = createDeviceDirectory()
+  const { devices, defaultDeviceId, loading, error } = deviceDirectory
+  // null requires a choice. An empty string explicitly selects server tools.
+  const projectDeviceDraft = ref<string | null>(null)
   const projectNameDraft = ref('')
   const projectError = ref('')
   const renameTitleDraft = ref('')
@@ -65,7 +68,12 @@ export function useProjectDirectory({
     return Array.from(groups.values())
   })
   async function loadDevices() {
-    try { devices.value = await request<Device[]>('/api/v1/devices') } catch { devices.value = [] }
+    projectDeviceDraft.value = null
+    if (!await deviceDirectory.load()) return
+    const online = devices.value.filter(device => device.online)
+    projectDeviceDraft.value = online.find(d => d.deviceId === originDeviceId.value)?.deviceId
+      ?? online.find(d => d.deviceId === defaultDeviceId.value)?.deviceId
+      ?? (online.length === 1 ? online[0].deviceId : online.length ? null : '')
   }
   async function createSession(project: Partial<Project> | null = null) {
     const targetProjectName = normalizeProjectName(
@@ -108,13 +116,10 @@ export function useProjectDirectory({
   }
 
   async function openProjectDialog() {
-    await loadDevices()
-    const online = devices.value.filter(device => device.online)
-    projectDeviceDraft.value = online.find(device => device.deviceId === originDeviceId.value)?.deviceId
-      || online[0]?.deviceId || ''
     projectError.value = ''
     projectNameDraft.value = ''
     projectDialogOpen.value = true
+    await loadDevices()
   }
 
   function closeProjectDialog() {
@@ -125,7 +130,8 @@ export function useProjectDirectory({
 
   async function submitProjectDialog(settings: Partial<Project> = {}) {
     const projectName = normalizeProjectName(projectNameDraft.value)
-    if (!projectName) return
+    if (!projectName || loading.value || projectSubmitting.value || projectDeviceDraft.value === null) return
+    if (projectDeviceDraft.value && (error.value || !devices.value.some(d => d.online && d.deviceId === projectDeviceDraft.value))) return
     projectError.value = ''
     projectSubmitting.value = true
     try {
@@ -321,7 +327,10 @@ export function useProjectDirectory({
   }
 
   return {
+    deviceDirectory,
     devices,
+    deviceLoading: loading,
+    deviceError: error,
     projectDeviceDraft,
     projectNameDraft,
     projectError,

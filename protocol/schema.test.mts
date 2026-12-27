@@ -14,6 +14,16 @@ for(const [file,type] of Object.entries(cases)) test(file,()=>{
  const validate=validator(`protocol#/definitions/${type}`)
  assert.ok(validate(JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`,import.meta.url),'utf8'))),JSON.stringify(validate.errors))
 })
+test('Runner progress accepts a single tool event or a bounded batch', () => {
+ const validate = validator('protocol#/definitions/RunnerProgress')
+ const batch = JSON.parse(readFileSync(new URL('./fixtures/runner-progress.json', import.meta.url), 'utf8'))
+ const first = batch.events[0]
+ assert.ok(validate(batch))
+ assert.ok(validate(first))
+ assert.equal(validate({ events: [] }), false)
+ assert.equal(validate({ events: Array(129).fill(first) }), false)
+ assert.equal(validate({ events: [{ ...first, type: 'agent_end' }] }), false)
+})
 test('the personal chat view includes replies while hiding callback inputs', () => {
  const validate = validator('protocol#/definitions/PersonalChatPage')
  const page = JSON.parse(readFileSync(new URL('./fixtures/personal-chat.json', import.meta.url), 'utf8'))

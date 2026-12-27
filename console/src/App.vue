@@ -41,6 +41,11 @@
           :current-session="currentSession"
           :messages="messages"
           :history-ready="historyReady"
+          :has-earlier="!!pages?.events.nextBefore"
+          :loading-earlier="pages?.loadingEarlier"
+          :prepend-revision="pages?.prependRevision"
+          :load-history-page="loadEarlier"
+          @load-earlier="loadEarlier"
           :disabled="!historyReady"
           :provider="provider"
           :status-text="statusText"
@@ -79,6 +84,9 @@
     <ProjectDialog
       v-model:device-id="projectDeviceDraft"
       :devices="devices"
+      :device-loading="deviceLoading"
+      :device-error="deviceError"
+      @retry-devices="loadDevices"
       v-model:project-name="projectNameDraft"
       :open="projectDialogOpen"
       :submitting="projectSubmitting"
@@ -102,7 +110,8 @@
 
 <script setup lang="ts">
 import type { Project, EditorPanel } from './types.ts'
-import { computed, defineAsyncComponent, h, inject, ref } from 'vue'
+import { computed, defineAsyncComponent, h, inject, provide, ref } from 'vue'
+import { deviceDirectoryKey } from './composables/devices.ts'
 import { ElRadioButton, ElRadioGroup } from 'element-plus'
 import PersonalAgentsPanel from './components/PersonalAgentsPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
@@ -132,6 +141,8 @@ async function changeProjectView(view?: string | number | boolean) {
 const {
   currentSession,
   historyReady,
+  pages,
+  loadEarlier,
   messages,
   provider,
   draft,
@@ -140,6 +151,10 @@ const {
   addingAttachments,
   attachmentError,
   devices,
+  deviceDirectory,
+  deviceError,
+  deviceLoading,
+  loadDevices,
   projectDeviceDraft,
   projectNameDraft,
   projectError,
@@ -183,6 +198,7 @@ const {
   retryMessage,
   stopMessage
 } = useAgentHarness({ active: computed(() => activeView.value === 'projects'), originDeviceId: inject('originDeviceId', ref('')) })
+provide(deviceDirectoryKey, deviceDirectory)
 
 async function beforeProjectChange() {
   return projectView.value !== 'configuration' || await projectConfigurationRef.value?.beforeLeave?.() !== false

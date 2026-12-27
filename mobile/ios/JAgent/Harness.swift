@@ -24,6 +24,11 @@ final class Harness {
     private let connection: URLSession
     private let key: [String: Any]
     private var cookie: SessionCookie?
+    private static let sessionKey: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "JAgent.Harness.session"
+    ]
+    private static let sharedKey = sessionKey.merging([kSecAttrLabel as String: "JAgent Share"]) { _, new in new }
 
     private struct SessionCookie: Codable {
         let value: String
@@ -40,9 +45,9 @@ final class Harness {
         connection = URLSession(configuration: config)
 
         // The system cookie store shares credentials across ports. Scope ours to one origin.
-        key = [kSecClass as String: kSecClassGenericPassword,
-               kSecAttrService as String: "JAgent.Harness.session",
-               kSecAttrAccount as String: origin]
+        var selector = Self.sessionKey
+        selector[kSecAttrAccount as String] = origin
+        key = selector
         var query = key
         query[kSecReturnData as String] = true
         var item: CFTypeRef?
@@ -52,6 +57,29 @@ final class Harness {
         } else if status != errSecItemNotFound {
             throw HarnessError(status: 0, code: "KEYCHAIN", message: "Couldn’t read the saved sign-in.")
         }
+    }
+
+    // Mark only the verified login. Sign-out deletes the original Keychain item.
+    func shareSession(as name: String?) {
+        SecItemUpdate(Self.sharedKey as CFDictionary, [kSecAttrLabel: ""] as CFDictionary)
+        guard let name, cookie != nil else { return }
+        SecItemUpdate(key as CFDictionary, [
+            kSecAttrLabel: "JAgent Share", kSecAttrGeneric: Data(name.utf8)
+        ] as CFDictionary)
+    }
+
+    static func sharedSession() throws -> (api: Harness, name: String) {
+        var query = sharedKey
+        query[kSecReturnAttributes as String] = true
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let attributes = item as? [String: Any],
+              let origin = attributes[kSecAttrAccount as String] as? String,
+              let data = attributes[kSecAttrGeneric as String] as? Data,
+              let api = try? Harness(origin: origin), let cookie = api.cookie, cookie.expires > Date() else {
+            throw AttachmentError("Open JAgent and sign in, then share again.")
+        }
+        return (api, String(decoding: data, as: UTF8.self))
     }
 
     nonisolated static func normalizedOrigin(_ input: String) throws -> String {

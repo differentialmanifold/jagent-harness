@@ -16,11 +16,14 @@ import {
 
 import { retryInput } from '../utils/failedTurn.ts'
 import { clientId } from '../utils/clientId.ts'
-import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue'
 import { errorText, request } from '../api/http.ts'
 import { attachmentRequest, splitAttachments } from '../utils/attachments.ts'
 import { addAttachments, removeAttachment } from '../chat/attachments.ts'
 import { createSessionObserver } from '../chat/observer.ts'
+import { archivedMessages } from '../chat/events.ts'
+import { personalConversation } from '../utils/personalConversation.ts'
+import { mergeTimeline } from '../utils/personalMessages.ts'
 import { useProjectDirectory } from './useProjectDirectory.ts'
 
 export function useAgentHarness({ autoStart = true, active = ref(true), originDeviceId = ref('') } = {}) {
@@ -29,7 +32,9 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
   const sessionRuntimeStates = reactive(new Map<string, SessionState>())
   const emptySessionState = reactive(createSessionRuntimeState(''))
   const provider = ref<Metadata | null>(null)
-  const observers = new Map<string, ReturnType<typeof createSessionObserver>>()
+  const observers = shallowReactive(new Map<string, ReturnType<typeof createSessionObserver> & {
+    pages: ReturnType<typeof personalConversation>
+  }>())
   let sessionSelectionVersion = 0
   let directoryVersion = 0
   let disposed = false
@@ -39,7 +44,11 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     return sessionId ? runtimeState(sessionId) : emptySessionState
   })
   const historyReady = computed(() => currentRuntimeState.value.historyReady)
-  const messages = computed(() => currentRuntimeState.value.messages)
+  const pages = computed(() => observers.get(currentRuntimeState.value.sessionId)?.pages)
+  const archived = computed(() => pages.value?.hasArchivedEvents
+    ? archivedMessages(currentRuntimeState.value.sessionId, pages.value.events.messages) : [])
+  const messages = computed(() => archived.value.length
+    ? mergeTimeline(archived.value, currentRuntimeState.value.messages) : currentRuntimeState.value.messages)
   const draft = computed({
     get: () => currentRuntimeState.value.draft,
     set: (value) => {
@@ -84,7 +93,7 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
         ? 'Agent is thinking'
       : state.running
         ? 'Working on your request…'
-        : `${state.messages.length} ${state.messages.length === 1 ? 'message' : 'messages'}`
+        : `${messages.value.length} ${messages.value.length === 1 ? 'message' : 'messages'}`
     const pendingLabel = pendingCount > 0 ? ` | ${pendingCount} queued` : ''
     return `${prefix}${pendingLabel} | ${currentProjectLabel(currentSession.value.workspacePath)}`
   })
@@ -152,12 +161,27 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     releaseInactiveMessageHistory()
     if (observers.has(id)) return
     const state = runtimeState(id)
+    const path = '/api/v1/sessions/' + encodeURIComponent(id)
+    const pages = personalConversation(path, request, path + '/events/before')
     const observer = createSessionObserver({
       onMissing: invalidateSession,
+      onInitialSnapshot: pages.acceptSnapshot,
       onIdle: () => releaseIfInactive(state),
     })
-    observers.set(id, observer)
+    observers.set(id, { ...observer, pages })
     observer.observe(state)
+  }
+
+  async function loadEarlier() {
+    const history = pages.value
+    if (!history?.events.nextBefore || history.loadingEarlier) return false
+    try {
+      await history.loadEarlier()
+      return history === pages.value
+    } catch (error) {
+      if (history === pages.value) appendLocalErrorMessage(currentRuntimeState.value, errorText(error))
+      return false
+    }
   }
 
   function forgetSession(id: string) {
@@ -179,9 +203,8 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
 
   async function retryMessage(failure: Message) {
     if (!currentSession.value || running.value || failure.sessionId !== currentSession.value.sessionId) return
-    const state = runtimeState(currentSession.value.sessionId)
-    if (!state.messages.some(m => m.messageId === failure.messageId && m.stopReason === 'failed')) return
-    await sendMessage(retryInput(state.messages, failure))
+    if (!messages.value.some(m => m.messageId === failure.messageId && m.stopReason === 'failed')) return
+    await sendMessage(retryInput(messages.value, failure))
   }
 
   async function sendMessage(override: { content: string; attachments: Attachment[] } | null = null) {
@@ -346,6 +369,8 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     sessions,
     currentSession,
     historyReady,
+    pages,
+    loadEarlier,
     messages,
     provider,
     draft,

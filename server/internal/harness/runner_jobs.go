@@ -12,7 +12,7 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-func (s *Server) pollJobs(c *request, id string, active map[string]bool, available bool, out obj) error {
+func (s *Server) pollJobs(c *request, id string, active map[string]bool, acceptJobs bool, out obj) error {
 	return store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
 		var cancelled []string
 		// Bound the number of SQL parameters even for Runners with many concurrent jobs.
@@ -26,7 +26,7 @@ func (s *Server) pollJobs(c *request, id string, active map[string]bool, availab
 		if len(cancelled) > 0 {
 			out["cancelledRuns"] = cancelled
 		}
-		if !available {
+		if !acceptJobs {
 			return nil
 		}
 		rows, err := tx.QueryContext(c.Context(), "SELECT id FROM harness_runs WHERE owner=$1 AND device_id=$2 AND phase IN ('QUEUED','CLAIMED') AND worker_id='' ORDER BY started_at,id", c.id(), id)
@@ -207,16 +207,30 @@ func (s *Server) recoverJob(c *request) (any, error) {
 }
 
 func (s *Server) runnerEvent(c *request) (any, error) {
-	var event streamEvent
-	if err := c.body(&event); err != nil {
+	var body struct {
+		streamEvent
+		Events []streamEvent `json:"events"`
+	}
+	if err := c.body(&body); err != nil {
 		return nil, err
 	}
-	j, err := s.claimed(c, event.Run, event.Session)
+	events := body.Events
+	if events == nil {
+		events = []streamEvent{body.streamEvent}
+	}
+	if len(events) == 0 || len(events) > 128 {
+		return nil, invalid("Expected 1 to 128 progress events")
+	}
+	first := events[0]
+	j, err := s.claimed(c, first.Run, first.Session)
 	if err != nil {
 		return nil, err
 	}
-	if j.Status != "CLAIMED" || event.Type != "tool_execution_start" && event.Type != "tool_execution_end" {
-		return nil, invalid("Invalid local tool event")
+	for _, event := range events {
+		if j.Status != "CLAIMED" || event.Run != first.Run || event.Session != first.Session ||
+			event.Type != "tool_execution_start" && event.Type != "tool_execution_end" {
+			return nil, invalid("Invalid local tool event")
+		}
 	}
-	return obj{"accepted": true}, s.event(c.Context(), c.id(), j, event.Turn, event.Type, event.Payload)
+	return obj{"accepted": true}, s.recordEvents(c.Context(), c.id(), j, events)
 }

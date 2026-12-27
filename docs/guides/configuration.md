@@ -39,7 +39,7 @@ A text-only model receives attachment references, not pixels. It can return an i
 
 ### Which device runs my tools?
 
-**Settings → My Devices** marks the first device as **JAgent default**. **This device** identifies the computer associated with the current Desktop login. These can be different computers.
+**Settings → My Devices** marks the first device as **JAgent default**. **This device** identifies the computer associated with the current Desktop login. These can be different computers. Availability refreshes automatically while you view this list. Select **Refresh** to check immediately.
 
 JAgent can choose another online device for a new Project. Other Agents use their assigned device. Existing Projects keep their assignment. For pairing, removal and revocation, see [device management](access.md#remote-harness-and-frontend-local-runner).
 

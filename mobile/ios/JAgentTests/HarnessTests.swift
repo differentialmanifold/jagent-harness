@@ -50,6 +50,23 @@ final class HarnessTests: XCTestCase {
     }
 
     @MainActor
+    func testShareExtensionUsesOnlyTheVerifiedLogin() async throws {
+        let first = try Harness(origin: "https://\(UUID().uuidString).example", protocolClass: Reply.self)
+        let second = try Harness(origin: "https://\(UUID().uuidString).example", protocolClass: Reply.self)
+        defer { first.forgetSession(); second.forgetSession() }
+        let _: Acknowledgement = try await first.post("access/login", ["username": "alice"])
+        first.shareSession(as: "Alice")
+        let _: Acknowledgement = try await second.post("access/login", ["username": "bob"])
+        let active = try Harness.sharedSession()
+        XCTAssertEqual(active.api.origin, first.origin)
+        XCTAssertEqual(active.name, "Alice")
+        second.shareSession(as: "Bob")
+        XCTAssertEqual(try Harness.sharedSession().api.origin, second.origin)
+        second.forgetSession()
+        XCTAssertThrowsError(try Harness.sharedSession())
+    }
+
+    @MainActor
     func testStreamIgnoresKeepalivesAndDecodesUTF8AcrossChunks() async throws {
         let server = try Harness(origin: "https://stream.example", protocolClass: Reply.self)
         var frames: [String] = []

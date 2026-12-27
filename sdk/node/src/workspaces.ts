@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { isAbsolute, join, parse, relative, resolve, dirname, sep } from 'node:path'
-import { access, mkdir, realpath, readdir, stat } from 'node:fs/promises'
+import { access, mkdir, realpath, opendir, stat } from 'node:fs/promises'
 import type { Workspaces } from './types.js'
 
 export class LocalWorkspaces implements Workspaces {
@@ -18,7 +18,7 @@ export class LocalWorkspaces implements Workspaces {
     if (!(await stat(path)).isDirectory()) throw new Error('Not a directory: ' + path)
     return realpath(path)
   }
-  async browse(input = '') {
+  async browse(input = '', signal?: AbortSignal) {
     const path = await this.resolve(input || homedir())
     const root = parse(path).root
     const roots =
@@ -38,7 +38,8 @@ export class LocalWorkspaces implements Workspaces {
           ).filter(Boolean)
         : [root]
     const dirs: string[] = []
-    for (const entry of await readdir(path, { withFileTypes: true })) {
+    for await (const entry of await opendir(path)) {
+      signal?.throwIfAborted()
       const full = join(path, entry.name)
       if (
         entry.isDirectory() ||

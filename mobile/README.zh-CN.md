@@ -32,6 +32,14 @@
 - 回复会陆续显示。Harness 接收消息后，你可以关闭应用，稍后重新打开对话查看结果。
 - JAgent 回复时，清空输入框并点按方形按钮可停止当前回复。已委派给电脑的任务可能会继续执行。
 
+### 从其他应用分享
+
+1. 先打开 JAgent 并登录。在 Safari、照片、文件或其他应用中选中文字、链接、图片或文件，点 **分享 → JAgent**。如果没看到 JAgent，可在 **更多** 中查找。
+2. 确认分享内容和接收账号。默认使用 **New chat** 新建对话，也可点 **Chat** 选择已有对话。需要时可补充要求，例如“帮我总结一下”。
+3. 点 **Send**。Harness 接收消息后，分享面板会关闭。打开 JAgent 的 **Chats** 查看回复。
+
+分享扩展沿用 JAgent 的登录状态和聊天附件限制。分享链接时发送的是网址。点 **Cancel** 即可放弃草稿，内容不会发送。
+
 ### 语音输入
 
 点 **Dictate message** 麦克风按钮，按提示允许使用麦克风和语音识别。即使已经输入文字或添加附件，也可以继续语音输入。说话时，识别出的文字会实时显示。
@@ -40,9 +48,15 @@
 
 Harness 只接收你发送的文字和附件。iOS [可能会将音频发送给 Apple 进行语音识别](https://developer.apple.com/documentation/speech/asking-permission-to-use-speech-recognition)。
 
+## TestFlight 测试
+
+收到邀请后，在 iPhone 上安装 Apple 的 **TestFlight**，用这台手机打开邀请，点 **接受 → 安装**。启动 JAgent，扫描控制台中的登录二维码。如果之前使用的开发版 Bundle ID 不同，两个版本的登录状态相互独立。
+
 ## 从源码构建
 
-在 macOS 上用 Xcode 打开 [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj)。应用使用 SwiftUI，支持 iOS 17 及以上版本。选择 **JAgent** 方案和模拟器或 iPhone，点击 **Run**。在真机上运行前，请先在 **Signing & Capabilities** 中选择开发团队，必要时设置唯一的 Bundle Identifier。
+在 macOS 上用 Xcode 打开 [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj)。应用使用 SwiftUI，支持 iOS 17 及以上版本。选择 **JAgent** 方案和模拟器或 iPhone，点击 **Run**。应用内含 **JAgentShare** 分享扩展。
+
+在真机上运行前，请在 **Signing & Capabilities** 中为 **JAgent** 和 **JAgentShare** 选择同一个开发团队。官方 Bundle ID 为 `io.github.differentialmanifold.jagent`。若使用其他开发团队签名，请在项目的 **Build Settings** 中设置自己的 `JAGENT_BUNDLE_ID`，扩展的 Bundle ID 和共享钥匙串访问组会随之更新。
 
 - **模拟器** — 如果 Harness 在同一台 Mac 上使用默认端口运行，可输入 `http://127.0.0.1:18181`。应用只允许回环地址使用 HTTP。真机请使用手机可访问的 HTTPS 地址。
 - **固定服务器** — 在 JAgent 目标的 **Build Settings** 中将 `JAGENT_SERVER_URL` 设为服务器的 HTTPS 地址，应用会隐藏地址输入框和切换入口。留空时，用户可以自行指定服务器。

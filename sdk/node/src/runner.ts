@@ -60,6 +60,8 @@ export class AgentRunner {
   readonly http: Harness
   private readonly stopped = new AbortController()
   private active = new Map<string, { abort: AbortController; done: Promise<void> }>()
+  private deviceRequest?: Promise<void>
+  private waitingPoll?: AbortController
   private catalog: Map<string, ToolDefinition>
   private closed = false
   private running = false
@@ -219,9 +221,64 @@ export class AgentRunner {
   private toolMessage(call: ToolCall, result: ToolResult) {
     return { role: 'tool', toolCallId: call.toolCallId, ...result }
   }
+  // The Harness consumes partial results and returns the calls still pending.
+  // Send only saved results here, never run a tool again to retry delivery.
+  private async exchange(request: ChatRequest): Promise<ChatResponse> {
+    const send = (body: ChatRequest) => this.http.chat(body, this.stopped.signal, (e) => this.notify(e))
+    const messages = request.messages
+    if ((messages[0] as { role?: string } | undefined)?.role !== 'tool') return send(request)
+    const { sessionId, runId, stream } = request
+    const base = { sessionId, runId, stream, clientTools: [] }
+    const overhead = Buffer.byteLength(JSON.stringify({ ...base, messages: [] }))
+    const batches: object[][] = [[]]
+    let bytes = overhead
+    for (const message of messages) {
+      const size = messages.length === 1 ? 0 : Buffer.byteLength(JSON.stringify(message)) + 1
+      const batch = batches.at(-1)!
+      if (batch.length && (batch.length >= 128 || bytes + size > 32 * 1024 * 1024)) {
+        batches.push([message])
+        bytes = overhead + size
+      } else {
+        batch.push(message)
+        bytes += size
+      }
+    }
+
+    for (;;) {
+      const batch = batches.shift()!
+      let response: ChatResponse
+      try {
+        response = await send({ ...base, messages: batch })
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 413)) throw error
+        // A proxy or the Harness may enforce a smaller limit.
+        if (batch.length > 1) {
+          const mid = Math.floor(batch.length / 2)
+          batches.unshift(batch.slice(0, mid), batch.slice(mid))
+          continue
+        }
+        const { toolCallId, status } = batch[0] as ToolResult & { toolCallId: string }
+        const content = 'Tool result omitted because it exceeds the request size limit. Check the effect before retrying.'
+        response = await send({ ...base, messages: [{ role: 'tool', toolCallId, status, content }] })
+      }
+      if (!batches.length || terminal.has(response.status)) return response
+      if (response.runId !== runId || response.sessionId !== sessionId || response.status !== 'REQUIRES_ACTION')
+        throw new ChatRejected('INVALID_RESPONSE', 'Unexpected partial tool response')
+    }
+  }
   private async converse(job: Job, request: ChatRequest, signal: AbortSignal): Promise<ChatResponse> {
     const { runId, sessionId } = request
     let skills: Awaited<ReturnType<typeof stageSkills>> | undefined
+    const starts: object[] = []
+    let progress: Promise<void> | undefined
+    const flushProgress = async () => {
+      while (starts.length && !signal.aborted) {
+        const events = starts.splice(0, 128)
+        await this.http.request('device/events', events.length === 1 ? events[0] : { events }, signal, 5000)
+          .catch(() => this.options.onStatus?.('Tool progress event could not be delivered'))
+      }
+      progress = undefined
+    }
     try {
       const allowed = this.validate(job)
       const workspace = await this.options.workspaces?.resolve(job.workspace)
@@ -229,8 +286,7 @@ export class AgentRunner {
       if (signal.aborted && (request.messages[0] as { role?: string } | undefined)?.role !== 'tool')
         signal.throwIfAborted()
       for (;;) {
-        const response = await this.http
-          .chat(request, this.stopped.signal, (e) => this.notify(e))
+        const response = await this.exchange(request)
           .catch((error) => {
             if (
               !signal.aborted &&
@@ -267,6 +323,7 @@ export class AgentRunner {
             : undefined
         }
         const messages = []
+        let previous: { toolCallId: string; status: string } | undefined
         for (const call of calls) {
           const event = {
             eventId: 'client_' + call.turnId + '_' + call.toolCallId + '_tool_execution_start',
@@ -275,12 +332,12 @@ export class AgentRunner {
             runId,
             turnId: call.turnId,
             createdAt: new Date().toISOString(),
-            payload: { toolCallId: call.toolCallId, toolName: call.name },
+            payload: { toolCallId: call.toolCallId, toolName: call.name, previous },
           }
           this.notify(event)
-          await this.http
-            .request('device/events', event, this.stopped.signal, 5000)
-            .catch(() => this.options.onStatus?.('Tool progress event could not be delivered'))
+          // Keep one ordered request in flight. Fast tools share the next request.
+          starts.push(event)
+          progress ??= flushProgress()
           const result = await this.journal.execute(sessionId, call, async () => {
             if (signal.aborted) return { status: 'FAILED', content: 'Cancelled before execution' }
             const outputFiles: string[] = []
@@ -323,7 +380,9 @@ export class AgentRunner {
             return outputFiles.length ? { ...value, outputFiles } : value
           })
           messages.push(this.toolMessage(call, result))
+          previous = { toolCallId: call.toolCallId, status: result.status }
         }
+        await progress
         request = { ...request, messages }
       }
     } catch (e) {
@@ -335,6 +394,7 @@ export class AgentRunner {
         answer: errorText(e),
       }
     } finally {
+      await progress
       if (skills) await rm(skills.root, { recursive: true, force: true, maxRetries: 3 })
         .catch(() => this.options.onStatus?.('Could not remove temporary Skill files. Will retry on startup.'))
     }
@@ -375,7 +435,7 @@ export class AgentRunner {
         result = await readSnapshot(join(this.journal.dir, 'outputs'), request, signal)
       } else {
         if (!this.options.workspaces) throw new Error('This Runner has no workspaces')
-        result = await this.options.workspaces.browse(request.path)
+        result = await this.options.workspaces.browse(request.path, signal)
       }
     } catch (e) {
       result = { error: errorText(e) }
@@ -388,6 +448,35 @@ export class AgentRunner {
       if (!poll.knowledgeRequest || !(e instanceof HttpError) || e.status !== 413) throw e
       await this.http.request(route, { requestId, error: 'Import exceeds the Harness request limit' }, signal)
     }
+  }
+  private async poll(signal: AbortSignal, recoveryRun?: string) {
+    const query = new URLSearchParams()
+    const active = recoveryRun ?? [...this.active.keys()].join(',')
+    if (active) query.set('activeRun', active)
+    if (recoveryRun) query.set('acceptJobs', 'false')
+    if (this.deviceRequest) query.set('acceptRequests', 'false')
+    // Refresh the long poll when the device can answer another request.
+    const wake = new AbortController()
+    this.waitingPoll = wake
+    let poll: Poll
+    try {
+      const path = query.size ? 'device/poll?' + query : 'device/poll'
+      poll = await this.http.request<Poll>(path, undefined, AbortSignal.any([signal, wake.signal]))
+    } catch (e) {
+      if (wake.signal.aborted) return {}
+      throw e
+    } finally {
+      this.waitingPoll = undefined
+    }
+    if (!this.deviceRequest && (poll.knowledgeRequest || poll.outputRequest || poll.workspaceRequest)) {
+      this.deviceRequest = this.answerRequest(poll, signal)
+        .catch(e => this.options.onStatus?.('Device request failed: ' + errorText(e)))
+        .finally(() => {
+          this.deviceRequest = undefined
+          this.waitingPoll?.abort()
+        })
+    }
+    return poll
   }
   async serve() {
     if (this.closed || this.running) throw new Error('Runner is closed or already active')
@@ -405,11 +494,7 @@ export class AgentRunner {
             await this.register()
             reconnect = false
           }
-          const query = new URLSearchParams({
-            activeRun: [...this.active.keys()].join(','),
-            availableSlots: '1',
-          })
-          const poll = await this.http.request<Poll>('device/poll?' + query, undefined, signal)
+          const poll = await this.poll(signal)
           failures = 0
           idleSince = undefined
           for (const id of poll.cancelledRuns ?? []) this.active.get(id)?.abort.abort()
@@ -430,7 +515,6 @@ export class AgentRunner {
               })
             this.active.set(job.request.runId, { abort, done })
           }
-          await this.answerRequest(poll, signal)
           if (poll.cancelledRuns?.length) await sleep(200, undefined, { signal })
         } catch (e) {
           if (signal.aborted) break
@@ -457,11 +541,9 @@ export class AgentRunner {
   }
   // Recovery must still answer tool_output reads, without accepting another job.
   private async pollRecovery(run: string, signal: AbortSignal) {
-    const query = new URLSearchParams({ activeRun: run, availableSlots: '0' })
     while (!signal.aborted) {
-      const poll = await this.http.request<Poll>('device/poll?' + query, undefined, signal)
+      const poll = await this.poll(signal, run)
       if (poll.cancelledRuns?.includes(run)) return this.stop()
-      await this.answerRequest(poll, signal)
     }
   }
   async recover(session: string) {
@@ -520,7 +602,7 @@ export class AgentRunner {
     if (this.running || this.closed) return this.finished.promise
     this.closed = true
     try {
-      await Promise.all(Array.from(this.active.values(), (w) => w.done))
+      await Promise.all([this.deviceRequest, ...Array.from(this.active.values(), (w) => w.done)])
       if (this.registered)
         await this.http
           .request('device/disconnect', {}, undefined, 3000)
