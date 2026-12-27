@@ -6,9 +6,11 @@ Run Project tools on a machine with Node.js 20 (20.19 or later) or Node.js 22.12
 
 For [Skills selected by the Agent](../../docs/guides/skills-and-mcp.md), `AgentRunner` verifies and stages the granted files for this run. Local tools receive `context.skillsDirectory`. Bash commands can use `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`. For Node scripts, use `ELECTRON_RUN_AS_NODE=1 "$JAGENT_NODE" "$JAGENT_SKILLS_DIR/reports/scripts/run.mjs"` to use the Runner’s runtime, including on packaged Desktop. Other interpreters and dependencies must be available on the device. Write results to the workspace because the Skill directory is temporary.
 
+When a Project needs an uploaded file, `bash` accepts up to four distinct `fileIds` (10 MiB per file, 20 MiB total). The Runner downloads those files on demand into a private directory and numbers them in request order. For example, `wc -l "$JAGENT_ATTACHMENTS_DIR/1"` counts lines in the first file. The Runner removes this directory when the command finishes. Save results in the workspace.
+
 The Desktop Runner keeps one copy of the Harness and Console source in `sources/current` under its identity directory. At startup or reconnect, it checks the build digest and waits for active jobs to finish before replacing the tree. A failed download leaves the previous copy intact. After a successful sync it removes old checksum directories. Reopen Projects that used those directories at the `sourceWorkspace` path reported to JAgent.
 
-The troubleshooting snapshot keeps the Desktop SVG and PNG icons. To package Desktop for macOS or Windows, use a full checkout with the `.icns` and `.ico` files.
+The troubleshooting snapshot keeps the Desktop SVG and PNG icons. Use a full checkout for packaging. It includes the Desktop `.icns` and `.ico` files and the iOS app icon set.
 
 The installed Runner’s TypeScript lives separately in the npm package’s `src/` directory. JAgent sees this path as `runnerSourceWorkspace`.
 

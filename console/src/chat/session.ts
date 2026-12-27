@@ -1,6 +1,6 @@
-import type { AgentEvent, Metadata, Message, ImageAttachment, PendingInput } from '../types.ts'
+import type { AgentEvent, Metadata, Message, Attachment, PendingInput } from '../types.ts'
 import { markRaw } from 'vue'
-import { MAX_IMAGE_COUNT, MAX_TOTAL_IMAGE_BYTES } from '../utils/images.ts'
+import { MAX_ATTACHMENTS, MAX_TOTAL_BYTES } from '../utils/attachments.ts'
 
 export function applyRunInputBatch(payload: Metadata, state: SessionState) {
   const inputIds = payload.inputIds || []
@@ -16,7 +16,7 @@ export function normalizePendingInput(source: Partial<PendingInput>, defaults: P
   return {
     inputId: value.inputId || defaults.inputId || '',
     content: value.content ?? defaults.content ?? '',
-    images: value.images ?? defaults.images ?? [],
+    attachments: value.attachments ?? defaults.attachments ?? [],
     status: String(value.status || defaults.status || 'pending').toLowerCase(),
     sequence: Number(value.sequence ?? defaults.sequence) || 0,
     createdAt: value.createdAt || defaults.createdAt || new Date().toISOString()
@@ -33,25 +33,18 @@ export function removePendingInputs(state: SessionState, inputIds: string[]) {
   }
 }
 
-export function restoreDraft(state: SessionState, content: string, images: ImageAttachment[]) {
+export function restoreDraft(state: SessionState, content: string, attachments: Attachment[]) {
   if (content) state.draft = [content, state.draft].filter(Boolean).join('\n\n')
-
-  const existingKeys = new Set(state.draftImages.map((image) => image.imageId || image.url))
-  let totalBytes = state.draftImages.reduce(
-    (total, image) => total + (Number(image.size) || 0),
-    0
-  )
-  for (const image of images) {
-    const key = image.imageId || image.url
-    const size = Number(image.size) || 0
-    if (existingKeys.has(key)) continue
-    if (state.draftImages.length >= MAX_IMAGE_COUNT || totalBytes + size > MAX_TOTAL_IMAGE_BYTES) {
-      state.imageError = 'Some images exceeded the draft limit. Reattach them in a separate message.'
+  let total = state.draftAttachments.reduce((sum, item) => sum + (item.size || 0), 0)
+  for (const item of attachments) {
+    if (state.draftAttachments.includes(item)) continue
+    const size = item.size || 0
+    if (state.draftAttachments.length >= MAX_ATTACHMENTS || total + size > MAX_TOTAL_BYTES) {
+      state.attachmentError = 'Some files exceeded the draft limit. Reattach them in a separate message.'
       continue
     }
-    state.draftImages.push(image)
-    existingKeys.add(key)
-    totalBytes += size
+    state.draftAttachments.push(item)
+    total += size
   }
 }
 export function eventRunId(event: AgentEvent, payload: Metadata) {
@@ -99,9 +92,9 @@ export function createSessionRuntimeState(sessionId: string) {
     messages: [] as Message[],
     draft: '',
     modelId: '',
-    draftImages: [] as ImageAttachment[],
-    addingImages: false,
-    imageError: '',
+    draftAttachments: [] as Attachment[],
+    addingAttachments: false,
+    attachmentError: '',
     running: false,
     stopping: false,
     stopReady: false,

@@ -16,7 +16,7 @@ export function retryInput(messages: Message[], failure: Message) {
   const inputs = messages.filter(m => ids.has(m.messageId) && m.role === 'user' && !isRuntimeContextMessage(m))
   if (inputs.length) return {
     content: inputs.map(m => m.content || '').join('\n\n'),
-    images: inputs.flatMap(m => m.images || [])
+    attachments: inputs.flatMap(m => [...(m.images || []), ...(m.files || [])])
   }
-  return { content: 'Continue from the interrupted response using the results already available. Do not repeat completed tool operations.', images: [] }
+  return { content: 'Continue from the interrupted response using the results already available. Do not repeat completed tool operations.', attachments: [] }
 }

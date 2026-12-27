@@ -249,7 +249,8 @@ func (s *Server) route(pattern string, mode access, fn func(*request) (any, erro
 	s.mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		switch path {
-		case "/pairings/start", "/pairings/poll", "/access/login", "/access/register", "/access/setup", "/access/password":
+		case "/pairings/start", "/pairings/poll", "/pairings/phone", "/pairings/phone/cancel",
+			"/access/login", "/access/register", "/access/setup", "/access/password":
 			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 16<<10))
 		case "/device/requests/result":
 			r.Body = http.MaxBytesReader(w, r.Body, min(s.bodyLimit, 4<<20))

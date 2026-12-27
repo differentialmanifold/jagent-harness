@@ -32,6 +32,14 @@ Use `Authorization: Bearer <token>` for the [Skill API](../skills/jagent/referen
 
 `GET /personal/defaults` returns `primaryAgentId` (`agent_primary` within the current account) and nullable `defaultDeviceId`. The primary role survives display name changes. Chat is available even if `defaultDeviceOnline` is false. Use `POST /personal/primary/setup` to record the primary device and its source location. See the [conversation API](../skills/jagent/references/api.md).
 
+For a signed-in chat client, use `GET /personal/agents/{agent}/conversations/{session}?view=chat`. The [chat page](fixtures/personal-chat.json) contains up to 40 receipts in chronological order. Append `&before=<nextBefore>` for earlier pages until `nextBefore` is null. Merge updates by receipt `id`. Timestamps are Unix milliseconds.
+
+Show `text` and optional `images` and `files` for `USER` and `FEISHU` inputs. Other sources have empty input text and omit input attachments. Show any `answer`, `answerImages` or `error` regardless of source. For example, a Project can finish after the original receipt reaches `DONE` and trigger a new reply. Omitting `view` returns the full inbox with internal inputs and delivery metadata.
+
+For live updates, open `GET /sessions/{sessionId}/events?view=chat` before loading the chat page. On every connection the Harness subscribes to new events and sends an empty `snapshot` (`{}`). Fetch the latest chat page at that point and again after `agent_end`, `agent_error` or `agent_stopped`. This mode skips replay even with `recent=true`.
+
+Each subsequent `event` carries only `runId` and `type`, plus `payload.delta` for a [text update](fixtures/chat-event.json). Use `agent_start` to discover new runs. Append `message_update` text to a temporary reply for the matching pending run. Clear that text on `message_start`, `model_retry` or `message_end`. The chat page supplies the saved replies and photos. Tool events and reasoning are omitted.
+
 `POST /personal/agents/{agent}/reviews` accepts `{"sessionId":"…"}` and returns the queued review ID. It selects the latest delivered reply after linked work finishes, including ordinary chat that skipped automatic Review. An optional `runId` selects a specific request or callback. `GET /personal/agents/{agent}/reviews` lists recent decisions. A `DONE` review with outcome `unresolved` leaves prior context available. Only `saved` and `no_change` advance the history boundary to the reviewed reply. See [automatic learning](../docs/guides/knowledge.md#what-happens-automatically).
 
 `GET /sessions?ownerAgentId=*` lists project chats across the signed-in account, excluding personal and internal chats. Omit the parameter for user-owned projects or pass an Agent ID to filter. For `POST /sessions`, specify the project owner, using `agent_primary` for new Console projects and the existing `ownerAgentId` for additional chats.
@@ -44,9 +52,15 @@ The following [contact operations](../docs/guides/agents.md#contacts) require a 
 
 ## Pairing
 
-1. `POST /pairings/start` accepts `{purpose:"LOGIN",name:"Web browser"}` (or `"JAgent Desktop"`), `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names, or `{purpose:"AGENT_TOKEN",name}` with an assistant name. Display the five-minute code and keep the private claim on the requesting client.
+1. `POST /pairings/start` accepts `{purpose:"LOGIN",name}` with a client name (`Web browser`, `JAgent Desktop` or `JAgent iOS`), `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names, or `{purpose:"AGENT_TOKEN",name}` with an assistant name. Display the five-minute code and keep the private claim on the requesting client.
 2. A signed-in browser calls `POST /pairings/info` with `{code}` and reviews the client, purpose and account. Submit `{code,id,purpose,userId}` to `POST /pairings/approve` or `POST /pairings/reject`. A browser can approve only its own account. For LOGIN and DEVICE only, the operator CLI authenticates with `Authorization: Admin <token>` and may include `user` on both requests to select another account. It defaults to `local`.
 3. The requesting client calls `POST /pairings/poll` with `{claim}`. After approval and local confirmation, call `POST /pairings/finish` with `{claim,purpose,userId}`. LOGIN sets the cookie. DEVICE also requires the full `device` descriptor and `X-Device-Secret` header. It returns the enrolled device ID. AGENT_TOKEN returns `{id,name,createdAt,token}` once to the requesting assistant. A claim is single-use and bound to the approved purpose, owner and reviewing session.
+
+### iPhone QR sign-in
+
+A signed-in Console generates the QR only on request. Send `POST /pairings/phone` with the current `{userId}` over HTTPS. The response contains an approved LOGIN `claim` and `expiresAt` in Unix milliseconds. Render the [QR payload](fixtures/phone-login.json) locally with the Console’s public HTTPS origin. Keep the claim out of links and logs. Anyone with the QR can sign in once before it expires.
+
+The app checks the server and calls `POST /pairings/poll` with the scanned claim. Show the account and origin, then use `POST /pairings/finish` with the confirmed `userId`, `claim` and purpose `LOGIN`. The code lasts 60 seconds. A new QR or sign-out on the issuing session invalidates it. On closing the dialog, send `POST /pairings/phone/cancel` with `{claim}` from the same session. This leaves a completed login intact.
 
 ## Device enrollment
 
@@ -235,6 +249,18 @@ When a tool exceeds `outputLimitBytes`, save its bytes in the Runner journal und
 For `tool_output`, a poll may carry an [outputRequest](fixtures/runner-output-poll.json). Search locally for the literal `query` starting at the byte `offset`, or read from that offset. Return a [UTF-8 page](fixtures/runner-output-page.json) of at most `limit` bytes, `found: false` for a miss, or an `error`. Count the encoded bytes of replacement characters toward the limit. Keep `offset` and `nextOffset` relative to the original bytes. Include `requestId` and use `POST /api/v1/device/requests/result` for both output and workspace replies. These read-only requests may repeat until answered or expired after ten seconds. Only the first timely reply is accepted. The reply body is limited to 4 MiB or the configured request limit, whichever is smaller.
 
 A Runner receiving `resumeContext: true` can resume the saved exchange with `messages: []`.
+
+## Chat attachments
+
+`POST /personal/agents/{agent}/conversations/{session}`, the user message in `POST /chat`, and `POST /runs/{runId}/inputs` accept the same attachment fields. Use `text` for personal chat and `content` for Projects. Either can be empty with attachments.
+
+- Use `images` for JPEG, PNG, GIF and WebP data URLs. These retain their preview and vision behavior.
+- Use `files` for everything else. Each [upload](fixtures/user-request.json) has a basename (up to 255 UTF-8 bytes), `mediaType` (use `application/octet-stream` if unknown), and a matching Base64 data URL. Remote URLs and empty files are rejected.
+- Both arrays share a limit of four attachments, 10 MiB each and 20 MiB total before encoding. Allow for Base64 overhead in proxy and request limits.
+
+The Harness saves file bytes with the conversation. Receipts, user events, [chat history](fixtures/personal-chat.json) and Runner jobs carry only `{id, name, mediaType, size}` for each file. Size is in bytes. Send `{"id":"…"}` to reuse a file in the same session. Use `GET /sessions/{sessionId}/files/{id}` to download it as an authenticated user. Treat names, types and contents as untrusted data.
+
+Models can query UTF-8 files with `tool_output` using the file ID as `outputId`. Forward selected IDs in `attachmentIds` to grant a delegated session its own copy. For a pending `bash` call with `fileIds`, the assigned Runner fetches each file via `GET /device/runs/{run}/files/{id}` while the run is claimed. Stage them as `1`, `2`, … in request order under a private `JAGENT_ATTACHMENTS_DIR`. Remove the directory when the command finishes or fails. A file upload alone never writes to the workspace.
 
 ## Model selection and image results
 

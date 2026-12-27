@@ -3,11 +3,13 @@ package harness
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -228,6 +230,70 @@ func TestPersonalInboxAndRestart(t *testing.T) {
 	var page struct{ Messages []obj }
 	if code := api("GET", path+"/history/before?limit=40", nil, &page); code != 200 || len(page.Messages) != 2 {
 		t.Fatalf("persisted messages: %+v (HTTP %d)", page, code)
+	}
+}
+
+func TestPersonalChatView(t *testing.T) {
+	d := deviceTest{newAuthFixture(t), t}
+	headers := d.browser("local")
+	const path = "personal/agents/agent_primary/conversations"
+	session := str(d.request("POST", path, headers, obj{"title": "Phone"}, 200), "sessionId")
+	input := imageRef{Name: "input.gif", Type: "image/gif", URL: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}
+	ctx := t.Context()
+	err := store.Transaction(ctx, d.db, func(tx *sql.Tx) error {
+		for n := 1; n <= 42; n++ {
+			id := strconv.Itoa(n)
+			r := receipt{ID: id, Run: "run_" + id, Session: session, Agent: primaryAgentID, Created: int64(n), Text: "Hello", Source: "USER"}
+			status, failure := "DONE", ""
+			switch n {
+			case 1:
+				r.Source = "FEISHU"
+			case 2:
+				r.Images = []imageRef{input}
+			case 41:
+				r.Source, r.Text, status, failure = "CHECK", "private check", "FAILED", "Timeout"
+			case 42:
+				r.Source, r.Text = "PROJECT", "private project details"
+				r.Images = []imageRef{input}
+				r.ReplyTo = obj{"token": "private"}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO harness_inbox(owner,id,agent,session,source,body,status,answer,error,created,run)
+				VALUES('local',$1,$2,$3,$4,$5,$6,'Reply',$7,$8,$9)`, r.ID, r.Agent, r.Session, r.Source, jsonString(r), status, failure, r.Created, r.Run); err != nil {
+				return err
+			}
+		}
+		j := job{Request: submission{Session: session, Run: "run_42"}}
+		for _, role := range []string{"tool", "assistant"} {
+			image := input
+			image.Name = role + ".gif"
+			if err := record(ctx, tx, "local", j, "turn", model.Message{Role: role, Content: "private"}, obj{"images": []imageRef{image}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := path + "/" + session
+	page := d.request("GET", url+"?view=chat", headers, nil, 200)
+	messages := page["messages"].([]any)
+	if len(messages) != 40 || page["nextBefore"] != "3" || strings.Contains(jsonString(page), "private") {
+		t.Fatal("incorrect page or leaked internal data")
+	}
+	check, project := messages[38].(obj), messages[39].(obj)
+	if check["error"] != "Timeout" || project["text"] != "" || project["answer"] != "Reply" || project["images"] != nil ||
+		!strings.Contains(jsonString(project["answerImages"]), "assistant.gif") || strings.Contains(jsonString(project), "tool.gif") {
+		t.Fatalf("unexpected callback projection: %v %v", check, project)
+	}
+	earlier := d.request("GET", url+"?view=chat&before=3", headers, nil, 200)
+	first := earlier["messages"].([]any)
+	if len(first) != 2 || earlier["nextBefore"] != nil || first[0].(obj)["text"] != "Hello" || !strings.Contains(jsonString(first[1]), "input.gif") {
+		t.Fatal("missing original input or incorrect pagination")
+	}
+	full := d.request("GET", url, headers, nil, 200)["messages"].([]any)[39].(obj)
+	if full["text"] != "private project details" || full["answerImages"] != nil {
+		t.Fatal("default inbox changed")
 	}
 }
 

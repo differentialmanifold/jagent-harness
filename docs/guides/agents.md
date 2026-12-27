@@ -71,6 +71,14 @@ For work on another machine, start a Runner there with a useful description, for
 
 Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. To inspect a colleague, open **Settings → Advanced → Agents** and select **Open**. The banner identifies the active Agent. Choose **Back to JAgent** to return. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The account wiki is shared. Conversations, tasks, private Skills and unrelated history are not. Files and paths are not copied between machines automatically.
 
+## Attach files and images
+
+In JAgent or a Project chat, choose **Attach files**, drop files into the composer or paste them. On [iOS](../../mobile/README.md), tap **+ → Choose Files**. Mix up to four nonempty attachments per message, up to 10 MiB each and 20 MiB total. You can send them without a caption.
+
+JPEG, PNG, GIF and WebP images keep their previews. Other files show a name and size. Remove an item before sending with **×** or select a sent file to download it.
+
+Try attaching a log and a screenshot and asking “Which log entry explains this error?” JAgent sees file details first and can search or read text in sections. PDFs, archives and other binary formats need a connected Runner with suitable tools. The Harness keeps uploads with the chat. A Runner receives selected files temporarily when needed. Ask JAgent to save a copy if you want one in the workspace.
+
 ### Try it: return and describe a screenshot
 
 Choose a model that supports vision. In **Settings → Models**, check that **Image input** is on. New models have it on by default. If a provider rejects an image request with HTTP 400 or 422, Chat shows the failed turn followed by an [automatic text-only retry](configuration.md#models-and-execution-environments). You can still view the original image. Later messages keep its reference without resending it.

@@ -1,5 +1,6 @@
 <template>
-  <section class="chat-panel" :class="{ 'read-only': readOnly }">
+  <section class="chat-panel" :class="{ 'read-only': readOnly }"
+           @dragover="handleDragOver" @dragleave="handleDragLeave" @drop="handleDrop">
     <header class="panel-header">
       <div>
         <h2>{{ currentSession ? currentSession.title : 'No session selected' }}</h2>
@@ -23,7 +24,7 @@
       <template v-for="entry in chatEntries" :key="entry.key">
         <CompletedReply v-if="entry.process" :data-entry="entry.key" :entry="entry" />
         <template v-else>
-          <MessageItem :data-entry="entry.key" :message="entry.message" />
+          <MessageItem :data-entry="entry.key" :message="entry.message" :session-id="currentSession?.sessionId" />
           <div v-if="!readOnly && entry.message.stopReason === 'failed'" class="failed-turn-actions">
             <span>The failed response is excluded from future context. You can retry or send another message.</span>
             <el-button v-if="retryEnabled" size="small" :disabled="running || disabled" @click="$emit('retry', entry.message)">Retry</el-button>
@@ -32,29 +33,26 @@
       </template>
     </div>
 
-    <form v-if="!readOnly" class="composer" @submit.prevent="submit">
+    <form v-if="!readOnly" class="composer" :class="{ dragging }" @submit.prevent="submit">
       <input
-        ref="imageInputEl"
+        ref="fileInputEl"
         class="visually-hidden"
         type="file"
-        :accept="IMAGE_FILE_ACCEPT"
+        aria-label="Attach files"
         multiple
         tabindex="-1"
-        @change="handleImageSelection"
+        @change="handleFileSelection"
       />
-      <div v-if="draftImages.length" class="composer-images" aria-label="Attached images">
-        <div
-          v-for="(image, index) in draftImages"
-          :key="image.imageId || `${image.name}:${index}`"
-          class="composer-image"
-        >
-          <img :src="image.url" :alt="image.name || `Attached image ${index + 1}`" />
+      <div v-if="draftAttachments.length" class="composer-attachments" aria-label="Attached files">
+        <div v-for="(file, index) in draftAttachments" :key="index" class="composer-attachment">
+          <img v-if="isImageAttachment(file)" class="composer-image" :src="file.url" :alt="file.name" />
+          <FileChip v-else :file="file" />
           <button
-            class="composer-image-remove"
+            class="composer-attachment-remove"
             type="button"
-            :aria-label="`Remove ${image.name || `image ${index + 1}`}`"
-            :title="`Remove ${image.name || 'image'}`"
-            @click="$emit('removeImage', image.imageId)"
+            :aria-label="`Remove ${file.name}`"
+            :title="`Remove ${file.name}`"
+            @click="$emit('removeAttachment', index)"
           >
             <el-icon><Close /></el-icon>
           </button>
@@ -70,7 +68,7 @@
         @keydown="handleKeydown"
         @paste="handlePaste"
       />
-      <p v-if="imageError" class="composer-image-error" role="alert">{{ imageError }}</p>
+      <p v-if="attachmentError" class="composer-attachment-error" role="alert">{{ attachmentError }}</p>
       <div v-if="pendingInputs.length" class="pending-inputs" aria-live="polite">
         <div
           v-for="input in pendingInputs"
@@ -81,24 +79,23 @@
           <el-tag size="small" type="info" effect="plain">
             {{ input.status === 'submitting' ? 'Sending' : 'Queued' }}
           </el-tag>
-          <span class="pending-input-content">{{ input.content || 'Image message' }}</span>
-          <span v-if="pendingImageCount(input)" class="pending-input-image-count">
-            {{ imageCountLabel(pendingImageCount(input)) }}
+          <span class="pending-input-content">{{ input.content || input.attachments[0]?.name || 'Attachment' }}</span>
+          <span v-if="input.attachments.length" class="pending-input-file-count">
+            {{ input.attachments.length }} {{ input.attachments.length === 1 ? 'file' : 'files' }}
           </span>
         </div>
       </div>
       <div class="composer-footer">
         <div class="composer-left">
           <button
-            v-if="allowImages"
-            class="composer-image-trigger"
+            class="composer-attachment-trigger"
             type="button"
-            :disabled="!currentSession || disabled || addingImages || stopping"
-            :aria-label="addingImages ? 'Adding images' : 'Add images'"
-            :title="addingImages ? 'Adding images' : 'Add images'"
-            @click="openImagePicker"
+            :disabled="!canAttach"
+            :aria-label="addingAttachments ? 'Adding files' : 'Attach files'"
+            :title="addingAttachments ? 'Adding files' : 'Attach files'"
+            @click="fileInputEl?.click()"
           >
-            <el-icon :class="{ 'is-loading': addingImages }"><Picture /></el-icon>
+            <el-icon :class="{ 'is-loading': addingAttachments }"><Paperclip /></el-icon>
           </button>
         </div>
         <div class="composer-right">
@@ -135,10 +132,10 @@
 </template>
 
 <script setup lang="ts">
-import type { Metadata, ImageAttachment, Message, PendingInput } from '../types.ts'
+import type { Metadata, Attachment, Message, PendingInput } from '../types.ts'
 import type { PropType } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Close, Picture, Top } from '@element-plus/icons-vue'
+import { Close, Paperclip, Top } from '@element-plus/icons-vue'
 import ContextUsageIndicator from './ContextUsageIndicator.vue'
 import ModelSelector from './ModelSelector.vue'
 import MessageItem from './MessageItem.vue'
@@ -146,7 +143,8 @@ import CompletedReply from './CompletedReply.vue'
 import { groupCompletedReplies } from '../utils/chatTimeline.ts'
 import { restoreReadingPosition } from '../utils/scrollRestore.ts'
 import ComposerInput from './ComposerInput.vue'
-import { IMAGE_FILE_ACCEPT, imageCountLabel } from '../utils/images.ts'
+import FileChip from './FileChip.vue'
+import { isImageAttachment } from '../utils/attachments.ts'
 
 const props = defineProps({
   modelId: { type: String, default: '' },
@@ -155,7 +153,6 @@ const props = defineProps({
   active: { type: Boolean, default: true },
   composerRows: { type: Number, default: 3 },
   showModelStatus: { type: Boolean, default: true },
-  allowImages: { type: Boolean, default: true },
   allowStop: { type: Boolean, default: true },
   allowQueue: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
@@ -173,9 +170,9 @@ const props = defineProps({
   messageRevision: { type: Number, default: 0 },
   contextUsage: { type: Object as PropType<Metadata | null>, default: null },
   draft: { type: String, required: true },
-  draftImages: { type: Array as PropType<ImageAttachment[]>, default: () => [] },
-  addingImages: { type: Boolean, default: false },
-  imageError: { type: String, default: '' },
+  draftAttachments: { type: Array as PropType<Attachment[]>, default: () => [] },
+  addingAttachments: { type: Boolean, default: false },
+  attachmentError: { type: String, default: '' },
   readingPositions: Map as PropType<Map<string, { id: string; offset: number }>>,
   historyReady: Boolean,
   loadHistoryPage: Function,
@@ -187,8 +184,8 @@ const props = defineProps({
 const emit = defineEmits([
   'update:draft',
   'update:modelId',
-  'addImages',
-  'removeImage',
+  'addAttachments',
+  'removeAttachment',
   'send',
   'retry',
   'stop',
@@ -196,7 +193,9 @@ const emit = defineEmits([
 ])
 const AUTO_SCROLL_THRESHOLD_PX = 16
 const messagesEl = ref<HTMLElement | null>(null)
-const imageInputEl = ref<HTMLInputElement | null>(null)
+const fileInputEl = ref<HTMLInputElement | null>(null)
+const dragging = ref(false)
+const canAttach = computed(() => props.currentSession && !props.readOnly && !props.disabled && !props.addingAttachments && !props.stopping)
 // Personal chat is keyed by session. Its parent retains only the row key and
 // viewport offset when the panel unmounts.
 const sessionId = props.currentSession?.sessionId
@@ -220,7 +219,7 @@ const visibleMessages = computed(() => props.messages.filter((message) => {
     && message.toolCalls.length > 0
     && !String(message.content || '').trim()
     && !String(message.reasoningContent || '').trim()
-    && !(Array.isArray(message.images) && message.images.length > 0)
+    && !message.images?.length && !message.files?.length
     && message.stopReason !== 'aborted'
   return !isToolOnlyAssistant
 }))
@@ -236,14 +235,14 @@ const composerPlaceholder = computed(() => {
   if (!props.running) return 'Ask the agent to inspect, edit, or plan work...'
   return 'Send another message...'
 })
-const hasMessage = computed(() => Boolean(props.draft.trim() || props.draftImages.length))
+const hasMessage = computed(() => Boolean(props.draft.trim() || props.draftAttachments.length))
 const showStopAction = computed(() => props.allowStop && props.running && (props.stopping || !hasMessage.value))
 const canSubmit = computed(() => Boolean(
   props.currentSession
   && !props.readOnly
   && !props.disabled
   && hasMessage.value
-  && !props.addingImages
+  && !props.addingAttachments
   && !props.submittingInput
   && !props.stopping
   && (props.allowQueue || !props.running || (props.stopReady && props.activeRunId))
@@ -348,39 +347,43 @@ function handleKeydown(event: KeyboardEvent) {
   submit()
 }
 
-function openImagePicker() {
-  if (!props.currentSession || props.disabled || props.addingImages || props.stopping) return
-  imageInputEl.value?.click()
+function attach(files?: FileList | null) {
+  if (canAttach.value && files?.length) emit('addAttachments', Array.from(files))
 }
 
-function handleImageSelection(event: Event) {
+function handleFileSelection(event: Event) {
   if (!(event.target instanceof HTMLInputElement)) return
-  const files = Array.from(event.target.files || [])
-  if (files.length > 0) {
-    emit('addImages', files)
-  }
-  if (event.target) {
-    event.target.value = ''
-  }
+  attach(event.target.files)
+  event.target.value = ''
 }
 
 function handlePaste(event: ClipboardEvent) {
-  if (!props.allowImages) return
-  const files = Array.from(event.clipboardData?.files || [])
-    .filter((file) => String(file.type || '').startsWith('image/'))
-  if (files.length === 0) return
-  if (!props.currentSession || props.disabled || props.addingImages || props.stopping) return
+  if (!event.clipboardData?.files.length) return
   event.preventDefault()
-  emit('addImages', files)
+  attach(event.clipboardData.files)
 }
 
-function pendingImageCount(input: PendingInput) {
-  return Array.isArray(input?.images) ? input.images.length : 0
+function handleDragOver(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  dragging.value = !!canAttach.value
+  event.dataTransfer.dropEffect = dragging.value ? 'copy' : 'none'
+}
+
+function handleDragLeave(event: DragEvent) {
+  if (event.currentTarget instanceof Node && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+  dragging.value = false
+}
+
+function handleDrop(event: DragEvent) {
+  dragging.value = false
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  attach(event.dataTransfer.files)
 }
 
 function pendingInputTitle(input: PendingInput) {
-  const content = String(input?.content || '').trim()
-  return content || imageCountLabel(pendingImageCount(input))
+  return [input.content, ...input.attachments.map(file => file.name)].filter(Boolean).join('\n')
 }
 
 function handleMessagesScroll() {

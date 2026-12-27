@@ -25,7 +25,7 @@ In **Settings → Models**, configure **Model**, **Base URL** and **API key**, m
 
 If the provider returns HTTP 400 or 422 for a request containing images, Chat shows the failed turn and marks the unanswered input **Not included in future context**. The Harness automatically retries once in a new turn. You may see your question twice. The original keeps its images for viewing. The retry sends the text and attachment references and tells the model why the images were omitted.
 
-After a successful retry, the rest of that run uses text only. Later messages do not resend the rejected images. New attachments in a new run use your saved **Image input** setting. If the retry fails, the Harness reports the original error.
+After a successful retry, the rest of that run uses text only. Later messages do not resend the rejected images. New images in a new run use your saved **Image input** setting. [Other files](agents.md#attach-files-and-images) remain available by ID throughout the retry. If the retry fails, the Harness reports the original error.
 
 **More options** contains provider settings, context size, an idle timeout and an optional capability description. The timeout fails a call when the connection cannot be opened or no further bytes arrive for that many seconds. A streamed answer may continue past it while the provider keeps sending data.
 

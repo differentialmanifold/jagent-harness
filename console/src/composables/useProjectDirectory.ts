@@ -3,7 +3,7 @@ import { primaryAgentId } from '../api/personal.ts'
 import { errorText, request } from '../api/http.ts'
 import { loadJson, saveJson } from '../utils/storage.ts'
 import { projectName, projectPathLabel } from '../utils/workspace.ts'
-import type { Project, Session, Device, Message, ImageAttachment } from '../types.ts'
+import type { Project, Session, Device, Message, Attachment } from '../types.ts'
 
 const DEFAULT_PROJECT_NAME = 'Default Project'
 
@@ -294,8 +294,8 @@ export function useProjectDirectory({
     return title === 'New Session' || title.startsWith('New Chat')
   }
 
-  async function renameChatFromPrompt(sessionId: string, prompt: string, images: ImageAttachment[] = []) {
-    const title = chatTitleFromPrompt(prompt, images)
+  async function renameChatFromPrompt(sessionId: string, prompt: string, attachments: Attachment[] = []) {
+    const title = chatTitleFromPrompt(prompt, attachments)
     if (!title) return
     try {
       const updated = await request<Session>('/api/v1/sessions/rename', {
@@ -311,15 +311,12 @@ export function useProjectDirectory({
     }
   }
 
-  function chatTitleFromPrompt(prompt: string, images: ImageAttachment[] = []) {
+  function chatTitleFromPrompt(prompt: string, attachments: Attachment[] = []) {
     const firstLine = String(prompt || '')
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find(Boolean) || ''
-    const imageTitle = images.length > 0
-      ? `Image: ${String(images[0].name || 'attachment')}`
-      : ''
-    const title = (firstLine || imageTitle).replace(/\s+/g, ' ').trim()
+    const title = (firstLine || attachments[0]?.name || '').replace(/\s+/g, ' ').trim()
     return title.length > 36 ? `${title.slice(0, 36)}...` : title
   }
 

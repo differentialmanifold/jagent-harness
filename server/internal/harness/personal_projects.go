@@ -104,7 +104,7 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 		run := store.Secret("run_")
 		task := str(a, "taskId")
 		modelID := str(a, "modelId")
-		images, err := resolveImages(ctx, s.db, owner, j.Request.Session, stringsFrom(a["attachmentIds"]))
+		images, files, err := resolveAttachments(ctx, s.db, owner, j.Request.Session, stringsFrom(a["attachmentIds"]))
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 			return nil, err
 		}
 		readOnly, _ := a["readOnly"].(bool)
-		next, err := s.enqueueRun(ctx, owner, submission{Session: id, Run: run, Model: modelID, Messages: []input{{Role: "user", Content: text, Images: images}}}, "", func(tx *sql.Tx) error {
+		next, err := s.enqueueRun(ctx, owner, submission{Session: id, Run: run, Model: modelID, Messages: []input{{Role: "user", Content: text, Images: images, Files: files}}}, "", func(tx *sql.Tx) error {
 			if err := saveSelection(ctx, tx, owner, ss, grants); err != nil {
 				return err
 			}
@@ -162,7 +162,11 @@ func (s *Server) projectAction(ctx context.Context, owner string, j job, p agent
 		if action == "stop" {
 			return obj{"accepted": true}, s.stopRun(ctx, owner, run)
 		}
-		return s.addInput(ctx, owner, run, store.Secret("input_"), str(a, "text"), nil)
+		images, files, err := resolveAttachments(ctx, s.db, owner, j.Request.Session, stringsFrom(a["attachmentIds"]))
+		if err != nil {
+			return nil, err
+		}
+		return s.addInput(ctx, owner, run, store.Secret("input_"), str(a, "text"), images, files)
 	}
 	return nil, invalid("Unsupported Project action")
 }

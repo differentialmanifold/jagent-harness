@@ -15,6 +15,10 @@ const testGIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACA
 
 func TestImageRetryHistory(t *testing.T) {
 	var requests atomic.Int32
+	file := upload("notes.txt", "private contents")
+	if _, err := file.decode(); err != nil {
+		t.Fatal(err)
+	}
 	f, j := responseFixture(t, true, func(w http.ResponseWriter, r *http.Request) {
 		if requests.Add(1) == 1 {
 			w.WriteHeader(400)
@@ -23,6 +27,7 @@ func TestImageRetryHistory(t *testing.T) {
 		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"done"}}]}`)
 	})
 	j.Request.Messages[0].Images = []imageRef{{Name: "original.gif", URL: testGIF}}
+	j.Request.Messages[0].Files = []fileRef{file}
 	res, err := f.s.advance("local", j, j.Request.Messages)
 	if err != nil || res.Answer != "done" || requests.Load() != 2 {
 		t.Fatalf("response %+v, error %v", res, err)
@@ -34,6 +39,9 @@ func TestImageRetryHistory(t *testing.T) {
 		t.Fatalf("history %d: %s", code, body)
 	}
 	input, failure, retry, answer := page.Messages[0], page.Messages[1], page.Messages[2], page.Messages[3]
+	if !strings.Contains(jsonString(input["files"]), file.ID) || jsonString(retry["files"]) != jsonString(input["files"]) {
+		t.Fatal("image retry must retain the file reference")
+	}
 	if input["contextExcluded"] != true || input["images"] == nil || failure["stopReason"] != "failed" ||
 		input["turnId"] != failure["turnId"] || input["turnId"] == retry["turnId"] || retry["turnId"] != answer["turnId"] ||
 		retry["content"] != input["content"] || retry["images"] != nil || retry["contextExcluded"] == true || answer["runId"] != input["runId"] {
@@ -45,7 +53,7 @@ func TestImageRetryHistory(t *testing.T) {
 	}
 	messages, _, err := f.s.preparedContext(t.Context(), "local", j, "next", "system", nil, client)
 	history := jsonString(messages)
-	if err != nil || strings.Count(history, "check the file") != 1 || strings.Contains(history, testGIF) ||
+	if err != nil || strings.Count(history, file.ID) != 1 || strings.Count(history, "check the file") != 1 || strings.Contains(history, testGIF) ||
 		strings.Contains(history, "HTTP 400") || !strings.Contains(history, str(input, "messageId")+":1") {
 		t.Fatal("future context must include only the accepted text and original attachment reference", err)
 	}

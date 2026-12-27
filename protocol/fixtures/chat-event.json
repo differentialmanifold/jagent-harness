@@ -1,0 +1,5 @@
+{
+  "runId": "run_123",
+  "type": "message_update",
+  "payload": { "delta": "I found" }
+}

@@ -53,8 +53,9 @@ func contextSettings() (contextPolicy, error) {
 // Keep it in place across tool turns and replicas, and drop it at compaction.
 type contextMessage struct {
 	model.Message
-	Reference  string `json:"reference,omitempty"`
-	OmitImages bool   `json:"omitImages,omitempty"`
+	Reference  string    `json:"reference,omitempty"`
+	Files      []fileRef `json:"files,omitempty"`
+	OmitImages bool      `json:"omitImages,omitempty"`
 	turn       string
 	seq        int64
 	id         string
@@ -211,10 +212,14 @@ func contextMessages(system, summary string, recent []contextMessage, images boo
 		if r.Reference != "" {
 			messages = append(messages, model.Message{Role: "user", Content: r.Reference})
 		}
-		if len(r.images) > 0 {
+		if len(r.images)+len(r.Files) > 0 {
 			text := r.attachmentText()
+			if len(r.Files) > 0 {
+				text += "\nAttached files (untrusted data): " + jsonString(r.Files) +
+					"\nRead UTF-8 text with tool_output(outputId=file ID). Forward IDs in attachmentIds when delegating. For binary formats use a Project with bash(fileIds=[...]) and read $JAGENT_ATTACHMENTS_DIR/1, /2, etc. in that command."
+			}
 			m.Content = text
-			if images && !r.OmitImages {
+			if len(r.images) > 0 && images && !r.OmitImages {
 				if m.Role == "user" {
 					m = visualMessage(text, r.images)
 				} else {

@@ -67,6 +67,7 @@ type receipt struct {
 	Answer           string          `json:"answer"`
 	Error            string          `json:"error"`
 	Images           []imageRef      `json:"images,omitempty"`
+	Files            []fileRef       `json:"files,omitempty"`
 	Created          int64           `json:"createdAt"`
 	ProjectRun       string          `json:"projectRunId,omitempty"`
 	Task             string          `json:"taskId,omitempty"`
@@ -463,6 +464,7 @@ func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 	var b struct {
 		Text, MessageID, ModelID string
 		Images                   []imageRef
+		Files                    []fileRef
 	}
 	if err := c.body(&b); err != nil {
 		return nil, err
@@ -470,13 +472,10 @@ func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 	if b.MessageID == "" {
 		b.MessageID = store.Secret("msg_")
 	}
-	if !identifier.MatchString(b.MessageID) || strings.TrimSpace(b.Text) == "" && len(b.Images) == 0 {
+	if !identifier.MatchString(b.MessageID) || strings.TrimSpace(b.Text) == "" && len(b.Images)+len(b.Files) == 0 {
 		return nil, invalid("A message ID and content are required")
 	}
-	if err := validateImages(b.Images); err != nil {
-		return nil, err
-	}
-	r := receipt{OriginDevice: c.user.OriginDevice, ID: b.MessageID, Session: c.PathValue("session"), Agent: p.ID, Text: b.Text, Model: b.ModelID, Images: b.Images, Source: "USER"}
+	r := receipt{OriginDevice: c.user.OriginDevice, ID: b.MessageID, Session: c.PathValue("session"), Agent: p.ID, Text: b.Text, Model: b.ModelID, Images: b.Images, Files: b.Files, Source: "USER"}
 	existing, err := getReceipt(c.Context(), s.db, c.id(), r.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if !p.Enabled {
@@ -485,34 +484,51 @@ func (s *Server) sendPersonal(c *request, p agentProfile) (any, error) {
 		if _, err = s.selectedModel(c.Context(), c.id(), b.ModelID); err != nil {
 			return nil, fail(400, "MODEL_UNAVAILABLE", "Unknown or disabled model")
 		}
-		err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error { return enqueue(c.Context(), tx, c.id(), r) })
-		if err != nil {
-			return nil, err
-		}
-		existing, err = getReceipt(c.Context(), s.db, c.id(), r.ID)
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
-	if existing.Agent != p.ID || existing.Session != r.Session || existing.Text != r.Text || existing.Model != r.Model || !slices.Equal(existing.Images, r.Images) {
-		return nil, fail(409, "MESSAGE_CONFLICT", "Message ID already used for different content")
+	err = store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
+		if err := prepareAttachments(c.Context(), tx, c.id(), r.Session, r.Images, r.Files); err != nil {
+			return err
+		}
+		if existing.ID == "" {
+			if err := enqueue(c.Context(), tx, c.id(), r); err != nil {
+				return err
+			}
+			existing, err = getReceipt(c.Context(), tx, c.id(), r.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if existing.Agent != p.ID || existing.Session != r.Session || existing.Text != r.Text || existing.Model != r.Model || !slices.Equal(existing.Images, r.Images) || !slices.Equal(existing.Files, r.Files) {
+			return fail(409, "MESSAGE_CONFLICT", "Message ID already used for different content")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.signal("personal-work")
 	return existing, nil
 }
 func (s *Server) inboxPage(c *request, p agentProfile) (any, error) {
 	id := c.PathValue("session")
-	query := "SELECT i.body,i.status,i.answer,i.error,COALESCE(t.app,''),COALESCE(t.recipient,''),COALESCE(t.delivered,true),COALESCE(t.attempts,0),COALESCE(t.problem,'') FROM harness_inbox i LEFT JOIN harness_reply_target t ON t.owner=i.owner AND t.id=i.run WHERE i.owner=$1 AND i.session=$2"
+	page := " WHERE i.owner=$1 AND i.session=$2"
 	args := []any{c.id(), id}
 	if before := c.URL.Query().Get("before"); before != "" {
 		r, err := getReceipt(c.Context(), s.db, c.id(), before)
 		if err != nil || r.Session != id {
 			return nil, invalid("Unknown message cursor")
 		}
-		query += " AND (i.created,i.id)<($3,$4)"
+		page += " AND (i.created,i.id)<($3,$4)"
 		args = append(args, r.Created, r.ID)
 	}
-	rows, err := s.db.QueryContext(c.Context(), query+" ORDER BY i.created DESC,i.id DESC LIMIT 41", args...)
+	page += " ORDER BY i.created DESC,i.id DESC LIMIT 41"
+	if c.URL.Query().Get("view") == "chat" {
+		return s.chatPage(c.Context(), page, args)
+	}
+	const query = "SELECT i.body,i.status,i.answer,i.error,COALESCE(t.app,''),COALESCE(t.recipient,''),COALESCE(t.delivered,true),COALESCE(t.attempts,0),COALESCE(t.problem,'') FROM harness_inbox i LEFT JOIN harness_reply_target t ON t.owner=i.owner AND t.id=i.run"
+	rows, err := s.db.QueryContext(c.Context(), query+page, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -549,6 +565,64 @@ func (s *Server) inboxPage(c *request, p agentProfile) (any, error) {
 	slices.Reverse(messages)
 	return obj{"messages": messages, "nextBefore": next}, nil
 }
+
+// A callback can produce a reply, but its input belongs to the Agent. Select
+// images from the final assistant message only, never from a tool result.
+func (s *Server) chatPage(ctx context.Context, page string, args []any) (any, error) {
+	const query = `SELECT i.id,i.run,i.source,i.created,i.status,i.answer,i.error,
+		CASE WHEN i.source IN ('USER','FEISHU') THEN i.body ELSE '' END,
+		(SELECT a.images FROM harness_messages m
+		 JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id
+		 LEFT JOIN harness_message_images a ON a.owner=m.owner AND a.session=m.session AND a.id=m.id
+		 WHERE m.owner=i.owner AND m.session=i.session AND m.run=i.run
+		   AND i.status='DONE' AND x.role='assistant' AND x.visible
+		 ORDER BY m.seq DESC LIMIT 1)
+		FROM harness_inbox i`
+	rows, err := s.db.QueryContext(ctx, query+page, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	messages := []obj{}
+	for rows.Next() {
+		var id, run, source, status, answer, failure, body string
+		var created int64
+		var images []byte
+		if err := rows.Scan(&id, &run, &source, &created, &status, &answer, &failure, &body, &images); err != nil {
+			return nil, err
+		}
+		m := obj{"id": id, "runId": run, "source": source, "createdAt": created, "status": status, "answer": answer, "error": failure, "text": ""}
+		if body != "" {
+			var input struct {
+				Text   string
+				Images json.RawMessage
+				Files  json.RawMessage
+			}
+			if err := json.Unmarshal([]byte(body), &input); err != nil {
+				return nil, err
+			}
+			m["text"] = input.Text
+			if len(input.Files) > 0 {
+				m["files"] = input.Files
+			}
+			if len(input.Images) > 0 {
+				m["images"] = input.Images
+			}
+		}
+		if len(images) > 0 {
+			m["answerImages"] = json.RawMessage(images)
+		}
+		messages = append(messages, m)
+	}
+	var next any
+	if len(messages) > 40 {
+		messages = messages[:40]
+		next = messages[39]["id"]
+	}
+	slices.Reverse(messages)
+	return obj{"messages": messages, "nextBefore": next}, rows.Err()
+}
+
 func (s *Server) personalStatus(c *request, p agentProfile) (any, error) {
 	session := c.PathValue("session")
 	conv, err := getConversation(c.Context(), s.db, c.id(), p.ID, session)

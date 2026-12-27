@@ -18,10 +18,10 @@ export function groupCompletedReplies(messages: Message[]) {
     }
     const process = entries.splice(start).map(entry => entry.message)
     if (message.reasoningContent) {
-      process.push({ ...message, content: '', images: [], runDurationMillis: null })
+      process.push({ ...message, content: '', images: [], files: [], runDurationMillis: null })
     }
     // A quiet background completion has no user-facing reply, but keeps its work trace.
-    const silent = !message.content && !message.images?.length
+    const silent = !message.content && !message.images?.length && !message.files?.length
     if (silent && !process.length) continue
     entries.push(process.length ? {
       key,

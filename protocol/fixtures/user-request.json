@@ -3,7 +3,8 @@
   "messages": [
     {
       "role": "user",
-      "content": "Read the local project"
+      "content": "Use the attached brief to review the project",
+      "files": [{"name": "brief.txt", "mediaType": "text/plain", "url": "data:text/plain;base64,aWNvbg=="}]
     }
   ],
   "modelId": "default"

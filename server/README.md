@@ -32,7 +32,8 @@ The first model configuration uses the service environment. The Console stores l
 - Context compaction uses `JAGENT_COMPACTION_ENABLED`, `JAGENT_COMPACTION_THRESHOLD_RATIO`, `JAGENT_COMPACTION_RECENT_MESSAGES` and `JAGENT_COMPACTION_TARGET_TOKENS`. Defaults are true, 0.8, 20 and 4000 respectively.
 - The Harness queues one [background Review](../docs/guides/knowledge.md#what-happens-automatically) for outstanding work once the source conversation is idle. Other conversations can continue. Use `JAGENT_PERSONAL_LEARNING_ENABLED=false` to disable knowledge reviews and dreaming. Configure JAgent’s built-in Dream schedule in **Tasks → Schedules**. It defaults to `0 3 * * *` (03:00) in the server timezone, configurable with `TZ`. Custom schedules continue to run with learning disabled. Background reviews and Dream use the selected model’s idle timeout, just like chats.
 - For MCP, `connectTimeoutSeconds` limits connection setup and `requestTimeoutSeconds` limits stalled writes, response headers and reads. Active event streams can run longer.
-- `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MB. `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
+- `JAGENT_MAX_CHAT_REQUEST_BODY_SIZE` defaults to 32 MiB. Allow the same request size at a reverse proxy to accommodate Base64 overhead for [chat attachments](../protocol/README.md#chat-attachments). Uploaded files live in the Harness database with the conversation and count towards database backups.
+- `JAGENT_CORS_ORIGIN` and `JAGENT_CORS_ORIGIN_127` configure the frontend origins.
 - `JAGENT_APPLICATION_ID` isolates deployments in separate PostgreSQL schemas or SQLite filenames.
 
 ## Horizontal scaling

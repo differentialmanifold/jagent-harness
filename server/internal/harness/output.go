@@ -17,7 +17,7 @@ import (
 const defaultOutputLimit = 128 << 10
 const outputHint = "Call tool_output with sessionId, outputId and query for a literal search, or offset for a UTF-8 byte range."
 
-var outputTool = model.Tool{Name: "tool_output", Description: "Read a saved tool output by UTF-8 byte offset or find a literal and return nearby text. Device snapshots require the original device online. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only JAgent may read another session of this user."}}, "required": []string{"outputId"}}}
+var outputTool = model.Tool{Name: "tool_output", Description: "Read a text attachment (use its file ID as outputId) or saved tool output by UTF-8 byte offset or find a literal and return nearby text. Device snapshots require the original device online. Continue at nextOffset.", Parameters: obj{"type": "object", "properties": obj{"outputId": obj{"type": "string"}, "query": obj{"type": "string"}, "offset": obj{"type": "integer"}, "limit": obj{"type": "integer"}, "sessionId": obj{"type": "string", "description": "Defaults to the current session. Only JAgent may read another session of this user."}}, "required": []string{"outputId"}}}
 
 type outputStore interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -116,6 +116,12 @@ func (s *Server) readOutput(ctx context.Context, owner string, j job, a obj) (an
 	var device string
 	var content []byte
 	err := s.db.QueryRowContext(ctx, "SELECT device_id,content FROM harness_outputs WHERE owner=$1 AND session=$2 AND id=$3", owner, session, id).Scan(&device, &content)
+	if errors.Is(err, sql.ErrNoRows) && session == j.Request.Session {
+		err = s.db.QueryRowContext(ctx, "SELECT content FROM harness_files WHERE owner=$1 AND session=$2 AND id=$3", owner, session, id).Scan(&content)
+		if err == nil && (!utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0) {
+			return nil, invalid("Binary attachment. Use the file ID in a Project bash call with fileIds and a format-specific tool.")
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		if !sessionSupplied && j.Agent == primaryAgentID {
 			return nil, invalid("Output not found in the current session. For a snapshot from another session, pass its sessionId.")

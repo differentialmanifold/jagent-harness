@@ -25,7 +25,7 @@ const page = await client.history(sessionId, { limit: 40 })
 
 Constructor options: `server`, `token`, and per-request `timeoutMs` (default 15 seconds). `wait` accepts `timeoutMs` (default 30 seconds, maximum 5 minutes) and `intervalMs` (default 2 seconds). It waits for one submitted message to reach `DONE`, `FAILED`, or `CANCELLED`; it does not wait for the entire goal or automatically retry failed requests.
 
-`send(sessionId, text, { messageId, modelId, images })` optionally accepts a caller-chosen message ID. Otherwise it generates one before making the request. Sending the same ID with the same Agent, conversation and text returns the original receipt; reusing it for different content is a conflict.
+`send(sessionId, text, { messageId, modelId, images, files })` optionally accepts a caller-chosen message ID. Otherwise it generates one before making the request. Sending the same ID with the same Agent, conversation, text, model and attachments returns the original receipt; reusing it for different content is a conflict.
 
 ## Pairing
 
@@ -79,7 +79,19 @@ Errors use HTTP status and a JSON error body. Common cases are 401 (token requir
 
 The SDK does not follow redirects, retry writes, install tools, or start services. A transport failure during a send preserves `messageId` on the thrown `JAgentError`; the CLI includes it in stderr JSON. Inspect the existing message/conversation before retrying. For uncertain chat creation, list JAgent’s conversations first. Titles can repeat. A disconnected observer does not cancel accepted Agent work.
 
-`models()` reads `/api/v1/models` and returns the default ID and enabled models' metadata without connection details. Use it to resolve an explicit user choice, not to select models autonomously. Omit `modelId` on sends to use the system default; an explicit ID applies to that run and its tracked follow-ups. `images` uses the protocol attachment format; image-only input may use an empty `text`. Duplicate message IDs must also have identical model selection and images.
+`models()` reads `/api/v1/models` and returns the default ID and enabled models' metadata without connection details. Use it to resolve an explicit user choice, not to select models autonomously. Omit `modelId` on sends to use the system default; an explicit ID applies to that run and its tracked follow-ups.
+
+## Attachments
+
+Use `images` for JPEG, PNG, GIF and WebP previews and `files` for other formats. Both take arrays of `{name, mediaType, url}`. Use a basename and a matching Base64 data URL. Unknown types use `application/octet-stream`. The combined limit is four nonempty attachments, 10 MiB each and 20 MiB total. The text may be empty with attachments.
+
+```js
+await client.send(sessionId, 'Summarize the failures', {
+  files: [{ name: 'build.log', mediaType: 'text/plain', url: 'data:text/plain;base64,' + bytes.toString('base64') }]
+})
+```
+
+Here `bytes` is a Node.js Buffer. Reuse a stored file in the same conversation with `files: [{id}]`. JAgent reads text on demand and can delegate binary files to a suitable Runner.
 
 Unknown or disabled explicit model IDs are rejected before enqueueing with HTTP 400 and `{ code: "MODEL_UNAVAILABLE", message }`. Retrying an already accepted message with identical input returns its existing receipt even if that model has since been disabled. Omission (or a blank model ID) leaves the choice to the default at execution start. A model disabled after acceptance but before execution causes a `FAILED` receipt with an explanatory error; a run that has already selected its model keeps that configuration.
 

@@ -36,6 +36,7 @@ const renderer = createRenderer<object, object>({
 function fixture(t: TestContext, historyEvents: object[] = [], inputStatus = 'REJECTED') {
   const sessions = ['a', 'b'].map(sessionId => ({ sessionId, title: 'New Chat', deviceId: 'desk' }))
   const sources = new Map<string, Source>()
+  const inputs: Metadata[] = []
   const submissions = new Map<string, Submission>()
   let finishRename: (() => void) | undefined
   t.mock.method(globalThis, 'fetch', async (url: string, options: { body?: string; headers?: Metadata } = {}) => {
@@ -45,7 +46,10 @@ function fixture(t: TestContext, historyEvents: object[] = [], inputStatus = 'RE
     ])
     if (url === '/api/v1/sessions?ownerAgentId=*') return Response.json(sessions)
     if (url === '/api/v1/sessions/rename') return new Promise(resolve => { finishRename = () => resolve(Response.json(sessions[1])) })
-    if (url.endsWith('/inputs')) return Response.json({ inputId: body.inputId, status: inputStatus })
+    if (url.endsWith('/inputs')) {
+      inputs.push(body)
+      return Response.json({ inputId: body.inputId, status: inputStatus })
+    }
     if (url.endsWith('/stop')) return Response.json({ accepted: true })
     if (url === '/api/v1/chat') return new Promise((resolve, reject) => {
       assert.equal(options.headers?.Prefer, 'respond-async')
@@ -67,7 +71,7 @@ function fixture(t: TestContext, historyEvents: object[] = [], inputStatus = 'RE
   const app = renderer.createApp({ setup() { harness = useAgentHarness({ autoStart: false, originDeviceId: ref('desk') }); return () => null } })
   app.mount({})
   t.after(() => { app.unmount(); globalThis.window = oldWindow; globalThis.EventSource = oldEvents })
-  return { harness, submissions, sources, finishRename: () => finishRename?.() }
+  return { harness, submissions, sources, inputs, finishRename: () => finishRename?.() }
 }
 
 function accept(submission: Submission) {
@@ -122,15 +126,32 @@ test('rejected request removes the local message and restores its draft', async 
   assert.equal(h.running.value, false)
 })
 
-test('failed image request remains retryable without replacing a new draft', async t => {
+const file = { name: 'main.go', mediaType: 'text/plain', url: 'data:text/plain;base64,aGk=' }
+
+test('file-only messages appear immediately and restore the draft if rejected', async t => {
+  const { harness: h, submissions } = fixture(t)
+  await h.selectSession('b')
+  h.draftAttachments.value.push({ ...file, size: 2 })
+  const sending = h.sendMessage()
+  assert.deepEqual(h.messages.value[0].files, [{ ...file, size: 2 }])
+  assert.equal(h.draftAttachments.value.length, 0)
+  assert.deepEqual(submissions.get('b')!.body.messages, [{ role: 'user', content: '', images: [], files: [file] }])
+  submissions.get('b')!.reject(new Error('Offline'))
+  await sending
+  assert.deepEqual(h.draftAttachments.value, [{ ...file, size: 2 }])
+  assert.equal(h.messages.value.filter(m => m.role === 'user').length, 0)
+})
+
+test('failed mixed request retries with the original image and stored file ID, preserving a new draft', async t => {
   const { harness: h, submissions } = fixture(t)
   await h.selectSession('b')
   const image = { name: 'test.png', mediaType: 'image/png', url: 'data:image/png;base64,aGk=' }
   h.draft.value = 'Describe this'
-  h.draftImages.value.push(image)
+  const saved = { name: file.name, mediaType: file.mediaType, id: 'f'.repeat(64), size: 2 }
+  h.draftAttachments.value.push(image, file)
   const sending = h.sendMessage()
   const runId = submissions.get('b')!.body.runId
-  const input = { messageId: 'input', sessionId: 'b', runId, turnId: 'turn', role: 'user', content: 'Describe this', images: [image] }
+  const input = { messageId: 'input', sessionId: 'b', runId, turnId: 'turn', role: 'user', content: 'Describe this', images: [image], files: [saved] }
   const failure = { messageId: 'failure', sessionId: 'b', runId, turnId: 'turn', role: 'assistant', content: 'opaque error', stopReason: 'failed', metadataJson: JSON.stringify({ kind: 'model_failure', excludedMessageIds: ['input'] }) }
   const events = [
     { type: 'message_end', payload: { message: input } },
@@ -143,10 +164,12 @@ test('failed image request remains retryable without replacing a new draft', asy
   await sending
   assert.equal(h.messages.value.length, 2)
   assert.equal(h.messages.value[0].contextExcluded, true)
+  assert.deepEqual(h.messages.value[0].files, [saved])
   h.draft.value = 'A new draft'
   const retrying = h.retryMessage(h.messages.value[1])
   assert.equal(submissions.get('b')!.body.messages[0].content, 'Describe this')
   assert.equal(submissions.get('b')!.body.messages[0].images[0].url, image.url)
+  assert.deepEqual(submissions.get('b')!.body.messages[0].files, [{ id: saved.id }])
   assert.equal(h.draft.value, 'A new draft')
   complete(submissions.get('b')!, 'b', 'Describe this')
   await retrying
@@ -180,7 +203,7 @@ test('legacy failures regain retry after a timeline reload', async t => {
 
 
 test('a rejected live input is removed from the queue and restored to the draft', async t => {
-  const { harness: h, submissions } = fixture(t)
+  const { harness: h, submissions, inputs } = fixture(t)
   await h.selectSession('b')
   h.draft.value = 'Start work'
   const sending = h.sendMessage()
@@ -189,8 +212,11 @@ test('a rejected live input is removed from the queue and restored to the draft'
   await sending
   assert.equal(h.activeRunId.value, submission.body.runId)
   h.draft.value = 'Follow-up requirement'
+  h.draftAttachments.value.push(file)
   await h.sendMessage()
   assert.equal(h.draft.value, 'Follow-up requirement')
+  assert.deepEqual(inputs[0].files, [file])
+  assert.deepEqual(h.draftAttachments.value, [file])
   assert.equal(h.pendingInputs.value.length, 0)
   submission.source.event(submission.body.runId, 'agent_end')
 })
@@ -232,17 +258,20 @@ test('a queued follow-up survives reconnect and returns to the draft only if una
   await h.sendMessage()
   const inputId = h.pendingInputs.value[0].inputId
   h.draft.value = 'Still queued'
+  h.draftAttachments.value.push(file)
   await h.sendMessage()
   h.draft.value = 'New edits'
   source.emit('snapshot', { events: [start, {
     sessionId: 'a', runId, type: 'run_input_batch_applied', eventId: 'batch', payload: { inputIds: [inputId] }
   }] })
   assert.deepEqual(h.pendingInputs.value.map(i => i.content), ['Still queued'])
+  assert.deepEqual(h.pendingInputs.value[0].attachments, [file])
   await h.stopMessage()
   assert.equal(h.stopping.value, true)
   source.event(runId, 'agent_stopped')
   assert.equal(h.stopping.value, false)
   assert.equal(h.draft.value, 'Still queued\n\nNew edits')
+  assert.deepEqual(h.draftAttachments.value, [file])
   assert.equal(h.pendingInputs.value.length, 0)
 })
 

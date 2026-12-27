@@ -4,7 +4,7 @@
     <form v-if="!review" @submit.prevent="lookup">
       <p v-if="device">On the computer you want to add, start JAgent and enter its pairing code below.</p>
       <p v-else-if="purpose === 'AGENT_TOKEN'">Enter the code shown by your assistant. Codes expire after five minutes.</p>
-      <p v-else>Choose Sign in with pairing in the other browser or Desktop app and enter its code here.</p>
+      <p v-else>Choose Sign in with pairing in the other app or browser and enter its code here.</p>
       <code v-if="device">jagent runner --server {{ origin }}</code>
       <el-input v-model="code" aria-label="Pairing code" placeholder="ABCD-2345" maxlength="9"
         autocomplete="off" :disabled="busy" autofocus />

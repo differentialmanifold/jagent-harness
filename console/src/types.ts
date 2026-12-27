@@ -1,9 +1,9 @@
 // Provider and tool metadata can include extension fields from third-party services.
 export type Metadata = Record<string, any>
 
-export interface ImageAttachment {
-  url: string
-  imageId?: string
+export interface Attachment {
+  url?: string
+  id?: string
   name?: string
   mediaType?: string
   size?: number
@@ -19,7 +19,8 @@ export interface Message {
   createdAt?: string | number
   content?: string
   metadataJson?: string
-  images?: ImageAttachment[]
+  images?: Attachment[]
+  files?: Attachment[]
   toolCallId?: string
   toolName?: string
   status?: string
@@ -54,7 +55,7 @@ export interface AgentEvent {
 export interface PendingInput {
   inputId: string
   content: string
-  images: ImageAttachment[]
+  attachments: Attachment[]
   status: string
   createdAt: string
   sequence: number

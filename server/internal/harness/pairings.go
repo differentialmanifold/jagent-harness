@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,12 +38,52 @@ type pairingPreview struct {
 }
 
 func (s *Server) pairingRoutes() {
+	s.route("POST /pairings/phone", browserOnly, s.phonePairing)
+	s.route("POST /pairings/phone/cancel", browserOnly, s.cancelPhonePairing)
 	s.route("POST /pairings/start", public, s.startPairing)
 	s.route("POST /pairings/info", pairingReviewer, s.reviewPairing)
 	s.route("POST /pairings/approve", pairingReviewer, s.reviewPairing)
 	s.route("POST /pairings/reject", pairingReviewer, s.reviewPairing)
 	s.route("POST /pairings/poll", public, s.pollPairing)
 	s.route("POST /pairings/finish", public, s.finishPairing)
+}
+
+// Showing a phone QR is the signed-in user's approval. Replacing it invalidates
+// the previous claim for this session. Poll and finish use the normal LOGIN flow.
+func (s *Server) phonePairing(c *request) (any, error) {
+	var b struct{ UserID string }
+	if err := c.body(&b); err != nil {
+		return nil, err
+	}
+	if b.UserID != c.id() {
+		return nil, denied()
+	}
+	if requestScheme(c.Request) != "https" {
+		return nil, invalid("Open the Console over HTTPS to sign in an iPhone")
+	}
+	session, claim := store.Hash(c.cookie), store.Secret("jdp_")
+	expires := time.Now().Add(time.Minute).UnixMilli()
+	err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(c.Context(), "DELETE FROM harness_pairings WHERE expires_at<=$1", now()); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(c.Context(), `INSERT INTO harness_pairings(code,id,claim_hash,purpose,metadata,expires_at,user_id,session_hash)
+            VALUES($1,$2,$3,'LOGIN',$4,$5,$6,$7)
+            ON CONFLICT(code) DO UPDATE SET id=excluded.id,claim_hash=excluded.claim_hash,expires_at=excluded.expires_at`,
+			"phone:"+session, store.Secret("pair_"), store.Hash(claim), jsonString(pairingPreview{Name: "JAgent iOS"}), expires, c.id(), session)
+		return err
+	})
+	return obj{"claim": claim, "expiresAt": expires}, err
+}
+
+func (s *Server) cancelPhonePairing(c *request) (any, error) {
+	var b struct{ Claim string }
+	if err := c.body(&b); err != nil {
+		return nil, err
+	}
+	_, err := s.db.ExecContext(c.Context(), "DELETE FROM harness_pairings WHERE code=$1 AND claim_hash=$2",
+		"phone:"+store.Hash(c.cookie), store.Hash(b.Claim))
+	return obj{"accepted": true}, err
 }
 
 func (s *Server) startPairing(c *request) (any, error) {
@@ -55,7 +96,7 @@ func (s *Server) startPairing(c *request) (any, error) {
 	}
 	switch d.Purpose {
 	case "LOGIN":
-		if d.Name != "Web browser" && d.Name != "JAgent Desktop" {
+		if !slices.Contains([]string{"Web browser", "JAgent Desktop", "JAgent iOS"}, d.Name) {
 			return nil, invalid("Select a login client")
 		}
 		d.pairingPreview = pairingPreview{Name: d.Name}

@@ -16,6 +16,10 @@ export interface ToolContext {
   toolName?: string
   workspace?: string
   skillsDirectory?: string
+  attachments?: {
+    home: string
+    download(id: string, limit: number): Promise<Buffer>
+  }
 }
 export interface ToolResult {
   /** Snapshot IDs registered for the current device and session. */

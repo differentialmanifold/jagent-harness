@@ -147,9 +147,26 @@ test('Desktop supports pairing, local tools, session management and self-registr
     await project.locator('.reply-process summary').first().click({ timeout: 8000 })
     await project.locator('.tool-run summary').first().click()
     await project.locator('.reply-process-messages').getByText('read by desktop', { exact: false }).first().waitFor({ timeout: 5000 })
+    const note = Buffer.from('A note for the project')
+    const image = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')
+    await project.locator('input[type=file][aria-label="Attach files"]').setInputFiles([
+      { name: 'note.txt', mimeType: 'text/plain', buffer: note },
+      { name: 'pixel.gif', mimeType: 'image/gif', buffer: image },
+    ])
+    await project.locator('.composer-image').waitFor()
+    await project.locator('.composer-attachments').getByText('note.txt').waitFor()
     await project.locator('textarea.composer-input').fill('Read check.txt again')
     await project.getByRole('button', { name: 'Send message' }).click()
     await project.locator('.message.assistant').filter({ hasText: 'updated by desktop' }).first().waitFor({ timeout: 8000 })
+    await project.locator('.message-image img[alt="pixel.gif"]').waitFor({ timeout: 5000 })
+    const download = join(dir, 'downloaded.txt')
+    await app.evaluate(({ BrowserWindow }, path) => {
+      for (const window of BrowserWindow.getAllWindows())
+        window.webContents.session.once('will-download', (_, item) => item.setSavePath(path))
+    }, download)
+    await project.getByRole('link', { name: /note\.txt/ }).click()
+    for (let i = 0; i < 50 && !await readFile(download).catch(() => false); i++) await sleep(100)
+    assert.deepEqual(await readFile(download), note)
     // Password sign-in stays optional and is configured only from Settings.
     await page.getByText('Settings', { exact: true }).first().click()
     await page.getByRole('button', { name: 'Login Sessions' }).click()

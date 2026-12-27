@@ -27,6 +27,7 @@ type input struct {
 	Status      string     `json:"status,omitempty"`
 	OutputFiles []string   `json:"outputFiles,omitempty"`
 	Images      []imageRef `json:"images,omitempty"`
+	Files       []fileRef  `json:"files,omitempty"`
 }
 type submission struct {
 	OriginDevice string       `json:"-"`
@@ -93,6 +94,8 @@ func initial(j job, status string) response {
 	return response{Session: j.Request.Session, Run: j.Request.Run, Status: status, Tools: []call{}}
 }
 func (s *Server) runRoutes() {
+	s.route("GET /sessions/{session}/files/{id}", business, func(c *request) (any, error) { return s.serveFile(c, c.PathValue("session")) })
+	s.route("GET /device/runs/{run}/files/{id}", deviceOnly, s.runnerFile)
 	s.route("GET /device/runs/{run}/skills", deviceOnly, s.runnerSkills)
 	s.route("POST /chat", business, s.submit)
 	s.route("POST /device/chat", deviceOnly, s.runnerChat)
@@ -134,8 +137,14 @@ func (s *Server) submit(c *request) (any, error) {
 	if err := json.Unmarshal([]byte(jsonString(raw)), &req); err != nil {
 		return nil, invalid("Invalid chat request")
 	}
-	if len(req.Messages) != 1 || req.Messages[0].Role != "user" || req.Messages[0].Content == nil {
+	if len(req.Messages) != 1 || req.Messages[0].Role != "user" {
 		return nil, invalid("Submit one user message")
+	}
+	if req.Messages[0].Content == nil {
+		if len(req.Messages[0].Images)+len(req.Messages[0].Files) == 0 {
+			return nil, invalid("Submit one user message")
+		}
+		req.Messages[0].Content = ""
 	}
 	if req.Run == "" {
 		req.Run = store.Secret("run_")
@@ -178,6 +187,13 @@ func (s *Server) enqueueRun(ctx context.Context, owner string, req submission, a
 		}
 		if conv != agent {
 			return invalid("Use the personal conversation endpoint for Agent messages")
+		}
+		if agent == "" {
+			for _, m := range req.Messages {
+				if err := prepareAttachments(ctx, tx, owner, req.Session, m.Images, m.Files); err != nil {
+					return err
+				}
+			}
 		}
 		j = job{OriginDevice: req.OriginDevice, Agent: agent, Device: p.Device, Workspace: p.Workspace, Status: "RUNNING", Request: req}
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT bytes FROM harness_project_output_limits WHERE owner=$1 AND project=$2),$3)", owner, p.ID, defaultOutputLimit).Scan(&j.OutputLimit); err != nil {
@@ -461,6 +477,7 @@ func (s *Server) steer(c *request) (any, error) {
 	var b struct {
 		InputID, Content string
 		Images           []imageRef
+		Files            []fileRef
 	}
 	if err := c.body(&b); err != nil {
 		return nil, err
@@ -468,16 +485,13 @@ func (s *Server) steer(c *request) (any, error) {
 	if b.InputID == "" {
 		b.InputID = store.Secret("input_")
 	}
-	return s.addInput(c.Context(), c.id(), c.PathValue("id"), b.InputID, b.Content, b.Images)
+	return s.addInput(c.Context(), c.id(), c.PathValue("id"), b.InputID, b.Content, b.Images, b.Files)
 }
-func (s *Server) addInput(ctx context.Context, owner, run, id, content string, images []imageRef) (any, error) {
-	if !identifier.MatchString(id) || strings.TrimSpace(content) == "" && len(images) == 0 {
+func (s *Server) addInput(ctx context.Context, owner, run, id, content string, images []imageRef, files []fileRef) (any, error) {
+	if !identifier.MatchString(id) || strings.TrimSpace(content) == "" && len(images)+len(files) == 0 {
 		return nil, invalid("A valid input and content are required")
 	}
-	if err := validateImages(images); err != nil {
-		return nil, err
-	}
-	value := jsonString(input{Role: "user", Content: content, Images: images})
+	closed := errors.New("input closed")
 	status := "REJECTED"
 	err := store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE harness_runs SET phase=phase WHERE owner=$1 AND id=$2", owner, run); err != nil {
@@ -487,6 +501,10 @@ func (s *Server) addInput(ctx context.Context, owner, run, id, content string, i
 		if err != nil {
 			return err
 		}
+		if err := prepareAttachments(ctx, tx, owner, j.Request.Session, images, files); err != nil {
+			return err
+		}
+		value := jsonString(input{Role: "user", Content: content, Images: images, Files: files})
 		var prior string
 		err = tx.QueryRowContext(ctx, "SELECT body FROM harness_inputs WHERE owner=$1 AND run=$2 AND id=$3", owner, run, id).Scan(&prior)
 		if err == nil {
@@ -500,17 +518,21 @@ func (s *Server) addInput(ctx context.Context, owner, run, id, content string, i
 			return err
 		}
 		if j.Cancelled || !slices.Contains([]string{"QUEUED", "CLAIMED", "RUNNING"}, j.Status) {
-			return nil
+			return closed
 		}
 		res, err := tx.ExecContext(ctx, "INSERT INTO harness_inputs(owner,run,id,body,created_at,applied) SELECT $1,$2,$3,$4,$5,false WHERE NOT EXISTS(SELECT 1 FROM harness_closed_inputs WHERE owner=$1 AND run=$2)", owner, run, id, value, now())
 		if err != nil {
 			return err
 		}
 		n, err := res.RowsAffected()
-		if n > 0 {
-			status = "ACCEPTED"
+		if n == 0 && err == nil {
+			return closed
 		}
+		status = "ACCEPTED"
 		return err
 	})
+	if errors.Is(err, closed) {
+		err = nil
+	}
 	return obj{"inputId": id, "status": status}, err
 }

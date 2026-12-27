@@ -18,3 +18,8 @@ dist/
 /server/internal/source/assets/revision.txt
 /server/internal/source/assets/.archive-*
 /server/bin/
+
+# Local Xcode state
+xcuserdata/
+DerivedData/
+*.xcuserstate
