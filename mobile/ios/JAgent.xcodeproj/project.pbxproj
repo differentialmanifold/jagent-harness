@@ -8,23 +8,41 @@
 
 /* Begin PBXBuildFile section */
 		18FEBC7775BE5E6C2CF4E0BA414F945D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */; };
+		1B6C5D38DE1427AE4D84A67C /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6202C9CCD198FB4CC6C32279 /* Dictation.swift */; };
+		1C46ED9CD8757F523529C9C2 /* Harness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C26ACDF243F6CE8FCDB38A13FDB5C19 /* Harness.swift */; };
 		2333478AE7095FF020B1A14D1C126D50 /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */; };
+		253154E7C057A2ED02E1988C /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1881BB6B96289D79FAF85497 /* ShareViewController.swift */; };
+		43C07903B749591603647F45 /* SharedInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470092F2DAA817D251890817 /* SharedInput.swift */; };
 		4703B2C8307576D921D1148DA60D1164 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */; };
 		4BF5928BD38612F55F212090232620D3 /* ConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4A6CA28E767C8BE3F960E7D622847C /* ConversationTests.swift */; };
+		4ECC195D9D99989603F85BC3 /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */; };
 		5965C66DB094843F319A854CF6A59F99 /* HarnessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE1E62B981563EB2C2B99921DBDFAB5 /* HarnessTests.swift */; };
+		67B6C1784463D2BB59CE10C2 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 744C8CEC2DC5E7C972BCA76B /* Chat.swift */; };
 		7664E22BE5CF944E7BC2185DDF16B079 /* Harness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C26ACDF243F6CE8FCDB38A13FDB5C19 /* Harness.swift */; };
+		7998DE55D3A968DA66C387D8 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */; };
 		81471D2FEA751E72FEB4477AB4B18264 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1629351C21451DC79B20A691721A6EB1 /* Conversation.swift */; };
-		1B6C5D38DE1427AE4D84A67C /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6202C9CCD198FB4CC6C32279 /* Dictation.swift */; };
 		8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */; };
 		85BE936FCD96E223861791ED6D508FA8 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */; };
 		918B71F11E153EFE8A643801 /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA72318BA2E482DC3AAD8138 /* QRScanner.swift */; };
 		95AE76B70D020D4C0F55E2FF33B9F392 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */; };
+		C672A02BF419401A9D112FE9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2ED830183DCF43ACBFAB2EB7 /* PrivacyInfo.xcprivacy */; };
 		9BA738D02893C99EE733B46729BACEBB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */; };
+		A8A55324FABB3992DDC27919 /* SharedInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470092F2DAA817D251890817 /* SharedInput.swift */; };
 		AE703FDC236DCE3020CACD82737E3460 /* ChatUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30D48484C174D604DB8D37F547CAF0A /* ChatUITests.swift */; };
+		B45938326B59D1B48CC339CA /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 744C8CEC2DC5E7C972BCA76B /* Chat.swift */; };
 		BF042F6288A539E763DD78C542CC87F9 /* JAgentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DED30E21056FFFBAC92A0280DEEE57 /* JAgentApp.swift */; };
+		BFC36FC71221D558612EAFA6 /* JAgentShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BF4E56FFDA2FBFF85C533191 /* JAgentShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C12E74451DFBE76BF2E3CA48 /* SharedInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC8503FB9BFBD319967F7504 /* SharedInputTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0834CD9CFD3A376B550F5F00 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = BF4B4287230FE94BAE643552948CBB30 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3C7B0A5BE6863C111CE5F5ED;
+			remoteInfo = JAgentShare;
+		};
 		8488DB12FE67D4D2DF22A01E37AC2D02 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = BF4B4287230FE94BAE643552948CBB30 /* Project object */;
@@ -41,22 +59,44 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		C04A0D944F0A84A001DDA922 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BFC36FC71221D558612EAFA6 /* JAgentShare.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		1629351C21451DC79B20A691721A6EB1 /* Conversation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Conversation.swift; sourceTree = "<group>"; };
-		6202C9CCD198FB4CC6C32279 /* Dictation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
+		1881BB6B96289D79FAF85497 /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		1C26ACDF243F6CE8FCDB38A13FDB5C19 /* Harness.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Harness.swift; sourceTree = "<group>"; };
 		1EE1E62B981563EB2C2B99921DBDFAB5 /* HarnessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HarnessTests.swift; sourceTree = "<group>"; };
+		29CC22037E87801E1C4FA92F /* JAgent.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = JAgent.entitlements; sourceTree = "<group>"; };
 		2F4A6CA28E767C8BE3F960E7D622847C /* ConversationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConversationTests.swift; sourceTree = "<group>"; };
 		346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		469E7B0A6FA2B4DAF97663F07AE664AC /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		470092F2DAA817D251890817 /* SharedInput.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedInput.swift; sourceTree = "<group>"; };
+		6202C9CCD198FB4CC6C32279 /* Dictation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
 		6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		2ED830183DCF43ACBFAB2EB7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		744C8CEC2DC5E7C972BCA76B /* Chat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
-		AA72318BA2E482DC3AAD8138 /* QRScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
 		A30D48484C174D604DB8D37F547CAF0A /* ChatUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatUITests.swift; sourceTree = "<group>"; };
 		A8B28EF4EB39401CA6F27866A526350E /* JAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA72318BA2E482DC3AAD8138 /* QRScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
 		B915E82A1B03B9C5DA4959894D28AB71 /* JAgentUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = JAgentUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BF4E56FFDA2FBFF85C533191 /* JAgentShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = JAgentShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C47D882A2AE4CB4857F6A9DE90076C67 /* JAgentTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = JAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DB98752E7392B0AF6A7FF7EB /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EC8503FB9BFBD319967F7504 /* SharedInputTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedInputTests.swift; sourceTree = "<group>"; };
 		F2DED30E21056FFFBAC92A0280DEEE57 /* JAgentApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JAgentApp.swift; sourceTree = "<group>"; };
 		F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Attachments.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -86,6 +126,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FB1DD0B08481AECFDFA7AF48 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7998DE55D3A968DA66C387D8 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -102,9 +150,21 @@
 			children = (
 				1EE1E62B981563EB2C2B99921DBDFAB5 /* HarnessTests.swift */,
 				2F4A6CA28E767C8BE3F960E7D622847C /* ConversationTests.swift */,
+				EC8503FB9BFBD319967F7504 /* SharedInputTests.swift */,
 			);
 			name = JAgentTests;
 			path = JAgentTests;
+			sourceTree = "<group>";
+		};
+		26FF8BD97137FEE731EA5631 /* JAgentShare */ = {
+			isa = PBXGroup;
+			children = (
+				DB98752E7392B0AF6A7FF7EB /* Info.plist */,
+				470092F2DAA817D251890817 /* SharedInput.swift */,
+				1881BB6B96289D79FAF85497 /* ShareViewController.swift */,
+			);
+			name = JAgentShare;
+			path = JAgentShare;
 			sourceTree = "<group>";
 		};
 		38AF8CDB69C5907608E717E2F71BCA27 /* JAgentUITests */ = {
@@ -129,6 +189,8 @@
 				F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */,
 				469E7B0A6FA2B4DAF97663F07AE664AC /* Info.plist */,
 				6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */,
+				2ED830183DCF43ACBFAB2EB7 /* PrivacyInfo.xcprivacy */,
+				744C8CEC2DC5E7C972BCA76B /* Chat.swift */,
 			);
 			name = JAgent;
 			path = JAgent;
@@ -142,6 +204,8 @@
 				4F1774EE2660C8A7AFAC116EAF698BFD /* JAgent */,
 				1E57500FA042E0FEAFA5CE6A18B1CCAF /* JAgentTests */,
 				38AF8CDB69C5907608E717E2F71BCA27 /* JAgentUITests */,
+				29CC22037E87801E1C4FA92F /* JAgent.entitlements */,
+				26FF8BD97137FEE731EA5631 /* JAgentShare */,
 			);
 			sourceTree = "<group>";
 		};
@@ -159,6 +223,7 @@
 				A8B28EF4EB39401CA6F27866A526350E /* JAgent.app */,
 				C47D882A2AE4CB4857F6A9DE90076C67 /* JAgentTests.xctest */,
 				B915E82A1B03B9C5DA4959894D28AB71 /* JAgentUITests.xctest */,
+				BF4E56FFDA2FBFF85C533191 /* JAgentShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -166,6 +231,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		3C7B0A5BE6863C111CE5F5ED /* JAgentShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0FF894F69960D8A934669C06 /* Build configuration list for PBXNativeTarget "JAgentShare" */;
+			buildPhases = (
+				5D1522EAD8412AD95D01E5F5 /* Sources */,
+				FB1DD0B08481AECFDFA7AF48 /* Frameworks */,
+				29F7EEBD5933799096F6A364 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = JAgentShare;
+			productName = JAgentShare;
+			productReference = BF4E56FFDA2FBFF85C533191 /* JAgentShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		8DB40D0A53EEB9F6D4447E08DE9772C4 /* JAgent */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = C2DB2CC00B786CEA1EBBED749BA24B89 /* Build configuration list for PBXNativeTarget "JAgent" */;
@@ -173,10 +255,12 @@
 				B4E56DD4391E4DB72AD772182075322C /* Sources */,
 				8FD3AB6969E0CFAAD14784D7B513E275 /* Frameworks */,
 				77C41A50B7B0C9A08453F59275D23C7E /* Resources */,
+				C04A0D944F0A84A001DDA922 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				23E754E58490CE986237EDE8 /* PBXTargetDependency */,
 			);
 			name = JAgent;
 			productName = JAgent;
@@ -246,16 +330,25 @@
 				8DB40D0A53EEB9F6D4447E08DE9772C4 /* JAgent */,
 				A537A40BA086B7487FA444617D2929E8 /* JAgentTests */,
 				B35300704507A5A5130069DE222A267F /* JAgentUITests */,
+				3C7B0A5BE6863C111CE5F5ED /* JAgentShare */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		29F7EEBD5933799096F6A364 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		77C41A50B7B0C9A08453F59275D23C7E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				95AE76B70D020D4C0F55E2FF33B9F392 /* Assets.xcassets in Resources */,
+				C672A02BF419401A9D112FE9 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,6 +369,18 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		5D1522EAD8412AD95D01E5F5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8A55324FABB3992DDC27919 /* SharedInput.swift in Sources */,
+				253154E7C057A2ED02E1988C /* ShareViewController.swift in Sources */,
+				1C46ED9CD8757F523529C9C2 /* Harness.swift in Sources */,
+				B45938326B59D1B48CC339CA /* Chat.swift in Sources */,
+				4ECC195D9D99989603F85BC3 /* Attachments.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B4E56DD4391E4DB72AD772182075322C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -288,6 +393,7 @@
 				1B6C5D38DE1427AE4D84A67C /* Dictation.swift in Sources */,
 				8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */,
 				2333478AE7095FF020B1A14D1C126D50 /* Attachments.swift in Sources */,
+				67B6C1784463D2BB59CE10C2 /* Chat.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -305,6 +411,8 @@
 			files = (
 				5965C66DB094843F319A854CF6A59F99 /* HarnessTests.swift in Sources */,
 				4BF5928BD38612F55F212090232620D3 /* ConversationTests.swift in Sources */,
+				43C07903B749591603647F45 /* SharedInput.swift in Sources */,
+				C12E74451DFBE76BF2E3CA48 /* SharedInputTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -316,6 +424,12 @@
 			name = JAgent;
 			target = 8DB40D0A53EEB9F6D4447E08DE9772C4 /* JAgent */;
 			targetProxy = A5739A7AC7EA4262DF2D31C157E0FBD8 /* PBXContainerItemProxy */;
+		};
+		23E754E58490CE986237EDE8 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = JAgentShare;
+			target = 3C7B0A5BE6863C111CE5F5ED /* JAgentShare */;
+			targetProxy = 0834CD9CFD3A376B550F5F00 /* PBXContainerItemProxy */;
 		};
 		534EFD4474ECADA2802AF19F3AA576CB /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -331,6 +445,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -341,7 +456,7 @@
 				JAGENT_SERVER_URL = "";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgent;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_VERSION = 5.0;
@@ -403,6 +518,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				JAGENT_BUNDLE_ID = io.github.differentialmanifold.jagent;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -421,12 +537,35 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgentTests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JAgent.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/JAgent";
 				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		578A348009482D4B6A523855 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JAgentShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) JAGENT_SHARE";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -437,11 +576,34 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgentUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).uitests";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = JAgent;
+			};
+			name = Debug;
+		};
+		C6A8F2B4E731ACE50070DD97 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JAgentShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) JAGENT_SHARE";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -452,7 +614,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgentUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).uitests";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -466,6 +628,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -476,7 +639,7 @@
 				JAGENT_SERVER_URL = "";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgent;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_VERSION = 5.0;
@@ -492,7 +655,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jagentharness.JAgentTests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).tests";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -547,6 +710,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				JAGENT_BUNDLE_ID = io.github.differentialmanifold.jagent;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -559,6 +723,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		0FF894F69960D8A934669C06 /* Build configuration list for PBXNativeTarget "JAgentShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				578A348009482D4B6A523855 /* Release */,
+				C6A8F2B4E731ACE50070DD97 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		233B1D275313BDF20F96A13C7CE88A2B /* Build configuration list for PBXNativeTarget "JAgentTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

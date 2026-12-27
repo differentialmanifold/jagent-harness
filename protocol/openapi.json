@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JAgent conversation API",
-    "version": "3.3.1",
+    "version": "3.3.2",
     "description": "Conversation and Runner SDK contract. Personal Agent delegation is documented separately in skills/jagent/references/api.md."
   },
   "servers": [
@@ -316,6 +316,19 @@
         }
       }
     },
+    "/sessions/{sessionId}/events/before": {
+      "get": {
+        "operationId": "earlierSessionEvents",
+        "summary": "Read up to 40 older session events in chronological order",
+        "parameters": [
+          { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "before", "in": "query", "schema": { "type": "string" }, "description": "The preceding page's nextBefore event ID" }
+        ],
+        "responses": {
+          "200": { "description": "Page with session, events, and nextBefore (null on the oldest page)" }
+        }
+      }
+    },
     "/sessions/{sessionId}/state": {
       "parameters": [
         {
@@ -538,7 +551,7 @@
     "/device/poll": {
       "get": {
         "operationId": "pollRunner",
-        "summary": "Wait up to 25 seconds for an assigned conversation, cancellation or read-only device request",
+        "summary": "Wait up to 25 seconds for a job, cancellations or a device request",
         "responses": {
           "200": {
             "description": "Success",
@@ -567,18 +580,23 @@
           {
             "name": "activeRun",
             "in": "query",
+            "description": "Comma-separated active run IDs for cancellation and duplicate assignment checks.",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "availableSlots",
+            "name": "acceptJobs",
             "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
+            "description": "Set false during recovery to defer new jobs. Cancellations and device requests remain available.",
+            "schema": { "type": "boolean", "default": true }
+          },
+          {
+            "name": "acceptRequests",
+            "in": "query",
+            "description": "Set false while answering a workspace, output or knowledge request. Cancellation and job polling continue.",
+            "schema": { "type": "boolean", "default": true }
           }
         ],
         "security": [
@@ -694,7 +712,7 @@
     "/device/events": {
       "post": {
         "operationId": "reportRunnerEvent",
-        "summary": "Report a local tool execution start or end",
+        "summary": "Report one local tool event or an ordered batch for the same run",
         "responses": {
           "200": {
             "description": "Success"
@@ -717,7 +735,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "schema.json#/definitions/StreamEvent"
+                "$ref": "schema.json#/definitions/RunnerProgress"
               }
             }
           }

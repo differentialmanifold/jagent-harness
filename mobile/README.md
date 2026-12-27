@@ -32,6 +32,14 @@ The app saves the session in Keychain for that server. To switch accounts, open 
 - Follow replies as they arrive. Once the Harness accepts a message, you can close the app. Open the conversation again to see the results.
 - While JAgent is replying, leave the message field empty and tap the square to stop the current reply. Work already delegated to a computer can continue.
 
+### Share from another app
+
+1. Open JAgent once and sign in. In Safari, Photos, Files or another app, select text, a link, images or files and tap **Share → JAgent**. Look under **More** if needed.
+2. Review the items and destination account. Keep **New chat** or pick an existing conversation under **Chat**. You can add a request such as “Summarize this.”
+3. Tap **Send**. The sheet closes when the Harness accepts the message. Open **Chats** in JAgent to read the reply.
+
+The extension uses your JAgent sign-in and the same attachment limits as chat. Sharing a link sends its URL. **Cancel** discards the draft without sending it.
+
 ### Dictate a message
 
 Tap the **Dictate message** microphone, even if you’ve already typed text or attached files. Allow **Microphone** and **Speech Recognition** when prompted. Words appear as you speak.
@@ -40,9 +48,15 @@ Tap **Done** to append the transcription to your draft or **Cancel** to discard 
 
 The Harness receives only the text and attachments you send. iOS [may send audio to Apple for recognition](https://developer.apple.com/documentation/speech/asking-permission-to-use-speech-recognition).
 
+## TestFlight
+
+If invited, install Apple’s **TestFlight** on your iPhone, open the invitation on that phone and tap **Accept → Install**. Launch JAgent and scan a sign-in QR code from your Console. A development build with a different bundle ID keeps its own login.
+
 ## Build from source
 
-Open [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj) in Xcode on macOS. The SwiftUI app targets iOS 17 or later. Select the **JAgent** scheme, choose a simulator or iPhone and click **Run**. For a physical iPhone, first select your team in **Signing & Capabilities** and set a unique bundle identifier if needed.
+Open [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj) in Xcode on macOS. The SwiftUI app targets iOS 17 or later. Select the **JAgent** scheme, choose a simulator or iPhone and click **Run**. The app includes the **JAgentShare** extension.
+
+For a physical iPhone, select the same team for **JAgent** and **JAgentShare** under **Signing & Capabilities**. The official bundle ID is `io.github.differentialmanifold.jagent`. When signing with another team, set your own `JAGENT_BUNDLE_ID` in the project’s **Build Settings**. The extension bundle ID and shared Keychain group follow that setting.
 
 - **Simulator** — For a Harness running on the same Mac with the default port, enter `http://127.0.0.1:18181`. HTTP is allowed only on loopback. On a phone, use a reachable HTTPS address.
 - **Single-server build** — Set `JAGENT_SERVER_URL` under the JAgent target’s **Build Settings** to the HTTPS origin. This hides the address field and server switcher. Leave it empty for self-hosted users who choose their own server.

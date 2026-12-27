@@ -291,6 +291,7 @@ function argumentText(args: unknown) {
 }
 
 export function startToolExecution(event: AgentEvent, payload: Metadata, state: SessionState) {
+  if (payload.previous?.toolCallId) completeToolExecution(payload.previous, state)
   const toolCallId = payload.toolCallId || `${event.turnId}:${Date.now()}`
   const messageId = `tool-running:${event.turnId}:${toolCallId}`
   const call = toolCall(state, event.turnId, toolCallId)

@@ -111,10 +111,9 @@ test(
       }
       if (path.endsWith('/poll')) {
         if (phase === 4 && !pageSent) {
-          assert.equal(
-            new URL('http://localhost' + req.url).searchParams.get('availableSlots'),
-            '0',
-          )
+          assert.deepEqual(Object.fromEntries(new URL('http://localhost' + req.url).searchParams), {
+            activeRun: pending.runId, acceptJobs: 'false',
+          })
           pageSent = true
           return json({
             outputRequest: {
@@ -231,7 +230,7 @@ test(
       for await (const chunk of req) chunks.push(chunk)
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null
       let reply = {}
-      if ((req.url || '').includes('/poll?') && !offered) {
+      if (req.url === '/api/v1/device/poll' && !offered) {
         offered = true
         reply = {
           job: {

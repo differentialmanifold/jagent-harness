@@ -312,7 +312,7 @@ async function confirmDiscard() {
   }
 }
 
-defineExpose({ beforeLeave: confirmDiscard })
+defineExpose({ beforeLeave: confirmDiscard, activeItem })
 </script>
 
 <style scoped>

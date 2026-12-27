@@ -73,6 +73,7 @@ final class AccountSession {
             self.error = "Your session expired. Sign in again."
         }
         if status.user == nil { client.forgetSession() }
+        client.shareSession(as: status.user?.label)
         UserDefaults.standard.set(client.origin, forKey: "origin")
         error = nil
         registrationEnabled = status.registrationEnabled

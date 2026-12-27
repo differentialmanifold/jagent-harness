@@ -388,6 +388,36 @@
       "then": { "required": ["payload"] },
       "else": { "not": { "required": ["payload"] } }
     },
+    "RunnerProgress": {
+      "oneOf": [
+        { "$ref": "#/definitions/RunnerEvent" },
+        {
+          "type": "object",
+          "required": ["events"],
+          "properties": {
+            "events": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 128,
+              "items": { "$ref": "#/definitions/RunnerEvent" }
+            }
+          }
+        }
+      ]
+    },
+    "RunnerEvent": {
+      "allOf": [
+        { "$ref": "#/definitions/StreamEvent" },
+        {
+          "type": "object",
+          "required": ["runId"],
+          "properties": {
+            "runId": { "type": "string" },
+            "type": { "enum": ["tool_execution_start", "tool_execution_end"] }
+          }
+        }
+      ]
+    },
     "StreamEvent": {
       "type": "object",
       "properties": {

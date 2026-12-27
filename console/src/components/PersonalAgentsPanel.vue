@@ -85,7 +85,9 @@
                   maxlength="16000"
               /></el-form-item>
               <el-form-item label="Assigned device">
-                <p v-if="!selected.deviceId && !devices.length">Add a device in My Devices to run local tools.</p>
+                <p v-if="deviceError" role="alert">Could not load devices. {{ deviceError }}</p>
+                <p v-else-if="deviceLoading && !devices.length">Loading devices…</p>
+                <p v-else-if="!selected.deviceId && !devices.length">Add a device in My Devices to run local tools.</p>
                 <select v-else v-model="profile.deviceId" :disabled="!!selected.deviceId">
                   <option v-if="selected.deviceId && !devices.some(r => r.deviceId === selected?.deviceId)"
                     :value="selected.deviceId">{{ boundDevice?.name || selected.deviceId }}{{ boundDevice?.hidden ? ' · Removed' : '' }}</option>
@@ -170,10 +172,12 @@
 </template>
 
 <script setup lang="ts">
-import type { Agent, AgentTool, EditorPanel, Device, DeviceDetail, Session, Task } from '../types.ts'
+import type { Agent, AgentTool, EditorPanel, DeviceDetail, Session, Task } from '../types.ts'
+import { deviceDirectoryKey } from '../composables/devices.ts'
 import {
   computed,
   defineAsyncComponent,
+  inject,
   onActivated,
   onDeactivated,
   onBeforeUnmount,
@@ -208,7 +212,9 @@ const emit = defineEmits<{
   changed: []
 }>()
 const ConfigurationPanel = defineAsyncComponent(() => import('./ConfigurationPanel.vue'))
-const settingsRef = ref<EditorPanel | null>(null)
+const settingsRef = ref<(EditorPanel & { activeItem: string }) | null>(null)
+const setting = computed(() => props.view === 'settings' ? settingsRef.value?.activeItem : undefined)
+const { devices, error: deviceError, loading: deviceLoading, load: loadDevices } = inject(deviceDirectoryKey)!
 const taskTab = ref('tasks')
 const historyTabs = [
   { name: "changes", label: "Learning history" },
@@ -330,8 +336,7 @@ const selected = computed(() =>
 const busy = ref(false), error = ref("");
 const profile = ref<Agent | null>(null),
   cards = ref<Task[]>([]),
-  projectSessions = ref<Session[]>([]),
-  devices = ref<Device[]>([]);
+  projectSessions = ref<Session[]>([]);
 function openProject(id: string) {
   emit("open-project", id);
 }
@@ -360,13 +365,9 @@ async function refresh() {
   if (polling || busy.value || !active.value || document.hidden) return;
   polling = true;
   try {
-    const [profiles, machines] = await Promise.all([
-      request<Agent[]>(base + "/agents"),
-      props.view === "settings" ? request<Device[]>("/api/v1/devices").catch(() => devices.value) : devices.value,
-    ]);
+    const profiles = await request<Agent[]>(base + "/agents");
     if (!active.value || busy.value) return;
     agents.value = profiles;
-    devices.value = machines;
     if (!selected.value) {
       const primary = profiles.find(p => p.id === primaryAgentId)
       if (!primary) throw new Error("JAgent is unavailable")
@@ -406,13 +407,13 @@ async function selectAgent(agent: Agent) {
   await loadActivity()
 }
 async function loadActivity() {
+  if (props.view === 'settings' && setting.value !== 'internal' && setting.value !== 'runtime') return
   const id = selectedId.value
   const path = base + agentPath()
-  const [chats, tasks, projects, catalog, internal] = await Promise.all([
+  const [chats, tasks, projects, internal] = await Promise.all([
     request<Session[]>(path + "/conversations"),
     props.view === "tasks" ? request<Task[]>(path + "/cards") : [],
     props.view === "tasks" ? request<Session[]>(path + "/projects") : [],
-    props.view === "settings" ? request<AgentTool[]>(path + "/tools") : [],
     loadPrimaryChats.value
       ? request<Session[]>(base + agentPath(primaryAgentId) + '/conversations') : [],
   ])
@@ -421,10 +422,22 @@ async function loadActivity() {
   otherPrimaryChats.value = internal
   cards.value = tasks
   projectSessions.value = projects
-  agentTools.value = catalog
   if (!chats.some(c => c.sessionId === sessionId.value)) sessionId.value = ordinaryChats.value[0]?.sessionId || ""
 }
-watch([() => props.view, loadPrimaryChats], refresh)
+watch([() => props.view, setting, loadPrimaryChats], refresh)
+watch([setting, selectedId, active], async ([item, id, visible], _, onCleanup) => {
+  if (!visible || !id) return
+  if (item === 'profile') await loadDevices()
+  if (item !== 'tools') return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const tools = await request<AgentTool[]>(base + agentPath(id) + '/tools')
+    if (current) agentTools.value = tools
+  } catch (e) {
+    if (current) error.value = errorText(e)
+  }
+})
 async function createConversation(title: string) {
   const c = await post<Session>(agentPath() + "/conversations", { title });
   conversations.value.push(c);
@@ -464,7 +477,7 @@ async function saveProfile() {
     }
     resetProfile();
     ElMessage.success("Saved");
-    agentTools.value = await request<AgentTool[]>(base + agentPath() + "/tools");
+    if (setting.value === 'tools') agentTools.value = await request<AgentTool[]>(base + agentPath() + "/tools");
   });
 }
 async function reloadProfile() {
@@ -489,7 +502,7 @@ async function openTaskConversation(id: string) {
   await openAgentConversation(id);
 }
 watch(
-  () => props.view === "settings" ? selected.value?.deviceId : null,
+  () => setting.value === "profile" ? selected.value?.deviceId : null,
   async (id, _, onCleanup) => {
     let current = true;
     onCleanup(() => { current = false });
@@ -508,7 +521,9 @@ watch(
 onActivated(() => {
   active.value = true;
   refresh();
-  timer = setInterval(refresh, 1500);
+  timer = setInterval(() => {
+    if (props.view !== 'settings' || setting.value === 'internal' || setting.value === 'agents' || !selected.value) void refresh()
+  }, 1500);
 });
 onDeactivated(() => {
   active.value = false;

@@ -57,15 +57,18 @@
 </template>
 <script setup lang="ts">
 import type { Device, DeviceDetail } from '../types.ts'
-import { computed, inject, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
+import { deviceDirectoryKey } from '../composables/devices.ts'
 import PairingDialog from './PairingDialog.vue'
 import { ElCheckbox, ElMessageBox } from 'element-plus'
 import { errorText, request } from '../api/http.ts'
 
 const originDeviceId = inject('originDeviceId', ref(''))
-const pairing = ref(false), waiting = ref(false)
-const devices = ref<Device[]>([]), defaultDeviceId = ref(''), includeHidden = ref(false)
-const loading = ref(false), error = ref(''), pending = ref('')
+const pairing = ref(false), includeHidden = ref(false), pending = ref('')
+const directory = inject(deviceDirectoryKey)!
+const { defaultDeviceId, loading, error } = directory
+const devices = computed(() => includeHidden.value ? directory.rows.value : directory.devices.value)
+const waiting = ref<{ previous: Set<string>; until: number } | null>(null)
 const detailOpen = ref(false), detailName = ref(''), detail = ref<DeviceDetail | null>(null), detailError = ref('')
 const query = ref('')
 const visible = computed(() => {
@@ -76,24 +79,12 @@ const visible = computed(() => {
   ].some(value => value?.toLowerCase().includes(term)))
 })
 const online = computed(() => visible.value.filter(r => r.online && !r.hidden).length)
-let loadVersion = 0, detailVersion = 0
+let detailVersion = 0
 async function load() {
-  const version = ++loadVersion
-  loading.value = true
-  error.value = ''
-  try {
-    const [rows, defaults] = await Promise.all([
-      request<Device[]>('/api/v1/devices' + (includeHidden.value ? '?includeHidden=true' : '')),
-      request<{ defaultDeviceId?: string }>('/api/v1/personal/defaults').catch(() => null),
-    ])
-    if (version !== loadVersion) return
-    devices.value = rows
-    defaultDeviceId.value = defaults?.defaultDeviceId || ''
-  } catch (e) {
-    if (version === loadVersion) error.value = errorText(e)
-  } finally {
-    if (version === loadVersion) loading.value = false
-  }
+  if (!await directory.load(includeHidden.value)) return
+  const enrollment = waiting.value
+  if (enrollment && (Date.now() >= enrollment.until || devices.value.some(d => d.online && !enrollment.previous.has(d.deviceId))))
+    waiting.value = null
 }
 async function inspect(device: Device) {
   const version = ++detailVersion
@@ -121,18 +112,19 @@ async function setHidden(device: Device, hidden: boolean) {
 }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 function watchEnrollment() {
-  waiting.value = true
   const previous = new Set(devices.value.filter(r => r.online).map(r => r.deviceId))
-  const until = Date.now() + 300000
-  clearInterval(refreshTimer)
-  refreshTimer = setInterval(async () => {
-    if (loading.value || pending.value) return
-    await load()
-    if (Date.now() >= until || devices.value.some(r => r.online && !previous.has(r.deviceId))) {
-      waiting.value = false
-      clearInterval(refreshTimer)
-    }
+  waiting.value = { previous, until: Date.now() + 300000 }
+}
+function startRefresh() {
+  if (refreshTimer) return
+  void load()
+  refreshTimer = setInterval(() => {
+    if (!document.hidden && !loading.value && !pending.value) void load()
   }, 3000)
+}
+function stopRefresh() {
+  clearInterval(refreshTimer)
+  refreshTimer = undefined
 }
 async function revoke(device: Device) {
   try {
@@ -147,9 +139,10 @@ async function revoke(device: Device) {
   } catch (e) { error.value = errorText(e) }
   finally { pending.value = '' }
 }
-onUnmounted(() => clearInterval(refreshTimer))
-onMounted(load)
-onActivated(() => { if (!loading.value && !pending.value) load() })
+onMounted(startRefresh)
+onActivated(startRefresh)
+onDeactivated(stopRefresh)
+onUnmounted(stopRefresh)
 </script>
 <style scoped>
 .devices-settings { container-type: inline-size; height: 100%; overflow: auto; padding: 24px; box-sizing: border-box; }

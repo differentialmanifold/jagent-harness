@@ -161,6 +161,8 @@ Send `Accept: text/event-stream` to stream a chat POST. Both streaming chat resp
 
 For a persistent chat view, open `GET /api/v1/sessions/{sessionId}/events` and submit messages using `Prefer: respond-async`. The first SSE event is a `snapshot` with `session` and `events`. Add `?recent=true` to receive only the latest 40 events and a `nextBefore` cursor when more exist. Subsequent `event` records carry one [stream event](fixtures/stream-event.json) each. Reconnects start with another snapshot. Deduplicate by `eventId` and match submissions by `runId`. A missing session emits `session_missing` and closes the stream.
 
+Fetch older events with `GET /api/v1/sessions/{sessionId}/events/before?before=<nextBefore>`. Prepend each page in chronological order. A null cursor means the beginning of the conversation. If a reconnect misses events, page back to a known event before processing new activity.
+
 The session stream stays open across runs. A committed run ends with `agent_end`, `agent_stopped` or `agent_error`. If the executing instance disappears, another replica can emit `agent_error` with status `INTERRUPTED` during [automatic recovery](../server/README.md#horizontal-scaling). A [context_usage event](fixtures/context-usage.json) carries provider counts for one model call. New events include `model` and `contextWindowTokens` from the configuration used for that call. Older events can omit these fields.
 
 A [`model_retry` event](fixtures/model-retry.json) keeps the same run and turn. When `resetOutput` is true, discard the pending assistant text and reasoning for this turn. Show `nextAttempt` of `maxAttempts` and wait for `message_start`. The Harness requests at most two corrections. No tools from a rejected batch execute. Never resubmit the user message in response to this event.
@@ -203,13 +205,20 @@ A device runs its own native tools. It exchanges JSON messages with the Harness 
 
 1. [Enroll the device](#device-enrollment), then send its full descriptor to `POST /api/v1/device/register` on startup and reconnect. Include the stable `deviceId`, `runnerType`, name and one or more tools. Set `workspaces: true` when the implementation supports project directories. The Harness derives the owner and device from its credential.
 2. The client [creates a session and sends a user message](#submit-a-user-message). Set `deviceId` and optionally `workspacePath` and `enabledTools` at creation. Omit `enabledTools` to select all registered tools or send `[]` to disable local tools. Sessions with the same `projectId` share these settings. Use `GET /api/v1/projects/{projectId}` to inspect them and `PUT /api/v1/projects/{projectId}/tools` to change tools for future runs.
-3. Poll `GET /api/v1/device/poll` continuously, including while executing jobs. Each response waits up to 25 seconds and can contain one job, cancellation requests and a workspace lookup. Poll again immediately.
+3. Poll `GET /api/v1/device/poll` continuously, including while executing jobs. Each poll waits up to 25 seconds and can return one job, cancellations and one device request. Poll again immediately.
 4. The Runner sends the job’s initial request and subsequent tool results to `POST /api/v1/device/chat`. The server checks device, claim and session ownership and uses the job's frozen tool catalog.
-5. Send local tool start and end events to `POST /api/v1/device/events`. Report the terminal `ChatResponse` to `POST /api/v1/device/complete`.
+5. Send progress to `POST /api/v1/device/events` as a single tool start or end event or an [ordered batch](fixtures/runner-progress.json) of up to 128 events for the same session and run. A start can include `payload.previous` with the preceding tool call ID and status so the UI can show completion before the full result arrives. Report the terminal `ChatResponse` to `POST /api/v1/device/complete`.
 
-### Polling and capacity
+Group saved tool results into requests of up to 128 messages within the HTTP body limit, including Base64 expansion. The Harness returns `REQUIRES_ACTION` with the remaining calls until all results arrive. On HTTP 413, split the rejected batch and send the saved results without repeating tool execution. During recovery, submit only results still pending on the Harness.
 
-Use `?activeRun=<comma-separated-runIds>&availableSlots=<freeSlots>` to report all active runs and remaining capacity. The Harness skips those runs. With zero slots it still delivers cancellations and directory lookups. Omitting `availableSlots` prevents new assignments while a run is active. The Node.js Runner sends `availableSlots=1` to accept one more job on each poll.
+### Polling
+
+Poll `GET /api/v1/device/poll` without parameters when idle. While jobs run, include their IDs in `activeRun` separated by commas. The Harness skips those jobs when assigning work and reports their cancellations on every poll, even when both flags are false.
+
+Both flags default to `true`. Send only the flags you need to disable.
+
+- During recovery, use `?activeRun=run_1&acceptJobs=false` to defer new jobs while still answering device requests.
+- While serving a workspace, output or knowledge request, set `acceptRequests=false` to defer further requests. Start a fresh poll when the request finishes.
 
 Validate the assigned directory and run only the tools selected for this job. There is no per-call approval exchange.
 

@@ -206,8 +206,37 @@ func TestReplicas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, data := b.call(t, "GET", "device/poll", auth, ""); code != 200 || !strings.Contains(string(data), "exchange") {
+	// Both kinds of work are pending. Neither opt-out may suppress cancellation.
+	if _, err := db.Exec(`INSERT INTO harness_device_requests(owner,device_id,id,kind,payload,retry_at,expires,result)
+		VALUES('local','desk','busy','workspaceRequest','{"requestId":"busy"}',0,$1,'')`, now()+10000); err != nil {
+		t.Fatal(err)
+	}
+	if code, data := b.call(t, "GET", "device/poll?activeRun=queued&acceptJobs=false&acceptRequests=false", auth, ""); code != 200 ||
+		!strings.Contains(string(data), "queued") || strings.Contains(string(data), "workspaceRequest") || strings.Contains(string(data), "exchange") {
 		t.Fatal(code, string(data))
+	}
+	if code, data := b.call(t, "GET", "device/poll?activeRun=queued&acceptRequests=false", auth, ""); code != 200 ||
+		!strings.Contains(string(data), "exchange") || strings.Contains(string(data), "workspaceRequest") {
+		t.Fatal(code, string(data))
+	}
+	if _, err := db.Exec("DELETE FROM harness_device_requests WHERE id='busy'"); err != nil {
+		t.Fatal(err)
+	}
+
+	progress := []streamEvent{
+		{Session: ss.ID, Run: "exchange", Type: "tool_execution_start", Payload: obj{"toolCallId": "first"}},
+		{Session: ss.ID, Run: "other", Type: "tool_execution_start", Payload: obj{"toolCallId": "second"}},
+	}
+	if code, data := a.call(t, "POST", "device/events", auth, jsonString(obj{"events": progress})); code != 400 {
+		t.Fatal(code, string(data))
+	}
+	progress[1].Run = "exchange"
+	if code, data := a.call(t, "POST", "device/events", auth, jsonString(obj{"events": progress})); code != 200 {
+		t.Fatal(code, string(data))
+	}
+	events, _, err := b.s.events(ctx, "local", ss.ID, "exchange", 0)
+	if err != nil || len(events) != 2 || events[0].Payload["toolCallId"] != "first" || events[1].Payload["toolCallId"] != "second" {
+		t.Fatal(events, err)
 	}
 	// The Harness stores only the device locator. A second replica can
 	// retrieve an excerpt without access to the originating filesystem.
@@ -232,7 +261,7 @@ func TestReplicas(t *testing.T) {
 	var req struct {
 		OutputRequest struct{ RequestID, OutputID, Query string }
 	}
-	if code, data := a.call(t, "GET", "device/poll?availableSlots=0", auth, ""); code != 200 || json.Unmarshal(data, &req) != nil || req.OutputRequest.OutputID != digest || req.OutputRequest.Query != "marker" {
+	if code, data := a.call(t, "GET", "device/poll?acceptJobs=false", auth, ""); code != 200 || json.Unmarshal(data, &req) != nil || req.OutputRequest.OutputID != digest || req.OutputRequest.Query != "marker" {
 		t.Fatal(code, string(data))
 	}
 	resultPage := obj{"requestId": req.OutputRequest.RequestID, "sessionId": ss.ID, "outputId": digest, "content": "marker", "bytes": 6, "offset": 0, "nextOffset": 6, "matchOffset": 0}

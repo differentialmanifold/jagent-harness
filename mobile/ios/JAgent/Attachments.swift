@@ -28,9 +28,14 @@ struct Attachment: Codable, Equatable {
     static func read(_ file: URL) async throws -> Self {
         let access = file.startAccessingSecurityScopedResource()
         defer { if access { file.stopAccessingSecurityScopedResource() } }
-        let name = file.lastPathComponent
-        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey])
-        guard validName(name), info.isRegularFile == true, info.isSymbolicLink != true else {
+        let data = try readData(file)
+        let type = try file.resourceValues(forKeys: [.contentTypeKey]).contentType?.preferredMIMEType ?? "application/octet-stream"
+        return Attachment(name: file.lastPathComponent, mediaType: type, url: "data:\(type);base64," + data.base64EncodedString())
+    }
+
+    static func readData(_ file: URL) throws -> Data {
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard validName(file.lastPathComponent), info.isRegularFile == true, info.isSymbolicLink != true else {
             throw AttachmentError("Choose a regular file with a valid filename.")
         }
         let handle = try FileHandle(forReadingFrom: file)
@@ -38,8 +43,7 @@ struct Attachment: Codable, Equatable {
         guard let data = try handle.read(upToCount: maxBytes + 1), (1...maxBytes).contains(data.count) else {
             throw AttachmentError("Choose a nonempty file up to 10 MiB.")
         }
-        let type = info.contentType?.preferredMIMEType ?? "application/octet-stream"
-        return Attachment(name: name, mediaType: type, url: "data:\(type);base64," + data.base64EncodedString())
+        return data
     }
 
     var photo: UIImage? {
@@ -56,10 +60,24 @@ struct Attachment: Codable, Equatable {
             kCGImageSourceThumbnailMaxPixelSize: 2048
         ]
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.85),
-              jpeg.count <= maxBytes else {
-            throw HarnessError(status: 0, code: "PHOTO", message: "Couldn’t prepare that photo. Try another one.")
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw AttachmentError("Couldn’t prepare that photo. Try another one.")
+        }
+        return try jpeg(UIImage(cgImage: thumbnail))
+    }
+
+    static func prepare(_ image: UIImage) async throws -> Self {
+        let side = 2048 / image.scale
+        if max(image.size.width, image.size.height) <= side { return try jpeg(image) }
+        guard let thumbnail = await image.byPreparingThumbnail(ofSize: CGSize(width: side, height: side)) else {
+            throw AttachmentError("Couldn’t prepare that photo. Try another one.")
+        }
+        return try jpeg(thumbnail)
+    }
+
+    private static func jpeg(_ image: UIImage) throws -> Self {
+        guard let jpeg = image.jpegData(compressionQuality: 0.85), jpeg.count <= maxBytes else {
+            throw AttachmentError("Couldn’t prepare that photo. Try another one.")
         }
         return Attachment(name: "Photo.jpg", mediaType: "image/jpeg", url: "data:image/jpeg;base64," + jpeg.base64EncodedString())
     }
@@ -163,6 +181,7 @@ private struct PhotoThumbnail: View {
     }
 }
 
+#if !JAGENT_SHARE
 struct Camera: UIViewControllerRepresentable {
     let onCapture: (Data) -> Void
 
@@ -191,3 +210,4 @@ struct Camera: UIViewControllerRepresentable {
         }
     }
 }
+#endif

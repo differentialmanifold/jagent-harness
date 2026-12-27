@@ -41,6 +41,7 @@ function fixture(t: TestContext, historyEvents: object[] = [], inputStatus = 'RE
   let finishRename: (() => void) | undefined
   t.mock.method(globalThis, 'fetch', async (url: string, options: { body?: string; headers?: Metadata } = {}) => {
     const body = JSON.parse(options.body || '{}')
+    if (url === '/api/v1/personal/defaults') return Response.json({ defaultDeviceId: 'other' })
     if (url === '/api/v1/devices') return Response.json([
       { deviceId: 'other', online: true }, { deviceId: 'desk', online: true },
     ])
@@ -62,7 +63,7 @@ function fixture(t: TestContext, historyEvents: object[] = [], inputStatus = 'RE
   Object.assign(globalThis, { EventSource: class extends Source {
     constructor(url: string) {
       super(url.split('/')[4])
-      assert.equal(url, '/api/v1/sessions/' + this.sessionId + '/events')
+      assert.equal(url, '/api/v1/sessions/' + this.sessionId + '/events?recent=true')
       sources.set(this.sessionId, this)
       queueMicrotask(() => this.emit('snapshot', { events: historyEvents }))
     }
@@ -310,4 +311,56 @@ test('new projects prefer the signed-in device even when another device polled m
   const { harness } = fixture(t)
   await harness.openProjectDialog()
   assert.equal(harness.projectDeviceDraft.value, 'desk')
+})
+
+test('project target uses the online default, sole online device or explicit choice, independent of poll order', async t => {
+  const { harness: h } = fixture(t)
+  let devices = ['office', 'home'], defaultDeviceId = 'home'
+  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(
+    url.endsWith('/defaults') ? { defaultDeviceId }
+      : [...devices.map(deviceId => ({ deviceId, online: true })), { deviceId: 'desk', online: false }]
+  ))
+  await h.openProjectDialog()
+  assert.equal(h.projectDeviceDraft.value, 'home')
+  defaultDeviceId = 'desk'
+  devices.reverse()
+  await h.openProjectDialog()
+  assert.equal(h.projectDeviceDraft.value, null)
+  devices = ['office']
+  await h.openProjectDialog()
+  assert.equal(h.projectDeviceDraft.value, 'office')
+  devices = []
+  await h.openProjectDialog()
+  assert.equal(h.projectDeviceDraft.value, '')
+})
+
+test('project history prepends older events only on demand without disturbing live messages or drafts', async t => {
+  const { harness: h, sources } = fixture(t)
+  const saved = (id: string) => ({ sessionId: 'a', runId: 'r', type: 'message_end', eventId: id,
+    payload: { message: { messageId: id, role: 'user', content: id } } })
+  await h.selectSession('a')
+  const source = sources.get('a')!
+  // Reopen the project with a paginated initial snapshot.
+  await h.selectSession('b')
+  assert.ok(source.closed)
+  const page = [saved('earlier')]
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, '/api/v1/sessions/a/events/before?before=start')
+    return Response.json({ events: page, nextBefore: null })
+  })
+  const selecting = h.selectSession('a')
+  const live = sources.get('a')!
+  live.emit('snapshot', { events: [
+    { sessionId: 'a', runId: 'r', type: 'agent_start', eventId: 'start' }, saved('recent')
+  ], nextBefore: 'start' })
+  await selecting
+  assert.deepEqual(h.messages.value.map(m => m.content), ['recent'])
+  h.draft.value = 'unsent'
+  const loading = h.loadEarlier()
+  live.emit('event', saved('latest'))
+  assert.equal(await loading, true)
+  assert.deepEqual(h.messages.value.map(m => m.content), ['earlier', 'recent', 'latest'])
+  assert.equal(h.pages.value?.events.nextBefore, null)
+  assert.equal(h.draft.value, 'unsent')
+  assert.equal(h.running.value, true)
 })

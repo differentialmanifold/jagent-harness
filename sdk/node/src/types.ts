@@ -70,7 +70,7 @@ export interface WorkspaceRequest {
 export interface Workspaces {
   root: string
   resolve(path?: string): Promise<string>
-  browse(path?: string): Promise<{
+  browse(path?: string, signal?: AbortSignal): Promise<{
     path: string
     parent: string | null
     roots: string[]

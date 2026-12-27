@@ -11,6 +11,8 @@ Use **Projects** when you want to direct the work yourself. For planning and fol
 3. For a Desktop Runner, choose a workspace on that device or leave it empty to allocate a new directory. Give the Project a name and choose **Add project**.
 4. With a device selected, ask “Create hello.txt with a greeting and read it back.” Check the file path and contents in **Chat**.
 
+The dialog prefers this Desktop computer when online, then the online **JAgent default**, then the only online device. If several devices remain, choose one. If the lookup fails, select **Retry** or explicitly choose **Server tools only**.
+
 **Tool access.** New device Projects enable all registered device tools by default. In **Configuration → Tools**, find the section named for your device. Changes apply to the next run. Tools run as the Runner’s OS user without an approval prompt for each action. The workspace sets the working directory and does not restrict filesystem access.
 
 **Skills.** When an Agent sends work, it chooses the [Skills and MCP tools](skills-and-mcp.md#select-resources-on-dispatch) for that chat. You can inspect the current selection in **Configuration → Runtime Context**.
@@ -18,6 +20,7 @@ Use **Projects** when you want to direct the work yourself. For planning and fol
 ## Work with conversations
 
 - Create separate conversations for separate lines of work. They share the project workspace and configuration, but not conversation history.
+- Project chats open on recent activity. Scroll up or select **Load earlier messages** to read older work. Loading history keeps your draft and any running tools in place.
 - On narrow screens, tap **Projects** with the project count beside **Add new project** to show the list. Selecting a chat closes the list. Use the conversation menu to rename or delete a chat.
 - Switch between conversations to inspect messages and tool output. Independent conversations can run concurrently. Open **Worked for…** or **View work** above a completed reply to inspect tool details. **ERR** indicates failure. **UNKNOWN** means the Runner could not confirm the outcome. Check the actual files or process before trying again.
 - You can [attach files and images](agents.md#attach-files-and-images) to an initial message or a follow-up. Send a follow-up during a run to queue it. If the run ends before the Agent receives the follow-up, the open Console puts its text above any newer draft and restores attachments up to the attachment limits. Review the draft before sending. Reloading the page clears local drafts.

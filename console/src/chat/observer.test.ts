@@ -60,7 +60,7 @@ test('a switched or stopped stream cannot update the current chat or report it m
   observer.observe(a)
   observer.observe(b)
   assert.equal(sources[0].closed, true)
-  assert.equal(sources[1].url, '/api/v1/sessions/b/events')
+  assert.equal(sources[1].url, '/api/v1/sessions/b/events?recent=true')
   sources[0].emit('event', start)
   sources[0].emit('session_missing', {})
   sources[1].emit('event', start)
@@ -238,5 +238,49 @@ test('context usage uses the window of the model that handled the call', t => {
   assert.equal(state.contextUsage?.actualContextTokens, 800)
   sources[0].emit('event', { ...start, eventId: '3', type: 'context_usage', payload: { ...usage, contextWindowTokens: 0 } })
   assert.equal(state.contextUsage, null)
+  observer.stop()
+})
+
+test('a project reconnect bridges a gap before applying buffered live events', async t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail, onInitialSnapshot() {} })
+  observer.observe(state)
+  const source = sources[0]
+  const saved = (id: string) => ({ ...start, type: 'message_end', eventId: id,
+    payload: { message: { messageId: id, role: 'user', content: id } } })
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('before=partial')) return Response.json({ events: [start], nextBefore: '1' })
+    assert.ok(url.endsWith('before=after'))
+    return Response.json({ events: [saved('partial'), saved('gap')], nextBefore: 'partial' })
+  })
+  source.emit('snapshot', { events: [saved('partial')], nextBefore: 'partial' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(state.running && state.stopReady)
+  source.emit('snapshot', { events: [saved('after')], nextBefore: 'after' })
+  source.emit('event', saved('live'))
+  source.emit('event', { ...start, eventId: 'done', type: 'agent_end' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(state.messages.map(m => m.content), ['partial', 'gap', 'after', 'live'])
+  assert.equal(state.running, false)
+  observer.stop()
+})
+
+test('a later tool start completes the preceding card until the full result arrives', t => {
+  const sources = mockStreams(t)
+  const state = createSessionRuntimeState('a')
+  const observer = createSessionObserver({ onMissing: assert.fail })
+  observer.observe(state)
+  const event = { ...start, turnId: 't', type: 'tool_execution_start' }
+  sources[0].emit('event', { ...event, payload: { toolCallId: 'first', toolName: 'read' } })
+  sources[0].emit('event', { ...event, eventId: '2', payload: { toolCallId: 'second',
+    toolName: 'bash', previous: { toolCallId: 'first', status: 'SUCCEEDED' } } })
+  assert.deepEqual(state.messages.map(m => m.running), [false, true])
+  sources[0].emit('event', { ...event, type: 'message_end', eventId: '3', payload: {
+    message: { messageId: 'result', role: 'tool', toolCallId: 'first', content: 'saved result' }
+  } })
+  assert.equal(state.messages.length, 2)
+  assert.equal(state.messages[0].content, 'saved result')
+  assert.equal(state.messages[0].status, 'SUCCEEDED')
   observer.stop()
 })
