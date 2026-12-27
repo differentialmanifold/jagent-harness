@@ -229,6 +229,11 @@ CREATE TABLE IF NOT EXISTS harness_device_requests (
     PRIMARY KEY(owner,device_id,id)
 );
 CREATE INDEX IF NOT EXISTS harness_request_pending ON harness_device_requests(retry_at) WHERE result='';
+CREATE TABLE IF NOT EXISTS harness_files (
+    owner TEXT NOT NULL, session TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+    media_type TEXT NOT NULL, size BIGINT NOT NULL, content BYTEA NOT NULL,
+    PRIMARY KEY(owner,session,id)
+);
 CREATE TABLE IF NOT EXISTS harness_outputs (
     owner TEXT NOT NULL, session TEXT NOT NULL, id TEXT NOT NULL, device_id TEXT NOT NULL, content BYTEA,
     PRIMARY KEY(owner,session,id)

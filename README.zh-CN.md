@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文** · [快速启动（英文）](QUICK_START.md) · [文档导航](docs/README.zh-CN.md)
 
-在网页控制台、JAgent 桌面应用或[飞书](docs/guides/feishu.md)里，把目标告诉你的个人 Agent **JAgent**。它能记住之前的工作，在存放文件的电脑上打开 Project，检查执行结果，再回到原对话向你汇报。
+在网页控制台、JAgent 桌面应用、[iOS 应用](mobile/README.zh-CN.md)或[飞书](docs/guides/feishu.md)里，把目标告诉你的个人 Agent **JAgent**。它能记住之前的工作，在存放文件的电脑上打开 Project，检查执行结果，再回到原对话向你汇报。
 
 ## 在本机试一试
 
@@ -26,7 +26,8 @@ flowchart TB
     subgraph Clients["客户端"]
         Desktop["桌面应用"]
         Web["网页控制台"]
-        IOS["iOS 应用 · 规划中"]
+        IOS["iOS 应用"]
+        Android["Android 应用 · 规划中"]
     end
     subgraph Harness
         User["用户账号"]
@@ -42,24 +43,22 @@ flowchart TB
         Mac["MacBook<br/>Desktop Runner"]
         Linux["Linux 服务器<br/>Desktop Runner"]
         Robot["家用机器人<br/>Robot Runner<br/>（规划中）"]
-        Phone["iPhone<br/>Mobile Runner<br/>（规划中）"]
     end
     Desktop --> User
     Web --> User
-    IOS -.-> User
+    IOS --> User
+    Android -.-> User
     Registry --- Mac
     Registry --- Linux
     Registry -.- Robot
-    Registry -.- Phone
     Desktop -. 内置 .-> Mac
-    IOS -. 内置 .-> Phone
 ```
 
 **一个日常对话入口。** 登录后直接与 JAgent 对话。它可以在你的账号内创建或复用其他 Agent、调整自身设置并检查执行结果。双方互相添加为[联系人](docs/guides/agents.zh-CN.md#联系人)后，还能跨账号收发文字消息。
 
-**桌面应用有两个角色。** 登录桌面应用后，它会打开 Console 并自动启动内置的 Desktop Runner。通过网页登录仅打开 Console，不会接入本机。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。手机和机器人 Runner 仍在规划中。
+**客户端与 Runner。** 登录网页控制台或 iOS 应用即可聊天，电脑或手机不会因此注册为执行设备。登录桌面应用后，它会打开 Console 并自动启动内置的 Desktop Runner。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。
 
-**命令在哪台机器上执行？** 你可以在 MacBook 上请 JAgent 测试 Linux 服务器上的仓库。Harness 运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project。该设备上的 Runner 主动连接 Harness，在本机执行选定的工具并返回结果。你可以在 MacBook 上查看结果。
+**命令在哪台机器上执行？** 你可以在 iPhone 上请 JAgent 测试 Linux 服务器上的仓库。Harness 负责运行 JAgent、管理会话。JAgent 在 Linux 设备上打开 Project，由该设备上的 Runner 执行测试并把结果返回 Harness。你可以在手机上查看 JAgent 的回复。
 
 要在负载均衡器后部署多个 Harness 实例，请参阅[水平扩展](server/README.md#horizontal-scaling)。
 

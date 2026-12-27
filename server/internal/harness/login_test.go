@@ -64,6 +64,27 @@ func TestLoginPairingAuthority(t *testing.T) {
 	d.signIn("access/login", setup)
 }
 
+func TestIOSLoginPairing(t *testing.T) {
+	d := deviceTest{newAuthFixture(t), t}
+	reviewer := d.browser("local")
+	d.request("POST", "pairings/start", nil, obj{"purpose": "LOGIN", "name": "Unknown client"}, 400)
+	start := d.request("POST", "pairings/start", nil, obj{"purpose": "LOGIN", "name": "JAgent iOS"}, 200)
+	info := d.request("POST", "pairings/info", reviewer, obj{"code": start["code"]}, 200)
+	if info["purpose"] != "LOGIN" || info["device"].(obj)["name"] != "JAgent iOS" {
+		t.Fatal(info)
+	}
+	d.request("POST", "pairings/approve", reviewer, obj{"id": info["id"], "code": start["code"], "purpose": "LOGIN", "userId": "local"}, 200)
+	poll := d.request("POST", "pairings/poll", nil, obj{"claim": start["claim"]}, 200)
+	if poll["approved"] != true || poll["userId"] != "local" || poll["purpose"] != "LOGIN" {
+		t.Fatal(poll)
+	}
+	session := d.signIn("pairings/finish", obj{"claim": start["claim"], "purpose": "LOGIN", "userId": poll["userId"]})
+	status := d.request("GET", "access/status", session, nil, 200)
+	if status["authenticated"] != true || status["originDeviceId"] != nil {
+		t.Fatal(status)
+	}
+}
+
 func TestNamedAccountPasswordLifecycle(t *testing.T) {
 	d := deviceTest{newAuthFixture(t), t}
 	d.s.SetAdminToken("operator")
@@ -181,4 +202,55 @@ func TestRegistrationDisabled(t *testing.T) {
 		t.Fatal("registration advertised when disabled")
 	}
 	d.request("POST", "access/register", nil, obj{"username": "alice", "password": "first long passphrase"}, 403)
+}
+
+func TestPhoneQRLogin(t *testing.T) {
+	d := deviceTest{newAuthFixture(t), t}
+	web := d.browser("local")
+	account := obj{"userId": "local"}
+	d.request("POST", "pairings/phone", nil, account, 401)
+	d.request("POST", "pairings/phone", map[string]string{"Authorization": "Bearer " + d.token}, account, 401)
+	d.request("POST", "pairings/phone", web, account, 400)
+	web["X-Forwarded-Proto"] = "https"
+	d.request("POST", "pairings/phone", web, obj{"userId": "other"}, 401)
+	start := func() obj {
+		at := now()
+		r := d.request("POST", "pairings/phone", web, account, 200)
+		if len(r) != 2 || !strings.HasPrefix(r["claim"].(string), "jdp_") || int64(r["expiresAt"].(float64)) < at+60000 || int64(r["expiresAt"].(float64)) > now()+60000 {
+			t.Fatal("expected a private claim with a one-minute lifetime")
+		}
+		return obj{"claim": r["claim"]}
+	}
+
+	first, qr := start(), start()
+	d.request("POST", "pairings/poll", nil, first, 410)
+	d.request("POST", "pairings/phone/cancel", web, first, 200)
+	d.request("POST", "pairings/phone/cancel", d.browser("local"), qr, 200)
+	status := d.request("POST", "pairings/poll", nil, qr, 200)
+	if status["purpose"] != "LOGIN" || status["approved"] != true || status["userId"] != "local" {
+		t.Fatal(status)
+	}
+	d.request("POST", "pairings/finish", nil, obj{"purpose": "AGENT_TOKEN", "claim": qr["claim"], "userId": "local"}, 410)
+	d.request("POST", "pairings/finish", nil, obj{"purpose": "LOGIN", "claim": qr["claim"], "userId": "other"}, 410)
+	finish := obj{"purpose": "LOGIN", "claim": qr["claim"], "userId": "local"}
+	phone := d.signIn("pairings/finish", finish)
+	d.request("POST", "pairings/finish", nil, finish, 410)
+	if status := d.request("GET", "access/status", phone, nil, 200); status["originDeviceId"] != nil || status["user"].(obj)["userId"] != "local" || status["user"].(obj)["canSetup"] == true {
+		t.Fatal(status)
+	}
+	qr = start()
+	d.request("POST", "pairings/phone/cancel", web, qr, 200)
+	d.request("POST", "pairings/poll", nil, qr, 410)
+	qr = start()
+	if _, err := d.db.Exec("UPDATE harness_pairings SET expires_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	d.request("POST", "pairings/poll", nil, qr, 410)
+	qr = start()
+	if _, err := d.db.Exec("DELETE FROM harness_access WHERE secret_hash IN (SELECT session_hash FROM harness_pairings)"); err != nil {
+		t.Fatal(err)
+	}
+	d.request("POST", "pairings/poll", nil, qr, 410)
+	d.request("POST", "pairings/finish", nil, obj{"purpose": "LOGIN", "claim": qr["claim"], "userId": "local"}, 410)
+	d.request("GET", "access/sessions", phone, nil, 200)
 }

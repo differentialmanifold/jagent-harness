@@ -109,7 +109,7 @@ export class AgentRunner {
     try {
       // The exclusive lease guarantees no live run owns a leftover tree.
       for (const name of await readdir(dir))
-        if (/^\.skills-[a-zA-Z0-9]{6}$/.test(name))
+        if (/^\.(skills|attachments)-[a-zA-Z0-9]{6}$/.test(name))
           await rm(join(dir, name), { recursive: true, force: true })
       const file = join(dir, 'config.json')
       let identity = await load<Identity>(file)
@@ -292,6 +292,13 @@ export class AgentRunner {
               runId,
               workspace,
               skillsDirectory: skills?.directory,
+              attachments: {
+                home: this.journal.dir,
+                download: (id: string, limit: number) => this.http.download(
+                  'device/runs/' + encodeURIComponent(runId) + '/files/' + encodeURIComponent(id),
+                  limit, signal, 'application/octet-stream',
+                ),
+              },
               signal,
               turnId: call.turnId,
               toolCallId: call.toolCallId,

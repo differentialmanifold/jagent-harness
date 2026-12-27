@@ -16,10 +16,12 @@ import (
 )
 
 func validateImages(images []imageRef) error {
+	return validateImageBudget(images, 0)
+}
+func validateImageBudget(images []imageRef, size int) error {
 	if len(images) > 4 {
 		return invalid("At most four images are allowed")
 	}
-	size := 0
 	for i := range images {
 		img := &images[i]
 		header, data, ok := strings.Cut(strings.TrimSpace(img.URL), ",")
@@ -37,7 +39,7 @@ func validateImages(images []imageRef) error {
 		}
 		size += len(decoded)
 		if size > 20<<20 {
-			return invalid("Images exceed 20 MiB")
+			return invalid("Attachments exceed 20 MiB")
 		}
 		img.Type = media
 		img.URL = header + "," + data

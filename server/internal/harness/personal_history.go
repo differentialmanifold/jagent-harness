@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/differentialmanifold/jagent-harness/server/internal/model"
 )
 
 func (s *Server) messageExcerpts(ctx context.Context, owner, id, query, before string) ([]obj, error) {
@@ -29,7 +27,7 @@ func (s *Server) messageExcerpts(ctx context.Context, owner, id, query, before s
 		if err := rows.Scan(&mid, &run, &raw, &ms, &img); err != nil {
 			return nil, err
 		}
-		var m model.Message
+		var m contextMessage
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
 			return nil, err
 		}
@@ -42,6 +40,9 @@ func (s *Server) messageExcerpts(ctx context.Context, owner, id, query, before s
 			excerpt = excerpt[:1024]
 		}
 		row := obj{"sessionId": id, "messageId": mid, "role": m.Role, "content": string(excerpt), "runId": run, "createdAt": stamp(ms)}
+		if len(m.Files) > 0 {
+			row["files"] = m.Files
+		}
 		var images []imageRef
 		if err := json.Unmarshal([]byte(img), &images); err != nil {
 			return nil, err
@@ -119,14 +120,14 @@ func (s *Server) searchAgentHistory(ctx context.Context, owner, agent string, a 
 	for rows.Next() {
 		var id, mid, raw, title, project string
 		var stampMS int64
-		var m model.Message
+		var m contextMessage
 		if err := rows.Scan(&id, &mid, &raw, &stampMS, &title, &project); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
 			return nil, err
 		}
-		text := messageText(m)
+		text := messageText(m.Message)
 		hit := strings.Index(strings.ToLower(text), strings.ToLower(query))
 		if !around && hit < 0 {
 			continue
@@ -141,7 +142,11 @@ func (s *Server) searchAgentHistory(ctx context.Context, owner, agent string, a 
 			}
 		}
 		excerpt := boundedText(text[start:], maxLen)
-		out = append(out, obj{"sessionId": id, "messageId": mid, "createdAt": stamp(stampMS), "role": m.Role, "title": title, "projectId": project, "content": excerpt, "truncated": start > 0 || len(excerpt) < len(text)})
+		row := obj{"sessionId": id, "messageId": mid, "createdAt": stamp(stampMS), "role": m.Role, "title": title, "projectId": project, "content": excerpt, "truncated": start > 0 || len(excerpt) < len(text)}
+		if len(m.Files) > 0 {
+			row["files"] = m.Files
+		}
+		out = append(out, row)
 		if !around && len(out) >= limit {
 			break
 		}

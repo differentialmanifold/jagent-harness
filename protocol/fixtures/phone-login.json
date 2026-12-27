@@ -1,0 +1,5 @@
+{
+  "type": "jagent-login",
+  "origin": "https://jagent.example.com",
+  "claim": "jdp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

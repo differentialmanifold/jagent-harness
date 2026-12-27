@@ -36,7 +36,8 @@ export function pendingPersonalMessages(inbox: Metadata[], timeline: Message[], 
   return inbox.filter(m => ['PENDING', 'RUNNING'].includes(m.status)
     && ['USER', 'FEISHU', 'AGENT', 'AGENT_REPLY'].includes(m.source)
     && !(m.runId && displayedRuns.has(m.runId)))
-    .map(m => presentPersonalMessage({ messageId: m.id, runId: m.runId, createdAt: m.createdAt, role: 'user', content: m.text, images: m.images || [],
+    .map(m => presentPersonalMessage({ messageId: m.id, runId: m.runId, createdAt: m.createdAt, role: 'user', content: m.text,
+      images: m.images || [], files: m.files || [],
       metadataJson: JSON.stringify({ source: m.source, senderAgentId: m.senderId, senderName: agents.find(a => a.id === m.senderId)?.name }) }, m, agents))
 }
 

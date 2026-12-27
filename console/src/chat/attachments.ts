@@ -1,37 +1,27 @@
 import { errorText } from '../api/http.ts'
-import { readImageAttachment, validateImageFiles } from '../utils/images.ts'
+import { readAttachment, validateFiles } from '../utils/attachments.ts'
 import type { SessionState } from './session.ts'
 
-export async function addDraftImages(state: SessionState, files: File[]) {
-  if (!state.sessionId || state.addingImages || state.stopping) return
-
-  const selection = validateImageFiles(files, state.draftImages)
-  const errors = [...selection.errors]
-  state.imageError = ''
-  if (selection.accepted.length === 0) {
-    state.imageError = errors.join(' ')
-    return
-  }
-
-  state.addingImages = true
+export async function addAttachments(state: SessionState, files: File[]) {
+  if (!state.sessionId || state.addingAttachments || state.stopping) return
+  const { accepted, errors } = validateFiles(files, state.draftAttachments)
+  state.attachmentError = ''
+  state.addingAttachments = true
   try {
-    for (const file of selection.accepted) {
+    for (const file of accepted) {
       try {
-        state.draftImages.push(await readImageAttachment(file))
+        state.draftAttachments.push(await readAttachment(file))
       } catch (error) {
-        errors.push(errorText(error) || `Unable to read ${file?.name || 'image'}.`)
+        errors.push(errorText(error) || `Unable to read ${file.name}.`)
       }
     }
   } finally {
-    state.addingImages = false
-    state.imageError = errors.join(' ')
+    state.addingAttachments = false
+    state.attachmentError = errors.join(' ')
   }
 }
 
-export function removeDraftImage(state: SessionState, imageId: string) {
-  const index = state.draftImages.findIndex((image) => image.imageId === imageId)
-  if (index >= 0) {
-    state.draftImages.splice(index, 1)
-  }
-  state.imageError = ''
+export function removeAttachment(state: SessionState, index: number) {
+  state.draftAttachments.splice(index, 1)
+  state.attachmentError = ''
 }

@@ -1,5 +1,5 @@
 import type { SessionState } from '../chat/session.ts'
-import type { Session, PendingInput, Metadata, ImageAttachment, Message } from '../types.ts'
+import type { Session, PendingInput, Metadata, Attachment, Message } from '../types.ts'
 import {
   normalizePendingInput,
   removePendingInputs,
@@ -18,8 +18,8 @@ import { retryInput } from '../utils/failedTurn.ts'
 import { clientId } from '../utils/clientId.ts'
 import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { errorText, request } from '../api/http.ts'
-import { toImageRequest } from '../utils/images.ts'
-import { addDraftImages, removeDraftImage } from '../chat/attachments.ts'
+import { attachmentRequest, splitAttachments } from '../utils/attachments.ts'
+import { addAttachments, removeAttachment } from '../chat/attachments.ts'
 import { createSessionObserver } from '../chat/observer.ts'
 import { useProjectDirectory } from './useProjectDirectory.ts'
 
@@ -47,9 +47,9 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     }
   })
   const modelId = computed({ get: () => currentRuntimeState.value.modelId, set: value => { currentRuntimeState.value.modelId = value } })
-  const draftImages = computed(() => currentRuntimeState.value.draftImages)
-  const addingImages = computed(() => currentRuntimeState.value.addingImages)
-  const imageError = computed(() => currentRuntimeState.value.imageError)
+  const draftAttachments = computed(() => currentRuntimeState.value.draftAttachments)
+  const addingAttachments = computed(() => currentRuntimeState.value.addingAttachments)
+  const attachmentError = computed(() => currentRuntimeState.value.attachmentError)
   const running = computed(() => currentRuntimeState.value.running)
   const stopping = computed(() => currentRuntimeState.value.stopping)
   const stopReady = computed(() => currentRuntimeState.value.stopReady)
@@ -184,25 +184,25 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     await sendMessage(retryInput(state.messages, failure))
   }
 
-  async function sendMessage(override: { content: string; images: ImageAttachment[] } | null = null) {
+  async function sendMessage(override: { content: string; attachments: Attachment[] } | null = null) {
     if (!currentSession.value) return
     const sessionId = currentSession.value.sessionId
     const state = runtimeState(sessionId)
-    if (!state.historyReady || state.addingImages) return
+    if (!state.historyReady || state.addingAttachments) return
     const content = override ? override.content : state.draft
-    const images = override ? override.images : state.draftImages.slice()
-    if (!content.trim() && images.length === 0) return
+    const attachments = override ? override.attachments : state.draftAttachments.slice()
+    if (!content.trim() && attachments.length === 0) return
     if (state.running) {
-      await submitRuntimeInput(content, images, state)
+      await submitRuntimeInput(content, attachments, state)
       return
     }
     const runId = `run_${clientId()}`
     const autoName = shouldAutoNameChat(currentSession.value, state.messages)
     if (!override) {
       state.draft = ''
-      state.draftImages.splice(0)
+      state.draftAttachments.splice(0)
     }
-    state.imageError = ''
+    state.attachmentError = ''
     state.running = true
     state.stopping = false
     state.stopReady = false
@@ -211,11 +211,11 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     state.activeRunId = runId
     state.pendingUserMessageId = messageId
     state.messages.push({
-      messageId, runId, sessionId, role: 'user', content, images,
+      messageId, runId, sessionId, role: 'user', content, ...splitAttachments(attachments),
       createdAt: new Date().toISOString()
     })
     markMessagesChanged(state)
-    if (autoName) void renameChatFromPrompt(sessionId, content, images)
+    if (autoName) void renameChatFromPrompt(sessionId, content, attachments)
     // The session subscription owns the entire timeline, including other
     // clients' runs. Its terminal event can arrive before this receipt.
     try {
@@ -224,7 +224,7 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
         headers: { 'Content-Type': 'application/json', Prefer: 'respond-async' },
         body: JSON.stringify({
           sessionId, runId, modelId: state.modelId || null,
-          messages: [{ role: 'user', content, images: toImageRequest(images) }]
+          messages: [{ role: 'user', content, ...attachmentRequest(attachments) }]
         })
       })
       if (state.activeRunId === runId) state.stopReady = true
@@ -240,28 +240,27 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
         state.running = false
         state.stopReady = false
       }
-      if (!override) restoreDraft(state, content, images)
+      if (!override) restoreDraft(state, content, attachments)
       appendLocalErrorMessage(state, errorText(error))
       releaseIfInactive(state)
     }
   }
 
-  async function submitRuntimeInput(content: string, images: ImageAttachment[], state: SessionState) {
+  async function submitRuntimeInput(content: string, attachments: Attachment[], state: SessionState) {
     if (!state.running
         || state.submittingInput
         || state.stopping
         || !state.stopReady
         || !state.activeRunId) return
-    if (!String(content || '').trim() && images.length === 0) return
+    if (!String(content || '').trim() && attachments.length === 0) return
     const runId = state.activeRunId
     const controller = markRaw(new AbortController())
-    const requestImages = toImageRequest(images)
 
     const inputId = `input_${clientId()}`
     const input = {
       inputId,
       content,
-      images,
+      attachments,
       status: 'submitting',
       createdAt: new Date().toISOString(),
       sequence: ++state.inputSequence
@@ -271,13 +270,13 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     state.runtimeInputController = controller
     state.runtimeInputId = inputId
     state.draft = ''
-    state.draftImages.splice(0)
-    state.imageError = ''
+    state.draftAttachments.splice(0)
+    state.attachmentError = ''
 
     try {
       const receipt = await request<PendingInput>(`/api/v1/runs/${encodeURIComponent(runId)}/inputs`, {
         method: 'POST',
-        body: JSON.stringify({ content, images: requestImages, inputId }),
+        body: JSON.stringify({ content, ...attachmentRequest(attachments), inputId }),
         signal: controller.signal
       })
       if (receipt.status === 'REJECTED' || receipt.status === 'CANCELLED') {
@@ -292,7 +291,7 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
       if (state.appliedRuntimeInputId === inputId) return
       if (error instanceof Error && error.name === 'AbortError' || state.runtimeInputController !== controller) return
       removePendingInputs(state, [inputId])
-      restoreDraft(state, content, images)
+      restoreDraft(state, content, attachments)
       appendLocalErrorMessage(state, `Failed to submit message: ${errorText(error)}`)
     } finally {
       if (state.runtimeInputController === controller) {
@@ -350,10 +349,10 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     messages,
     provider,
     draft,
-    draftImages,
+    draftAttachments,
     modelId,
-    addingImages,
-    imageError,
+    addingAttachments,
+    attachmentError,
     running,
     stopping,
     stopReady,
@@ -368,8 +367,8 @@ export function useAgentHarness({ autoStart = true, active = ref(true), originDe
     loadSessions,
     bootstrap,
     selectSession,
-    addDraftImages: (files: File[]) => addDraftImages(currentRuntimeState.value, files),
-    removeDraftImage: (id: string) => removeDraftImage(currentRuntimeState.value, id),
+    addAttachments: (files: File[]) => addAttachments(currentRuntimeState.value, files),
+    removeAttachment: (index: number) => removeAttachment(currentRuntimeState.value, index),
     sendMessage,
     retryMessage,
     stopMessage

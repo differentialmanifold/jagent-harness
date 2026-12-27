@@ -12,11 +12,11 @@ import (
 	"strings"
 )
 
-var sourceRoots = []string{"server", "console", "desktop", "sdk", "protocol", "docs", "skills", "examples", "scripts", "assets", ".github"}
+var sourceRoots = []string{"server", "console", "desktop", "mobile", "sdk", "protocol", "docs", "skills", "examples", "scripts", "assets", ".github"}
 var rootFiles = []string{"README.md", "README.zh-CN.md", "CONTRIBUTING.md", "QUICK_START.md", "Makefile", "LICENSE", ".env.example", ".gitignore", ".gitattributes"}
 
 // In a source export, or for an uncommitted implementation file, admit only product paths.
-var sourcePattern = regexp.MustCompile(`^(server/(cmd|internal)/.+\.(go|sql)|server/internal/agenttools/(operations|personal-tools)\.json|server/internal/harness/builtin/.+\.(txt|md|json|mjs)|server/(go\.(mod|sum)|README\.md|internal/source/assets/VERSION)|(console|sdk/node)/(src/.+\.(ts|json|vue|css)|test/.+\.test\.ts)|sdk/node/install\.mjs|desktop/(build\.mts|assets/jagent\.(svg|png)|src/[\w-]+\.(ts|cts|html)|test/[\w.-]+\.test\.mts)|(console|desktop|sdk/node|protocol|scripts)/(README(\.zh-CN)?\.md|LICENSE|(package(-lock)?|tsconfig(\.test)?)\.json)|console/(serve\.mts|index\.html|vite\.config\.ts)|scripts/((lib/)?[\w.-]+\.mts|README\.md|macos/(start|desktop)\.command|windows/(start|desktop)\.cmd)|protocol/(openapi\.json|schema\.json|schema\.test\.mts|fixtures/[\w-]+\.json)|examples/credential-plugin/(main\.go|README\.md)|(docs|skills|assets|\.github/workflows)/.+\.(md|mts|svg|yml|png|webp))$`)
+var sourcePattern = regexp.MustCompile(`^(server/(cmd|internal)/.+\.(go|sql)|server/internal/agenttools/(operations|personal-tools)\.json|server/internal/harness/builtin/.+\.(txt|md|json|mjs)|server/(go\.(mod|sum)|README\.md|internal/source/assets/VERSION)|(console|sdk/node)/(src/.+\.(ts|json|vue|css)|test/.+\.test\.ts)|mobile/(README(\.zh-CN)?\.md|ios/(JAgent(Tests|UITests)?/[\w]+\.swift|JAgent/Info\.plist|JAgent/Assets\.xcassets/[\w./-]+\.(json|png|svg)|JAgent\.xcodeproj/(project\.pbxproj|xcshareddata/xcschemes/JAgent\.xcscheme)))|sdk/node/install\.mjs|desktop/(build\.mts|assets/jagent\.(svg|png)|src/[\w-]+\.(ts|cts|html)|test/[\w.-]+\.test\.mts)|(console|desktop|sdk/node|protocol|scripts)/(README(\.zh-CN)?\.md|LICENSE|(package(-lock)?|tsconfig(\.test)?)\.json)|console/(serve\.mts|index\.html|vite\.config\.ts)|scripts/((lib/)?[\w.-]+\.mts|README\.md|macos/(start|desktop)\.command|windows/(start|desktop)\.cmd)|protocol/(openapi\.json|schema\.json|schema\.test\.mts|fixtures/[\w-]+\.json)|examples/credential-plugin/(main\.go|README\.md)|(docs|skills|assets|\.github/workflows)/.+\.(md|mts|svg|yml|png|webp))$`)
 
 func sourceFiles(root string) ([]string, string, error) {
 	var entries map[string]bool
@@ -62,7 +62,7 @@ func sourceFiles(root string) ([]string, string, error) {
 			return nil
 		}
 		// Skip native packaging icons even when Git tracks them.
-		if ext := strings.ToLower(filepath.Ext(p)); ext == ".icns" || ext == ".ico" {
+		if ext := strings.ToLower(filepath.Ext(p)); ext == ".icns" || ext == ".ico" || strings.Contains(p, ".appiconset/") {
 			return nil
 		}
 		base := slices.Contains(rootFiles, p)

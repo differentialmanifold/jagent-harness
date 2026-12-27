@@ -1,0 +1,17 @@
+{
+  "messages": [
+    {
+      "id": "msg_question", "runId": "run_question", "source": "USER", "createdAt": 1780010000000,
+      "status": "DONE", "text": "Show me the new icon.",
+      "files": [{"id": "5e7215bf9bbc62f60d9c823c90507dcc779c925ae66461ddaf86e77262220603", "name": "brief.txt", "mediaType": "text/plain", "size": 4}], "answer": "I’ll check the Project.", "error": ""
+    },
+    {
+      "id": "msg_result", "runId": "run_result", "source": "PROJECT", "createdAt": 1780010005000,
+      "status": "DONE", "text": "", "answer": "Here’s the icon.", "error": "",
+      "answerImages": [
+        {"name": "icon.gif", "mediaType": "image/gif", "url": "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}
+      ]
+    }
+  ],
+  "nextBefore": null
+}

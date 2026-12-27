@@ -17,7 +17,12 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const primaryPath = '/personal/agents/agent_primary'
 
 interface ErrorDetails { status?: number; code?: string; messageId?: string }
-interface SendOptions { messageId?: string; modelId?: string; images?: { url: string; name?: string; mediaType?: string }[] }
+interface SendOptions {
+  messageId?: string
+  modelId?: string
+  images?: { url: string; name?: string; mediaType?: string }[]
+  files?: ({ name: string; mediaType: string; url: string } | { id: string })[]
+}
 interface Model { id: string; name: string; enabled: boolean; description?: string; inputTypes?: string[]; capabilities?: string[]; contextWindowTokens?: number }
 interface Task { id: string; conversationId: string; title: string; status: string; parentId?: string; description?: string; acceptance?: string; progress?: string; dependsOn?: string[]; nextCheckAt?: number; evidence?: string }
 interface Conversation {
@@ -174,13 +179,13 @@ export class JAgentClient {
     return this.#request<Conversation>('POST', `${primaryPath}/conversations`, { title }, this.timeoutMs, value => hasText(value, 'sessionId'))
   }
 
-  async send(sessionId: string, text: string, { messageId = `msg_${randomUUID()}`, modelId, images = [] }: SendOptions = {}) {
-    if (typeof text !== 'string' || (!text.trim() && !images.length) || text.length > 32000) throw new Error('Provide text (up to 32000 characters) or images')
-    if (!Array.isArray(images) || images.length > 4) throw new Error('images must be an array of at most four images')
+  async send(sessionId: string, text: string, { messageId = `msg_${randomUUID()}`, modelId, images = [], files = [] }: SendOptions = {}) {
+    if (!Array.isArray(images) || !Array.isArray(files) || images.length + files.length > 4) throw new Error('Provide up to four attachments')
+    if (typeof text !== 'string' || (!text.trim() && !images.length && !files.length) || text.length > 32000) throw new Error('Provide text (up to 32000 characters) or attachments')
     if (modelId != null) id(modelId)
     id(messageId)
     try {
-      const message = await this.#request<Receipt>('POST', `${primaryPath}/conversations/${id(sessionId)}`, { text, messageId, ...(modelId ? { modelId } : {}), ...(images.length ? { images } : {}) }, this.timeoutMs, value => hasText(value, 'id') && hasText(value, 'sessionId') && hasText(value, 'agentId') && hasText(value, 'status'))
+      const message = await this.#request<Receipt>('POST', `${primaryPath}/conversations/${id(sessionId)}`, { text, messageId, ...(modelId ? { modelId } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) }, this.timeoutMs, value => hasText(value, 'id') && hasText(value, 'sessionId') && hasText(value, 'agentId') && hasText(value, 'status'))
       return { messageId: message.id, agentId: message.agentId, sessionId: message.sessionId, status: message.status }
     } catch (error) {
       if (error instanceof JAgentError) error.messageId = messageId

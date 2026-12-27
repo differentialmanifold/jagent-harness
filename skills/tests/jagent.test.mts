@@ -164,6 +164,10 @@ test('capability discovery hides connection details and explicit model/images re
   await client.send('s', '', { messageId: 'image', modelId: 'visual', images })
   assert.equal(state.requests[1].body?.modelId, 'visual')
   assert.deepEqual(state.requests[1].body?.images, images)
+  const files = [{ name: 'notes.txt', mediaType: 'text/plain', url: 'data:text/plain;base64,QQ==' }]
+  await client.send('s', '', { files })
+  assert.deepEqual(state.requests[2].body?.files, files)
+  await assert.rejects(client.send('s', '', { images, files: Array(4).fill(files[0]) }), /four attachments/)
 })
 
 test('CLI pairs with user approval, keeps secrets local and binds them to one Harness', async t => {

@@ -227,6 +227,8 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 		return nil, err
 	}
 	startStream(c)
+	query := c.URL.Query()
+	chat := query.Get("view") == "chat"
 	var last int64
 	first := true
 	timer := time.NewTicker(15 * time.Second)
@@ -237,7 +239,17 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 		if err = s.authorize(c, business); err != nil {
 			return served, err
 		}
-		if first && c.URL.Query().Get("recent") == "true" {
+		if first && chat {
+			// Subscribe before taking the cursor. The client loads its chat page
+			// after the ready marker, so messages arriving during that read are covered.
+			err = s.db.QueryRowContext(c.Context(), "SELECT COALESCE(MAX(seq),0) FROM harness_events WHERE owner=$1 AND session=$2", c.id(), id).Scan(&last)
+			if err != nil {
+				return served, err
+			}
+			if err = send(c, "snapshot", obj{}); err != nil {
+				return served, err
+			}
+		} else if first && query.Get("recent") == "true" {
 			snap, next, err := s.eventPage(c.Context(), c.id(), ss, "")
 			if err != nil {
 				return served, err
@@ -258,7 +270,7 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 				}
 			} else {
 				for _, ev := range events {
-					if err = send(c, "event", ev); err != nil {
+					if err = sendSessionEvent(c, ev, chat); err != nil {
 						return served, err
 					}
 				}
@@ -269,6 +281,25 @@ func (s *Server) sessionEvents(c *request) (any, error) {
 			return served, err
 		}
 	}
+}
+
+func sendSessionEvent(c *request, ev streamEvent, chat bool) error {
+	if !chat {
+		return send(c, "event", ev)
+	}
+	out := obj{"runId": ev.Run, "type": ev.Type}
+	switch ev.Type {
+	case "agent_start", "message_start", "model_retry", "message_end", "agent_end", "agent_error", "agent_stopped":
+	case "message_update":
+		delta := str(ev.Payload, "delta")
+		if delta == "" {
+			return nil
+		}
+		out["payload"] = obj{"delta": delta}
+	default:
+		return nil
+	}
+	return send(c, "event", out)
 }
 
 // Flush the first fragment immediately. Merge consecutive fragments of the

@@ -52,11 +52,11 @@
           :submitting-input="submittingInput"
           :message-revision="messageRevision"
           :context-usage="contextUsage"
-          :draft-images="draftImages"
-          :adding-images="addingImages"
-          :image-error="imageError"
-          @add-images="addDraftImages"
-          @remove-image="removeDraftImage"
+          :draft-attachments="draftAttachments"
+          :adding-attachments="addingAttachments"
+          :attachment-error="attachmentError"
+          @add-attachments="addAttachments"
+          @remove-attachment="removeAttachment"
           :retry-enabled="true"
           @retry="retryMessage"
           @send="sendMessage"
@@ -135,10 +135,10 @@ const {
   messages,
   provider,
   draft,
-  draftImages,
+  draftAttachments,
   modelId,
-  addingImages,
-  imageError,
+  addingAttachments,
+  attachmentError,
   devices,
   projectDeviceDraft,
   projectNameDraft,
@@ -177,8 +177,8 @@ const {
   submitRenameDialog,
   selectProject,
   selectSession,
-  addDraftImages,
-  removeDraftImage,
+  addAttachments,
+  removeAttachment,
   sendMessage,
   retryMessage,
   stopMessage

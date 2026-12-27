@@ -6,9 +6,11 @@
 
 对于 [Agent 选中的 Skill](../../docs/guides/skills-and-mcp.zh-CN.md)，`AgentRunner` 会在本次运行期间校验并准备文件。本地工具通过 `context.skillsDirectory` 访问目录。Bash 可执行 `python3 "$JAGENT_SKILLS_DIR/reports/scripts/run.py"`。Node 脚本可通过 `ELECTRON_RUN_AS_NODE=1 "$JAGENT_NODE" "$JAGENT_SKILLS_DIR/reports/scripts/run.mjs"` 使用 Runner 的运行环境，打包后的桌面应用也适用。其他解释器和依赖需在设备上准备好。结果应写入工作区，Skill 临时目录会在运行结束后清理。
 
+Project 需要读取用户上传的文件时，可在 `bash` 的 `fileIds` 中指定最多 4 个不同的文件 ID（单个文件不超过 10 MiB，合计不超过 20 MiB）。Runner 按需将文件下载到私有目录，并按请求顺序编号。例如，`wc -l "$JAGENT_ATTACHMENTS_DIR/1"` 可统计第一个文件的行数。命令结束后 Runner 会删除该目录，请将结果保存到工作区。
+
 Desktop Runner 在身份目录下的 `sources/current` 中只保留一份 Harness 和配套 Console 源码。启动或重连时会检查版本摘要，等正在执行的任务结束后再替换源码。下载失败时保留上次的副本。同步成功后，Runner 会清理旧的哈希目录。原来使用这些目录的 Project 请通过 JAgent 获取的 `sourceWorkspace` 路径重新打开。
 
-用于排查问题的源码快照保留了桌面端的 SVG 和 PNG 图标。打包 macOS 或 Windows 桌面应用时，请使用包含 `.icns` 和 `.ico` 文件的完整仓库。
+用于排查问题的源码快照保留了桌面端的 SVG 和 PNG 图标。打包时请使用完整仓库，其中包含桌面端的 `.icns`、`.ico` 文件和 iOS 应用图标集。
 
 Runner 自身的 TypeScript 代码保存在 npm 安装包的 `src/` 目录中，JAgent 可以通过 `runnerSourceWorkspace` 找到它。
 

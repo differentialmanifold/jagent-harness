@@ -87,11 +87,11 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 		return nil, invalid("Enabled target and message are required")
 	}
 	r := receipt{ID: store.Secret("msg_"), Run: store.Secret("run_"), Agent: target.ID, Session: id, Source: "AGENT", Sender: j.Agent, Text: str(a, "text"), Task: str(a, "taskId"), Model: str(a, "modelId")}
-	images, err := resolveImages(ctx, s.db, owner, j.Request.Session, stringsFrom(a["attachmentIds"]))
+	images, files, err := resolveAttachments(ctx, s.db, owner, j.Request.Session, stringsFrom(a["attachmentIds"]))
 	if err != nil {
 		return nil, err
 	}
-	r.Images = images
+	r.Images, r.Files = images, files
 	vision, explicit := a["requiresVision"].(bool)
 	if !explicit {
 		vision = len(images) > 0
@@ -139,6 +139,9 @@ func (s *Server) agentAction(ctx context.Context, owner string, j job, a obj) (a
 			}
 		}
 		if err := linkTask(ctx, tx, owner, j.Agent, r.Task, r.Run, r.Session, true); err != nil {
+			return err
+		}
+		if err := prepareAttachments(ctx, tx, owner, r.Session, r.Images, r.Files); err != nil {
 			return err
 		}
 		r.Parent = j.Request.Run

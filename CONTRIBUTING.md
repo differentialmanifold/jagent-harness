@@ -41,6 +41,7 @@ Node runs the standalone `.mts` files and tests directly. Use erasable syntax, t
 | `server/` | Go HTTP server, model runtime, orchestration and persistence |
 | `console/` | Vue frontend. Shared session and stream logic lives in `src/chat/`, project actions in `src/composables/` and views in `src/components/` |
 | `desktop/` | Electron app that packages the Console and starts the embedded Desktop Runner at sign-in. [Build and integration tests](desktop/README.md#development-and-tests) |
+| `mobile/ios/` | Native SwiftUI chat client. [Build and test on macOS](mobile/README.md#build-from-source) |
 | `protocol/` | HTTP/JSON contract, schemas and conformance tests |
 | `skills/jagent/` | Distributable external Agent Skill and client |
 | `scripts/` | Cross-platform startup and release packaging |

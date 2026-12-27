@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, delimiter } from 'node:path'
 import { Capture } from '../capture.js'
 import { digest } from '../files.js'
+import { HttpError } from '../http.js'
 import type { Arguments, ToolContext, ToolResult } from '../types.js'
 import { display, integer, location, text } from './files.js'
 
@@ -54,7 +56,47 @@ const windowsCommand = [
   'wait "$!"',
 ].join('\n')
 
+const maxFileBytes = 10 * 1024 * 1024
+
 export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResult> {
+  const { fileIds } = args
+  if (fileIds === undefined) return runCommand(args, ctx)
+  if (
+    !Array.isArray(fileIds) || !fileIds.length || fileIds.length > 4 ||
+    fileIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) ||
+    new Set(fileIds).size !== fileIds.length
+  ) return { status: 'FAILED', content: 'Expected 1–4 distinct attachment IDs in fileIds' }
+  if (!ctx.attachments) return { status: 'FAILED', content: 'Attachments are unavailable' }
+
+  let directory: string | undefined
+  try {
+    let index = 1
+    try {
+      directory = await mkdtemp(join(ctx.attachments.home, '.attachments-'))
+      let remaining = 20 * 1024 * 1024
+      for (const id of fileIds) {
+        ctx.signal.throwIfAborted()
+        const limit = Math.min(remaining, maxFileBytes)
+        if (!limit) throw new RangeError()
+        const bytes = await ctx.attachments.download(id, limit)
+        if (!bytes.length) throw new Error('Empty attachment')
+        if (bytes.length > limit) throw new RangeError()
+        await writeFile(join(directory, String(index)), bytes, { flag: 'wx', mode: 0o600, signal: ctx.signal })
+        remaining -= bytes.length
+        index++
+      }
+    } catch (error) {
+      const detail = error instanceof HttpError ? ' (HTTP ' + error.status + ')' :
+        error instanceof RangeError ? ' (maximum 10 MiB each, 20 MiB combined)' : ''
+      return { status: 'FAILED', content: 'Could not prepare attachment ' + index + detail }
+    }
+    return await runCommand(args, ctx, directory)
+  } finally {
+    if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+async function runCommand(args: Arguments, ctx: ToolContext, attachments?: string): Promise<ToolResult> {
   ctx.signal.throwIfAborted()
   const command = text(args, 'command'),
     cwd = location(ctx, text({ cwd: '.', ...args }, 'cwd'))
@@ -77,6 +119,7 @@ export async function bash(args: Arguments, ctx: ToolContext): Promise<ToolResul
         // The packaged desktop app can run Skill scripts without a system Node installation.
         JAGENT_NODE: process.execPath.replaceAll('\\', '/'),
         JAGENT_SKILLS_DIR: ctx.skillsDirectory?.replaceAll('\\', '/'),
+        JAGENT_ATTACHMENTS_DIR: attachments?.replaceAll('\\', '/'),
         PLAYWRIGHT_CLI_SESSION: 'ja-' + digest(ctx.sessionId).slice(0, 20),
       },
     },

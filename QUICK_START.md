@@ -47,7 +47,7 @@ Expect a file path and one open item, “Write release notes”. Check the tool 
 ## Use a remote Harness
 
 1. **Harness host.** Export the model variables above. Extract the [release archive](https://github.com/differentialmanifold/jagent-harness/releases) for your OS and CPU. From a persistent working directory, run `./jagent-server` (`jagent-server.exe` on Windows). Verify it with `./jagent-server status` on that host. It listens on `127.0.0.1:18181` by default. Registration is open by default. [Review who can use your model](server/README.md#storage-and-credentials) before exposing the server. Use a tunnel or a [reverse proxy](docs/guides/access.md#remote-harness-and-frontend-local-runner) for remote access.
-2. **Client.** Enter the reachable Harness URL in Desktop or [host the matching web Console](console/README.md#build-and-host). Select **Create account** to register directly. [Existing accounts](docs/guides/access.md#sign-in-on-another-client) can use a password or another signed-in client.
+2. **Client.** Enter the reachable Harness URL in Desktop or [host the matching web Console](console/README.md#build-and-host). Select **Create account** to register directly. [Existing accounts](docs/guides/access.md#sign-in-on-another-client) can use a password or another signed-in client. On iPhone, [scan a QR code](mobile/README.md#scan-a-qr-code) from the signed-in Console to connect and sign in.
 3. **Execution machine.** Signing in to Desktop allows the Harness to read and edit local files and run commands while the app is open. To connect a computer without Desktop, run the [CLI](sdk/node/README.md#install-and-connect) in an interactive terminal.
 
    ```sh

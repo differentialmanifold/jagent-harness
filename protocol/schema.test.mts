@@ -14,6 +14,33 @@ for(const [file,type] of Object.entries(cases)) test(file,()=>{
  const validate=validator(`protocol#/definitions/${type}`)
  assert.ok(validate(JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`,import.meta.url),'utf8'))),JSON.stringify(validate.errors))
 })
+test('the personal chat view includes replies while hiding callback inputs', () => {
+ const validate = validator('protocol#/definitions/PersonalChatPage')
+ const page = JSON.parse(readFileSync(new URL('./fixtures/personal-chat.json', import.meta.url), 'utf8'))
+ assert.ok(validate(page), JSON.stringify(validate.errors))
+ for (const extra of [{text: 'internal'}, {files: page.messages[0].files}, {images: page.messages[1].answerImages}, {replyTo: {}}])
+  assert.equal(validate({ ...page, messages: [{ ...page.messages[1], ...extra }] }), false)
+})
+test('live chat events only expose text deltas and lifecycle markers', () => {
+ const validate = validator('protocol#/definitions/ChatEvent')
+ const update = JSON.parse(readFileSync(new URL('./fixtures/chat-event.json', import.meta.url), 'utf8'))
+ assert.ok(validate(update))
+ assert.ok(validate({runId: 'run_123', type: 'model_retry'}))
+ for (const type of ['message_reasoning_update', 'tool_execution_start', 'message_end'])
+  assert.equal(validate({ ...update, type }), false)
+ assert.equal(validate({ ...update, payload: {delta: 'ok', message: {}} }), false)
+})
+test('uploads accept data or a session file ID and stored files omit bytes', () => {
+ const valid = validator('protocol#/definitions/UserMessage')
+ const upload = {name: 'notes.txt', mediaType: 'text/plain', url: 'data:text/plain;base64,QQ=='}
+ const ref = {id: 'a'.repeat(64)}
+ assert.ok(valid({role: 'user', files: [upload, ref]}))
+ for (const files of [[], [{...upload, url: 'https://example.test'}], [ref, ref, ref, ref, ref], [{...upload, ...ref}]])
+  assert.equal(valid({role: 'user', files}), false)
+ const stored = validator('protocol#/definitions/FileAttachment')
+ assert.ok(stored({...ref, name: upload.name, mediaType: upload.mediaType, size: 1}))
+ assert.equal(stored({...ref, ...upload, size: 1}), false)
+})
 test('mixed roles are rejected',()=>{
  const validate=validator('protocol#/definitions/ChatRequest')
  assert.equal(validate({sessionId:'s',messages:[{role:'user',content:'hi'},{role:'tool',toolCallId:'c',status:'SUCCEEDED',content:'ok'}]}),false)
@@ -65,6 +92,28 @@ test('runner build metadata is optional and supports mixed versions',()=>{
  assert.ok(validate(runner),JSON.stringify(validate.errors))
  runner.version='x'.repeat(129)
  assert.equal(validate(runner),false)
+})
+
+test('login pairing accepts known clients without a Runner descriptor', () => {
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ const validate = ajv.compile(api.paths['/pairings/start'].post.requestBody.content['application/json'].schema)
+ for (const name of ['Web browser', 'JAgent Desktop', 'JAgent iOS'])
+  assert.ok(validate({ purpose: 'LOGIN', name }), name)
+ assert.equal(validate({ purpose: 'LOGIN', name: 'Unknown client' }), false)
+ assert.equal(validate({ purpose: 'DEVICE', name: 'JAgent iOS' }), false)
+})
+
+test('phone QR carries an origin and a single-use login claim', () => {
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ for (const path of ['/pairings/phone', '/pairings/phone/cancel'])
+  assert.deepEqual(api.paths[path].post.security, [{ browserSession: [] }])
+ const valid = validator('protocol#/definitions/PhoneLoginQR')
+ const qr = JSON.parse(readFileSync(new URL('./fixtures/phone-login.json', import.meta.url), 'utf8'))
+ assert.ok(valid(qr))
+ for (const origin of ['http://example.com', 'https://example.com/path', 'https://user@example.com'])
+  assert.ok(!valid({ ...qr, origin }))
+ assert.ok(!valid({ ...qr, claim: 'ABCD-2345' }))
+ assert.ok(!valid({ ...qr, type: 'DEVICE' }))
 })
 
 test('only enrolled devices can execute jobs', () => {

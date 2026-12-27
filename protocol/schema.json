@@ -2,6 +2,16 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "JAgent conversation protocol v1",
   "definitions": {
+    "PhoneLoginQR": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "origin", "claim"],
+      "properties": {
+        "type": {"const": "jagent-login"},
+        "origin": {"type": "string", "pattern": "^https://[^/@?#\\s]+$"},
+        "claim": {"type": "string", "pattern": "^jdp_[A-Za-z0-9_-]{43}$"}
+      }
+    },
     "ContactDirectory": {
       "type": "object",
       "required": ["userId", "contacts"],
@@ -32,6 +42,74 @@
           "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
           "createdAt": { "type": "integer" }
         }
+      }
+    },
+    "PersonalChatPage": {
+      "type": "object",
+      "required": ["messages", "nextBefore"],
+      "properties": {
+        "nextBefore": { "type": ["string", "null"] },
+        "messages": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "runId", "source", "createdAt", "status", "text", "answer", "error"],
+            "properties": {
+              "id": { "type": "string" },
+              "runId": { "type": "string" },
+              "source": { "type": "string" },
+              "createdAt": { "type": "integer" },
+              "status": { "type": "string" },
+              "text": { "type": "string" },
+              "images": { "type": "array", "items": { "$ref": "#/definitions/Image" } },
+              "files": { "type": "array", "maxItems": 4, "items": { "$ref": "#/definitions/FileAttachment" } },
+              "answer": { "type": "string" },
+              "answerImages": { "type": "array", "items": { "$ref": "#/definitions/Image" } },
+              "error": { "type": "string" }
+            },
+            "if": { "properties": { "source": { "enum": ["USER", "FEISHU"] } } },
+            "else": { "properties": { "text": { "const": "" }, "images": false, "files": false } }
+          }
+        }
+      }
+    },
+    "FileAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "mediaType", "size"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mediaType": { "type": "string", "minLength": 3, "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 1, "maximum": 10485760 }
+      }
+    },
+    "FileInputs": {
+      "type": "array",
+      "maxItems": 4,
+      "description": "Uploads or same-session references. Combined with images, at most four items and 20 MiB decoded.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "mediaType", "url"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+              "mediaType": { "type": "string", "minLength": 3, "maxLength": 255 },
+              "url": { "type": "string", "pattern": "^data:[^;,]+/[^;,]+;base64,[A-Za-z0-9+/]+=*$" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": { "id": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+          },
+          { "$ref": "#/definitions/FileAttachment" }
+        ]
       }
     },
     "Image": {
@@ -81,6 +159,7 @@
             "boolean"
           ]
         },
+        "files": { "$ref": "#/definitions/FileInputs" },
         "images": {
           "type": "array",
           "maxItems": 4,
@@ -89,9 +168,11 @@
           }
         }
       },
-      "required": [
-        "role",
-        "content"
+      "required": ["role"],
+      "anyOf": [
+        { "required": ["content"] },
+        { "required": ["images"], "properties": { "images": { "minItems": 1 } } },
+        { "required": ["files"], "properties": { "files": { "minItems": 1 } } }
       ]
     },
     "ToolMessage": {
@@ -120,6 +201,7 @@
             "boolean"
           ]
         },
+        "files": false,
         "outputFiles": {
           "type": "array",
           "maxItems": 16,
@@ -287,6 +369,24 @@
         "status",
         "toolCalls"
       ]
+    },
+    "ChatEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "type"],
+      "properties": {
+        "runId": { "type": "string" },
+        "type": { "enum": ["agent_start", "message_start", "message_update", "model_retry", "message_end", "agent_end", "agent_error", "agent_stopped"] },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["delta"],
+          "properties": { "delta": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "if": { "properties": { "type": { "const": "message_update" } } },
+      "then": { "required": ["payload"] },
+      "else": { "not": { "required": ["payload"] } }
     },
     "StreamEvent": {
       "type": "object",

@@ -11,11 +11,11 @@
       @load-earlier="loadEarlier"
       v-model:draft="chat.draft"
       v-model:model-id="chat.modelId"
-      :draft-images="chat.draftImages"
-      :adding-images="chat.addingImages"
-      :image-error="chat.imageError"
-      @add-images="files => addDraftImages(chat, files)"
-      @remove-image="id => removeDraftImage(chat, id)"
+      :draft-attachments="chat.draftAttachments"
+      :adding-attachments="chat.addingAttachments"
+      :attachment-error="chat.attachmentError"
+      @add-attachments="files => addAttachments(chat, files)"
+      @remove-attachment="index => removeAttachment(chat, index)"
       :current-session="session"
       :messages="displayMessages"
       :status-text="chatStatus"
@@ -24,7 +24,6 @@
       :stop-ready="false"
       :allow-stop="false"
       :allow-queue="true"
-      :allow-images="true"
       :show-model-status="false"
       :composer-rows="2"
       :read-only="readOnly"
@@ -65,10 +64,10 @@ import { createSessionObserver } from '../chat/observer.ts'
 import { createSessionRuntimeState } from '../chat/session.ts'
 import { archivedMessages } from '../chat/events.ts'
 import { cancelDeltaFlush } from '../chat/messages.ts'
-import { addDraftImages, removeDraftImage } from '../chat/attachments.ts'
+import { addAttachments, removeAttachment } from '../chat/attachments.ts'
 import { personalConversation } from '../utils/personalConversation.ts'
 import { personalChatMessages, mergeTimeline } from '../utils/personalMessages.ts'
-import { toImageRequest } from '../utils/images.ts'
+import { attachmentRequest } from '../utils/attachments.ts'
 import ChatPanel from './ChatPanel.vue'
 
 const props = defineProps<{
@@ -159,17 +158,17 @@ async function loadEarlier() {
 }
 
 async function send() {
-  if (!id || !props.agent.enabled || readOnly.value || props.busy || chat.addingImages) return
-  if (!chat.draft.trim() && !chat.draftImages.length) return
+  if (!id || !props.agent.enabled || readOnly.value || props.busy || chat.addingAttachments) return
+  if (!chat.draft.trim() && !chat.draftAttachments.length) return
   await props.action(async () => {
     const text = chat.draft
-    const images = chat.draftImages.slice()
+    const attachments = chat.draftAttachments.slice()
     await request(path, { method: 'POST', body: JSON.stringify({
-      text, modelId: chat.modelId || null, images: toImageRequest(images), messageId: clientId()
+      text, modelId: chat.modelId || null, ...attachmentRequest(attachments), messageId: clientId()
     }) })
     if (chat.draft === text) chat.draft = ''
-    chat.draftImages = chat.draftImages.filter(image => !images.includes(image))
-    chat.imageError = ''
+    chat.draftAttachments = chat.draftAttachments.filter(item => !attachments.includes(item))
+    chat.attachmentError = ''
     await refresh()
   })
 }

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md) · [Quick start](QUICK_START.md) · [Documentation](docs/README.md)
 
-Give **JAgent** a goal in the web Console, JAgent Desktop or [Feishu](docs/guides/feishu.md). This personal Agent can remember earlier work, open a Project on the computer with your files, check the result and report back in the same chat.
+Give **JAgent** a goal in the web Console, JAgent Desktop, the [iOS app](mobile/README.md) or [Feishu](docs/guides/feishu.md). This personal Agent can remember earlier work, open a Project on the computer with your files, check the result and report back in the same chat.
 
 ## Try it locally
 
@@ -26,7 +26,8 @@ flowchart TB
     subgraph Clients
         Desktop["Desktop app"]
         Web["Web Console"]
-        IOS["iOS app · planned"]
+        IOS["iOS app"]
+        Android["Android app · planned"]
     end
     subgraph Harness
         User["User account"]
@@ -42,24 +43,22 @@ flowchart TB
         Mac["MacBook<br/>Desktop Runner"]
         Linux["Linux server<br/>Desktop Runner"]
         Robot["Home robot<br/>Robot Runner<br/>(planned)"]
-        Phone["iPhone<br/>Mobile Runner<br/>(planned)"]
     end
     Desktop --> User
     Web --> User
-    IOS -.-> User
+    IOS --> User
+    Android -.-> User
     Registry --- Mac
     Registry --- Linux
     Registry -.- Robot
-    Registry -.- Phone
     Desktop -. embeds .-> Mac
-    IOS -. embeds .-> Phone
 ```
 
 **One personal point of contact.** Chat opens with JAgent. It can create and reuse other Agents in your account, adjust its own settings and review results. [Contacts](docs/guides/agents.md#contacts) lets two accounts exchange text by mutual consent.
 
-**Desktop has two roles.** It opens the Console and starts its embedded Desktop Runner when you sign in. A web sign-in opens the Console without enrolling the computer. The Linux CLI runs the same Runner without a graphical interface. Mobile and robot Runners are planned.
+**Clients and Runners.** The web Console and iOS app let you chat without enrolling the computer or phone as a device. Desktop opens the Console and starts its embedded Desktop Runner when you sign in. The Linux CLI runs the same Runner without a graphical interface.
 
-**Where does a command run?** You can ask JAgent from your MacBook to test a repository on Linux. The Harness runs JAgent and manages conversations. JAgent opens a Project on the Linux device. Its Runner connects to the Harness, executes the selected tools there and returns the results. You can follow the results on your MacBook.
+**Where does a command run?** From your iPhone, ask JAgent to test a repository on your Linux server. The Harness runs JAgent and manages the conversation. JAgent opens a Project on the Linux device. Its Runner executes the tests and returns the results to the Harness. You can read JAgent’s reply on your phone.
 
 For multiple Harness replicas behind a load balancer, see [Horizontal scaling](server/README.md#horizontal-scaling).
 

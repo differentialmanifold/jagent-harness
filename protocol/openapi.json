@@ -73,6 +73,105 @@
     }
   },
   "paths": {
+    "/sessions/{sessionId}/files/{id}": {
+      "get": {
+        "operationId": "downloadChatFile",
+        "summary": "Download an attachment in an owned conversation",
+        "parameters": [
+          {"name": "sessionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Original file bytes as an attachment", "content": {"application/octet-stream": {}}},
+          "404": {"description": "File unavailable in this session"}
+        }
+      }
+    },
+    "/device/runs/{run}/files/{id}": {
+      "get": {
+        "operationId": "downloadRunFile",
+        "summary": "Fetch a file selected for a pending bash call on this device",
+        "security": [{"device": []}],
+        "parameters": [
+          {"name": "run", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Original file bytes", "content": {"application/octet-stream": {}}},
+          "404": {"description": "File unavailable or outside the claimed command"}
+        }
+      }
+    },
+    "/personal/agents/{agent}/conversations/{session}": {
+      "post": {
+        "operationId": "sendPersonalMessage",
+        "summary": "Queue text, images or files in a personal conversation",
+        "security": [{"browserSession": []}, {"bearer": []}, {"agentToken": []}],
+        "parameters": [
+          {"name": "agent", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "session", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "messageId": {"type": "string"},
+              "modelId": {"type": "string"},
+              "text": {"type": "string"},
+              "images": {"type": "array", "maxItems": 4, "items": {"$ref": "schema.json#/definitions/Image"}},
+              "files": {"$ref": "schema.json#/definitions/FileInputs"}
+            },
+            "anyOf": [
+              {"required": ["text"], "properties": {"text": {"minLength": 1}}},
+              {"required": ["images"], "properties": {"images": {"minItems": 1}}},
+              {"required": ["files"], "properties": {"files": {"minItems": 1}}}
+            ]
+          }}}
+        },
+        "responses": {
+          "200": {"description": "Receipt with the stored file metadata"},
+          "400": {"description": "Invalid input or attachment"},
+          "409": {"description": "Message ID conflict or paused Agent"}
+        }
+      },
+      "get": {
+        "operationId": "getPersonalInbox",
+        "summary": "Read a page of a personal conversation",
+        "parameters": [
+          {"name": "agent", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "session", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "view", "in": "query", "schema": {"const": "chat"}, "description": "Use chat to omit internal inputs and include reply images. Omit for the full inbox."},
+          {"name": "before", "in": "query", "schema": {"type": "string"}, "description": "The previous page's nextBefore receipt ID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest 40 matching receipts, oldest first. The chat view returns PersonalChatPage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {"$ref": "schema.json#/definitions/PersonalChatPage"},
+                    {
+                      "type": "object",
+                      "description": "Full inbox",
+                      "required": ["messages", "nextBefore"],
+                      "properties": {
+                        "messages": {"type": "array", "items": {"type": "object", "required": ["id", "agentId", "sessionId", "status"]}},
+                        "nextBefore": {"type": ["string", "null"]}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {"description": "Unknown message cursor"},
+          "401": {"description": "Sign-in required"},
+          "404": {"description": "Conversation unavailable"}
+        }
+      }
+    },
     "/chat": {
       "post": {
         "operationId": "chat",
@@ -206,11 +305,12 @@
         "summary": "Replay session history and follow updates across runs",
         "parameters": [
           { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "recent", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "Limit the initial snapshot to the latest 40 events." }
+          { "name": "recent", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "Limit the initial snapshot to the latest 40 events." },
+          { "name": "view", "in": "query", "schema": { "type": "string", "enum": ["chat"] }, "description": "Send an empty snapshot when subscribed, then live ChatEvent records only. Ignores recent. Refresh the conversation page on snapshot and on each terminal event." }
         ],
         "responses": {
           "200": {
-            "description": "A snapshot containing session and events, then individual event records. A missing session emits session_missing and closes. A context_usage payload includes the model and context window when available.",
+            "description": "By default, a snapshot containing session and events, then individual event records. A context_usage payload includes the model and context window when available. With view=chat, the snapshot is {} and each event follows schema.json#/definitions/ChatEvent. A missing session emits session_missing and closes in either mode.",
             "content": { "text/event-stream": { "schema": { "type": "string" } } }
           }
         }
@@ -308,16 +408,19 @@
                   "content": {
                     "type": "string"
                   },
+                  "files": {"$ref": "schema.json#/definitions/FileInputs"},
                   "images": {
                     "type": "array",
+                    "maxItems": 4,
                     "items": {
                       "$ref": "schema.json#/definitions/Image"
                     }
                   }
                 },
-                "required": [
-                  "inputId",
-                  "content"
+                "anyOf": [
+                  {"required": ["content"], "properties": {"content": {"minLength": 1}}},
+                  {"required": ["images"], "properties": {"images": {"minItems": 1}}},
+                  {"required": ["files"], "properties": {"files": {"minItems": 1}}}
                 ]
               }
             }
@@ -1923,6 +2026,46 @@
         }
       }
     },
+    "/pairings/phone": {
+      "post": {
+        "summary": "Issue a private, single-use iPhone sign-in QR claim over HTTPS",
+        "description": "Replaces any previous phone QR for this session. Expires after 60 seconds or when the issuing session ends. Encode the claim and the public HTTPS origin as a PhoneLoginQR locally.",
+        "security": [{"browserSession": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object", "required": ["userId"], "properties": {"userId": {"type": "string"}}
+          }}}
+        },
+        "responses": {
+          "200": {
+            "description": "Approved LOGIN claim and expiry in Unix milliseconds",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["claim", "expiresAt"],
+              "properties": {"claim": {"type": "string"}, "expiresAt": {"type": "integer", "format": "int64"}}
+            }}}
+          },
+          "400": {"description": "Invalid request or HTTPS required"},
+          "401": {"description": "A matching browser session is required"}
+        }
+      }
+    },
+    "/pairings/phone/cancel": {
+      "post": {
+        "summary": "Invalidate an unused iPhone QR issued by this session",
+        "security": [{"browserSession": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object", "required": ["claim"], "properties": {"claim": {"type": "string"}}
+          }}}
+        },
+        "responses": {
+          "200": {"description": "Cancelled or no longer valid for this session"},
+          "401": {"description": "Sign-in required"}
+        }
+      }
+    },
     "/pairings/start": {
       "post": {
         "summary": "Create a five-minute pairing request",
@@ -1950,7 +2093,8 @@
                       "name": {
                         "enum": [
                           "Web browser",
-                          "JAgent Desktop"
+                          "JAgent Desktop",
+                          "JAgent iOS"
                         ]
                       }
                     },

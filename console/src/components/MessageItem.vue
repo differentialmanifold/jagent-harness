@@ -46,7 +46,7 @@
             message.thinking &&
             !message.content &&
             !message.reasoningContent &&
-            !messageImages.length
+            !messageImages.length && !message.files?.length
           "
           class="assistant-thinking"
           aria-live="polite"
@@ -74,6 +74,14 @@
             preview-teleported
             hide-on-click-modal
             referrerpolicy="no-referrer"
+          />
+        </div>
+        <div v-if="message.files?.length" class="message-files">
+          <FileChip
+            v-for="(file, index) in message.files"
+            :key="index"
+            :file="file"
+            :session-id="sessionId || message.sessionId"
           />
         </div>
         <div v-if="message.reasoningContent" class="message-reasoning">
@@ -108,14 +116,16 @@
 import { computed } from "vue";
 import { ElImage } from "element-plus";
 import { Loading } from "@element-plus/icons-vue";
+import FileChip from "./FileChip.vue";
 import ToolMessage from "./ToolMessage.vue";
 import MarkdownContent from "./MarkdownContent.vue";
 import { formatDuration } from "../utils/format.ts";
 import { messageClass } from "../utils/toolDisplay.ts";
-import { isDisplayableImageUrl } from "../utils/images.ts";
+import { isDisplayableImageUrl } from "../utils/attachments.ts";
 
 const props = defineProps({
   message: { type: Object, required: true },
+  sessionId: String,
 });
 
 const messageImages = computed(() =>

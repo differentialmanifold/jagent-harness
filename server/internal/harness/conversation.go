@@ -51,6 +51,9 @@ func recordMessage(ctx context.Context, tx *sql.Tx, owner string, j job, turn st
 		}
 	}
 	msg := obj{"messageId": id, "runId": j.Request.Run, "sessionId": j.Request.Session, "turnId": turn, "role": m.Role, "content": m.Content, "createdAt": stamp(ms)}
+	if len(m.Files) > 0 {
+		msg["files"] = m.Files
+	}
 	if m.Reasoning != "" {
 		msg["reasoningContent"] = m.Reasoning
 	}
@@ -133,7 +136,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 		} else {
 			for _, m := range in {
 				i := slices.IndexFunc(pending, func(p call) bool { return p.ID == m.CallID })
-				if m.Role != "tool" || m.Content == nil || i < 0 || !slices.Contains([]string{"SUCCEEDED", "FAILED", "UNKNOWN"}, m.Status) {
+				if m.Role != "tool" || len(m.Files) > 0 || m.Content == nil || i < 0 || !slices.Contains([]string{"SUCCEEDED", "FAILED", "UNKNOWN"}, m.Status) {
 					return invalid("Invalid or duplicate tool result")
 				}
 				used := pending[i]
@@ -489,7 +492,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 	}
 }
 func recordInput(ctx context.Context, tx *sql.Tx, owner string, j job, turn string, in input) error {
-	msg := contextMessage{Message: model.Message{Role: in.Role, Content: textOf(in.Content), CallID: in.CallID}}
+	msg := contextMessage{Files: in.Files, Message: model.Message{Role: in.Role, Content: textOf(in.Content), CallID: in.CallID}}
 	details := obj{}
 	if len(in.Images) > 0 {
 		if err := validateImages(in.Images); err != nil {

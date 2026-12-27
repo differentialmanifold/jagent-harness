@@ -31,6 +31,14 @@ test('internal runtime context neither becomes a user bubble nor removes the pen
   assert.equal(isRuntimeContextMessage({ metadataJson: 'legacy-invalid-json' }), false)
 })
 
+test('personal file-only messages keep downloadable metadata until the stream arrives', () => {
+  const files = [{ id: 'c'.repeat(64), name: 'report.pdf', size: 2000, mediaType: 'application/pdf' }]
+  const pending = { ...input, text: '', files }
+  assert.deepEqual(personalChatMessages([], [pending])[0].files, files)
+  const saved = { role: 'user', runId: pending.runId, content: '', files }
+  assert.deepEqual(personalChatMessages([saved], [pending]), [saved])
+})
+
 test('peer placeholders preserve their sender and attachments until history arrives', () => {
   const peer = { id: 'peer', runId: 'peer-run', source: 'AGENT', status: 'PENDING', senderId: 'agent_mac', text: 'Check this', images: [{ name: 'result.png', url: 'data:image/png;base64,eA==' }] }
   const pending = pendingPersonalMessages([peer], [], [{ id: 'agent_mac', name: 'Mac developer' }])

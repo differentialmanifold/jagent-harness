@@ -6,9 +6,11 @@
     </p>
     <div v-if="user" class="sessions-actions">
       <el-button type="primary" @click="pairing = true">Pair another client</el-button>
+      <el-button @click="phone = true">Sign in on iPhone</el-button>
       <el-button v-if="user.hasPassword || user.canSetup" @click="editing = true">{{ user.hasPassword ? 'Change password' : 'Set password' }}</el-button>
       <p v-else-if="user.userId !== 'local'">To set a password, sign in using a code approved by your Harness operator.</p>
     </div>
+    <PhoneLoginDialog v-if="phone && user" :user="user" @close="phone = false; load()" />
     <PairingDialog v-if="pairing" purpose="LOGIN" @close="pairing = false" @approved="ElMessage.success('Approved. Confirm the account on the new client.')" />
     <el-dialog v-if="user" v-model="editing" title="Account password" width="min(420px, 94vw)" destroy-on-close>
       <PasswordForm :user="user" @saved="editing = false; load()" />
@@ -34,13 +36,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { accessStatus, type Account } from '../api/access.ts'
 import { errorText, request } from '../api/http.ts'
 import PairingDialog from './PairingDialog.vue'
+import PhoneLoginDialog from './PhoneLoginDialog.vue'
 import PasswordForm from './PasswordForm.vue'
 
 const expiryFormat = new Intl.DateTimeFormat(undefined, {
   year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'
 })
 const sessions = ref<Metadata[]>([]), loading = ref(false), revoking = ref(''), error = ref('')
-const pairing = ref(false), editing = ref(false), user = ref<Account>()
+const pairing = ref(false), phone = ref(false), editing = ref(false), user = ref<Account>()
 async function load() {
   loading.value = true
   error.value = ''

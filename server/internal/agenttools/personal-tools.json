@@ -59,7 +59,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "description": "Image reference from this conversation."
+            "description": "Image reference or file ID from this conversation. The attach_images action accepts only image references."
           }
         },
         "text": {
@@ -230,7 +230,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "description": "Image reference from this conversation."
+            "description": "Image reference or file ID from this conversation."
           }
         },
         "requiresVision": {

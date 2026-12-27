@@ -6,7 +6,7 @@
         <MessageItem v-for="message in entry.process" :key="message.messageId" :message="message" />
       </div>
     </details>
-    <MessageItem v-if="entry.message.content || entry.message.images?.length" :message="entry.message" />
+    <MessageItem v-if="entry.message.content || entry.message.images?.length || entry.message.files?.length" :message="entry.message" />
   </div>
 </template>
 

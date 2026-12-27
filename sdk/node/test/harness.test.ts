@@ -39,12 +39,15 @@ test(
     let delegatedReviews = 0
     let delegatedSkillsSeen = false
     let executedScript = false
+    const attachment = Buffer.from([0, 255, 128, 13, 10, 27, 65, 66, 67, 68])
+    const preview = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const b of req) chunks.push(b)
       const { messages, tools = [] }: { messages: WireRow[]; tools?: { function: { name: string } }[] } =
         JSON.parse(Buffer.concat(chunks).toString())
       assert.doesNotMatch(JSON.stringify(messages), /SCRIPT-BODY-ONLY/)
+      assert.ok(!JSON.stringify(messages).includes(attachment.toString('base64')))
       const last = messages.at(-1)!,
         slow = JSON.stringify(last.content).includes('slow run')
       const device = messages.some((m) => m.role === 'user' && m.content === 'device clock')
@@ -80,6 +83,16 @@ test(
               ],
             }
       let reply: WireRow = message
+      if (last.role === 'user' && Array.isArray(last.content) && JSON.stringify(last.content).includes('upload.bin')) {
+        assert.ok(last.content.some(part => part.type === 'image_url' && part.image_url.url === preview))
+        const text = last.content.map(part => part.text).join('')
+        const id = text.match(/"id":"([a-f0-9]{64})"/)?.[1]
+        assert.ok(id, text)
+        reply = toolCall('copy_attachment', 'bash', {
+          fileIds: [id],
+          command: 'cp "$JAGENT_ATTACHMENTS_DIR/1" copied.bin && echo copied',
+        })
+      }
       if (messages.some(m => m.content === 'recover a tool batch')) {
         if (last.role === 'user') {
           reply = toolCall('rejected', 'write', { path: 'rejected.txt', content: 'must not run' })
@@ -471,6 +484,22 @@ test(
     )
     const ctx = await api('agent/context', { sessionId: sessions[0].sessionId })
     assert.deepEqual(ctx.skills, [], 'ordinary coding sessions have no implicit browser Skills')
+    const uploads = await api('sessions', { title: 'Uploads', deviceId: runner.deviceId, workspacePath: dir })
+    const copied = await api('chat', {
+      sessionId: uploads.sessionId,
+      messages: [{
+        role: 'user', content: 'Copy the binary attachment alongside this image',
+        images: [{ name: 'pixel.png', mediaType: 'image/png', url: preview }],
+        files: [{
+          name: 'upload.bin', mediaType: 'application/octet-stream',
+          url: 'data:application/octet-stream;base64,' + attachment.toString('base64'),
+        }],
+      }],
+    })
+    assert.match(copied.answer, /"stdout":"copied/)
+    assert.deepEqual(await readFile(join(dir, 'copied.bin')), attachment)
+    const journal = resolve(environment.sourceWorkspace, '../..')
+    assert.deepEqual((await readdir(journal)).filter(name => name.startsWith('.attachments-')), [])
     await writeFile(join(dir, 'example.txt'), 'verified local tool')
     const correctionSession = await api('sessions', { title: 'Correction', deviceId: runner.deviceId, workspacePath: dir })
     const corrected = await api('chat', {
@@ -525,7 +554,6 @@ test(
       return inbox.messages.some((row: WireRow) => row.source === 'PROJECT' && row.answer.includes('Confirmed the delegated Runner'))
     })
     assert.ok(executedScript, 'the Runner executed a large Skill script with its relative data file')
-    const journal = resolve(environment.sourceWorkspace, '../..')
     assert.deepEqual((await readdir(journal)).filter(name => name.startsWith('.skills-')), [])
     assert.ok(delegatedSkillsSeen, 'the delegated Project received the requested Skills')
     await until(() => delegatedReviews === 1)

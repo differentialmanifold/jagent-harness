@@ -1,13 +1,82 @@
 package harness
 
 import (
+	"bufio"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
+
+func TestChatStreamStartsLiveAndOnlySendsTextAndLifecycle(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ss, err := f.s.newProjectSession(ctx, "local", "", sessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit := func(run string, kinds ...string) {
+		t.Helper()
+		j := job{Request: submission{Session: ss.ID, Run: run}}
+		for _, kind := range kinds {
+			payload := obj{"delta": "你好", "message": "private", "images": []string{"large"}}
+			if err := f.s.event(ctx, "local", j, "turn", kind, payload); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	open := func(query string) *bufio.Scanner {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "GET", f.server.URL+"/api/v1/sessions/"+ss.ID+"/events?"+query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		res, err := f.server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return bufio.NewScanner(res.Body)
+	}
+	read := func(stream *bufio.Scanner, name string) string {
+		t.Helper()
+		if !stream.Scan() || stream.Text() != "event: "+name || !stream.Scan() {
+			t.Fatalf("expected event %q, got %q (%v)", name, stream.Text(), stream.Err())
+		}
+		data, ok := strings.CutPrefix(stream.Text(), "data: ")
+		if !ok || !stream.Scan() || stream.Text() != "" {
+			t.Fatalf("invalid event %q (%v)", name, stream.Err())
+		}
+		return data
+	}
+	emit("old", "message_update", "agent_end")
+	stream := open("view=chat&recent=true")
+	if marker := read(stream, "snapshot"); marker != "{}" {
+		t.Fatal(marker)
+	}
+	emit("new", "agent_start", "message_start", "message_reasoning_update", "message_update", "model_retry",
+		"tool_execution_start", "tool_execution_end", "message_end", "agent_end", "agent_error", "agent_stopped")
+	for _, kind := range []string{"agent_start", "message_start", "message_update", "model_retry", "message_end", "agent_end", "agent_error", "agent_stopped"} {
+		want := obj{"runId": "new", "type": kind}
+		if kind == "message_update" {
+			want["payload"] = obj{"delta": "你好"}
+		}
+		if got := read(stream, "event"); got != jsonString(want) {
+			t.Fatalf("want %s, got %s", jsonString(want), got)
+		}
+	}
+	ordinary := read(open("recent=true"), "snapshot")
+	if !strings.Contains(ordinary, "private") || !strings.Contains(ordinary, "message_reasoning_update") {
+		t.Fatal(ordinary)
+	}
+}
 
 func TestNotificationsCoalesceAndReleaseIdleKeys(t *testing.T) {
 	s := &Server{}

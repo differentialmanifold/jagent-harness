@@ -159,7 +159,7 @@ function endRun(state: SessionState) {
   cancelRuntimeInputSubmission(state)
   const pending = state.pendingInputs.splice(0)
   if (pending.length) {
-    restoreDraft(state, pending.map(item => item.content).filter(Boolean).join('\n\n'), pending.flatMap(item => item.images))
+    restoreDraft(state, pending.map(item => item.content).filter(Boolean).join('\n\n'), pending.flatMap(item => item.attachments))
   }
   resetTransientRunState(state)
   state.pendingUserMessageId = null

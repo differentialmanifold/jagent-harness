@@ -4,28 +4,31 @@
 
 A login gives you access to an account. A [device](../../README.md#architecture) runs tools for that account. You can chat without a device.
 
+On an iPhone, [connect the iOS app to your Harness](../../mobile/README.md). Scan the QR code from a signed-in Console, use a password or enter a pairing code. You can also register if the server allows it. The app uses your existing JAgent and leaves tool execution to the Harness and connected computers.
+
 ## First access without a desktop Runner
 
 1. Open the web Console or enter your Harness address in Desktop. Choose **Create account**.
 2. Choose a username of 3–48 letters (a–z), digits, dots, hyphens or underscores. Start with a letter or digit. Names are case-insensitive. `local` and the prefix `user_` are reserved.
 3. Enter and confirm a password of 15–256 characters. Choose **Create account** to sign in immediately. No approval code or access to the server host is required.
 
-Each account has its own JAgent. Web registration leaves the account without a device. [Desktop](../../desktop/README.md#sign-in-and-use-local-tools) automatically connects this computer. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
+Each account has its own JAgent. Web and iOS registration leave the account without a device. [Desktop](../../desktop/README.md#sign-in-and-use-local-tools) automatically connects this computer. If **Create account** is hidden, the operator has disabled registration. Sign in to an existing account or ask the operator to create one.
 
 ### When to use pairing
 
 | Goal | Where to get a code | Where to approve it |
 | --- | --- | --- |
-| Use the built-in `local` account or an operator-created account without a password | **Sign in with pairing** in the web Console or Desktop | [Developer sign-in](../../QUICK_START.md#developer-sign-in) on the Harness host. Add `--user alice` for a named account |
-| Sign in on another client without entering a password | **Sign in with pairing** on the new client | Signed-in client, **Settings → Login Sessions → Pair another client** |
-| Connect an external assistant | Ask the assistant to pair using the JAgent Skill | Signed-in client, **Settings → Advanced → External agents → Pair assistant** |
-| Run tools from the CLI | Terminal running `jagent runner` | Signed-in client, **Settings → My Devices → Add device** |
+| [Sign in on iPhone without typing an address](../../mobile/README.md#scan-a-qr-code) | Signed-in web or Desktop Console, **Settings → Login Sessions → Sign in on iPhone** | In the iPhone app, tap **Scan QR code**, verify the server and account, then tap **Continue** |
+| Use the built-in `local` account or an operator-created account without a password | **Sign in with pairing** on the web, Desktop or iOS | [Developer sign-in](../../QUICK_START.md#developer-sign-in) on the Harness host. Add `--user alice` for a named account |
+| Sign in on another client without entering a password | **Sign in with pairing** on the new client | Console, **Settings → Login Sessions → Pair another client** |
+| Connect an external assistant | Ask the assistant to pair using the JAgent Skill | Console, **Settings → Advanced → External agents → Pair assistant** |
+| Run tools from the CLI | Terminal running `jagent runner` | Console, **Settings → My Devices → Add device** |
 
-Confirming a paired sign-in opens the Console or continues Desktop setup directly. There is no registration or password prompt. A server-approved session can optionally add a password in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
+Confirming a paired sign-in skips registration and password entry. In a server-approved Console session, you can add a password in **Settings → Login Sessions**. Choosing a username for `local` keeps the same account ID. The local web launcher enrolls its device for that account using `data/go-user.env`. Keep this credential on the Harness host.
 
 ## Sign in on another client
 
-Enter your username and password, or choose **Sign in with pairing**. On a signed-in client, open **Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
+Enter your username and password, or choose **Sign in with pairing**. In a signed-in web or Desktop Console, open **Settings → Login Sessions → Pair another client**, enter the new client's code, review the request and approve it. Confirm the account on the new client. The new session belongs to the approving account. Keep the approving session signed in until pairing finishes.
 
 Only approve requests you initiated. Anyone who gets a login can use your account, including its connected devices. Each login lasts up to 30 days. Use **Login Sessions** to revoke individual sessions or change your password. Setting or changing a password signs out all other sessions and revokes external agent tokens.
 

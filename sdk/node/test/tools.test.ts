@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtemp, rm, readFile, writeFile, mkdir, link, realpath, chmod } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, readdir, writeFile, mkdir, link, realpath, chmod } from 'node:fs/promises'
 import { codingEnvironment, LocalWorkspaces } from '../dist/index.js'
 import { outputDirectory } from '../dist/capture.js'
 import { posixLoginShell } from '../dist/coding/bash.js'
@@ -165,6 +165,58 @@ test('bash exposes isolated browser session, errors, timeout and cancellation', 
   const timeout = await call('bash', { command: 'sleep 15', timeoutSeconds: 1 })
   assert.equal(timeout.status, 'UNKNOWN')
   assert.equal(timeout.content.timedOut, true)
+})
+
+test('bash stages only requested attachments, in order and only for one command', async (t) => {
+  const { call, ctx, workspace } = await fixture(t)
+  const home = await mkdtemp(join(tmpdir(), 'jagent-home-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const fileIds = ['b'.repeat(64), 'a'.repeat(64)]
+  const downloads: string[] = []
+  ctx.attachments = {
+    home,
+    async download(id) {
+      downloads.push(id)
+      return id === fileIds[0] ? Buffer.from([0, 128, 255]) : Buffer.from('second')
+    },
+  }
+  const result = await call('bash', {
+    fileIds,
+    command: 'cp "$JAGENT_ATTACHMENTS_DIR/1" output && cat "$JAGENT_ATTACHMENTS_DIR/2"',
+  })
+  assert.equal(result.status, 'SUCCEEDED')
+  assert.deepEqual(await readFile(join(workspace, 'output')), Buffer.from([0, 128, 255]))
+  assert.equal(result.content.stdout.trim(), 'second')
+  assert.deepEqual(downloads, fileIds)
+  assert.deepEqual(await readdir(home), [])
+  assert.equal((await call('bash', { command: 'test -z "$JAGENT_ATTACHMENTS_DIR"' })).status, 'SUCCEEDED')
+  assert.deepEqual(downloads, fileIds)
+  assert.equal((await call('bash', { fileIds, command: 'exit 1' })).status, 'FAILED')
+  assert.deepEqual(await readdir(home), [])
+})
+
+test('bash rejects invalid, inaccessible or oversized attachments before starting the command', async (t) => {
+  const { call, ctx, workspace } = await fixture(t)
+  const [a, b, c, d, e] = [...'abcde'].map(letter => letter.repeat(64))
+  const run = (fileIds: unknown) => call('bash', { fileIds, command: 'touch started' })
+  let downloads = 0
+  ctx.attachments = {
+    home: workspace,
+    async download(id) {
+      downloads++
+      if (id === b) throw new Error('private response')
+      return Buffer.from('ok')
+    },
+  }
+  for (const ids of [null, a, [], [a, a], [a, b, c, d, e], ['../x'], [a.toUpperCase()], [1]]) {
+    assert.equal((await run(ids)).status, 'FAILED')
+  }
+  assert.equal(downloads, 0)
+  assert.deepEqual(await run([a, b]), { status: 'FAILED', content: 'Could not prepare attachment 2' })
+  const full = Buffer.alloc(10 * 1024 * 1024)
+  ctx.attachments.download = async () => full
+  assert.match(String((await run([a, b, c])).content), /20 MiB/)
+  assert.deepEqual(await readdir(workspace), [])
 })
 
 test('large shell outputs preserve both streams as UTF-8 snapshots', async (t) => {
