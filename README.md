@@ -38,6 +38,7 @@ flowchart TB
         Bot --> Internal["Recovery · Review · Dream"]
         Bot <-->|Mutual contacts| Peer["Another account's JAgent"]
         User --> Registry
+        User -. local only .-> Evolution["Evolution · Issues"]
     end
     subgraph Devices
         Mac["MacBook<br/>Desktop Runner"]
@@ -55,6 +56,8 @@ flowchart TB
 ```
 
 **One personal point of contact.** Chat opens with JAgent. It can create and reuse other Agents in your account, adjust its own settings and review results. [Contacts](docs/guides/agents.md#contacts) lets two accounts exchange text by mutual consent.
+
+**Improving JAgent.** The built-in [Evolution agent](docs/guides/evolution.md) investigates reported issues and failed work across accounts by default. Only `local` can manage it, enable proactive reviews and research, or access its issue discussions.
 
 **Clients and Runners.** The web Console and iOS app let you chat without enrolling the computer or phone as a device. Desktop opens the Console and starts its embedded Desktop Runner when you sign in. The Linux CLI runs the same Runner without a graphical interface.
 

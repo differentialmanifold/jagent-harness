@@ -62,6 +62,7 @@ const eligibleReplies = ` FROM harness_problems p
 // but a recurring schedule and open task cards without a check do not.
 const readyForReview = eligibleReplies + `
  AND NOT p.reviewed
+ AND NOT EXISTS (SELECT 1 FROM harness_agent_settings WHERE owner=p.owner AND NOT review)
  AND EXISTS (SELECT 1 FROM harness_agents a WHERE a.owner=c.owner AND a.id=c.agent AND a.enabled)
  AND NOT EXISTS (SELECT 1 FROM harness_inbox i WHERE i.owner=p.owner AND i.session=p.session
    AND i.status IN ('PENDING','RUNNING','WAITING_REPAIR'))

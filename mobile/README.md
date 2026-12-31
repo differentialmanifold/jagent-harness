@@ -25,6 +25,8 @@ The app saves the session in Keychain for that server. To switch accounts, open 
 
 ## Use chat
 
+- Completed replies display [inline and standalone math formulas](../docs/guides/agents.md) on the device.
+
 - Tap **New chat** or open **Chats** to search by title and continue a conversation. Tap **Earlier messages** for more history.
 - Tap **+ → Choose Files** to attach source code, documents, archives or other files. You can also use **Photo Library** or **Take Photo**. Mix up to four attachments per message, up to 10 MiB each and 20 MiB total. You can send them without typing a message.
 - Tap a photo thumbnail to enlarge it. Files selected as PNG, JPEG, GIF or WebP also have previews. Other files show their name and size. Tap **×** to remove an attachment before sending, or tap a sent file to save or share it.

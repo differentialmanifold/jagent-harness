@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JAgent conversation API",
-    "version": "3.3.2",
+    "version": "3.4.0",
     "description": "Conversation and Runner SDK contract. Personal Agent delegation is documented separately in skills/jagent/references/api.md."
   },
   "servers": [
@@ -50,6 +50,11 @@
       }
     },
     "schemas": {
+      "EvolutionAccepted": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": { "ok": { "const": true } }
+      },
       "AgentToken": {
         "type": "object",
         "required": ["id", "name", "createdAt"],
@@ -226,7 +231,7 @@
             "description": "Capacity exhausted"
           }
         },
-        "description": "A model_retry event before completion replaces the current draft without replaying previous tools. See the model-retry fixture in the protocol guide.",
+        "description": "A model_retry event resets the current draft without replaying completed tools. Interrupted responses, output truncation and invalid tool arguments share three response attempts. See the protocol guide for examples.",
         "tags": [
           "Public conversation API"
         ]
@@ -659,7 +664,7 @@
             }
           }
         },
-        "description": "A model_retry event before completion replaces the current draft without replaying previous tools. See the model-retry fixture in the protocol guide.",
+        "description": "A model_retry event resets the current draft without replaying completed tools. Interrupted responses, output truncation and invalid tool arguments share three response attempts. See the protocol guide for examples.",
         "tags": [
           "Internal Runner protocol"
         ],
@@ -1162,6 +1167,69 @@
           }
         } } } },
         "responses": { "200": { "description": "Updated Agent profile" }, "409": { "description": "Already bound to another device" } }
+      }
+    },
+    "/personal/agent-settings": {
+      "get": {
+        "summary": "Read this account's built-in Agent switches",
+        "security": [{ "browserSession": [] }],
+        "responses": { "200": { "description": "Agent settings", "content": {
+          "application/json": { "schema": { "$ref": "schema.json#/definitions/AgentSettings" } }
+        } } }
+      },
+      "post": {
+        "summary": "Enable or disable Review, Dream or context recovery for this account",
+        "security": [{ "browserSession": [] }],
+        "requestBody": { "required": true, "content": {
+          "application/json": { "schema": { "$ref": "schema.json#/definitions/AgentSwitch" } }
+        } },
+        "responses": { "200": { "description": "Updated Agent settings", "content": {
+          "application/json": { "schema": { "$ref": "schema.json#/definitions/AgentSettings" } }
+        } } }
+      }
+    },
+    "/evolution": {
+      "get": {
+        "summary": "Read Evolution settings, retry time, issues, activity and research (local account only)",
+        "security": [{ "browserSession": [] }],
+        "responses": { "200": {
+          "description": "Evolution starts enabled with proactive work off. A future retryAt keeps work queued while the provider is unavailable.",
+          "content": { "application/json": { "schema": { "$ref": "schema.json#/definitions/EvolutionBoard" } } }
+        } }
+      },
+      "post": {
+        "summary": "Configure Evolution, request research or a review, or open an issue (local account only)",
+        "description": "Set enabled to handle reports and failed tasks. Set proactive to also review successful conversations and schedule research. The first investigation pins the local default model. If the model name, endpoint or API key changes, Evolution pauses before the next job uses the model and keeps pending work queued.",
+        "security": [{ "browserSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "schema.json#/definitions/EvolutionAction" }
+        } } },
+        "responses": { "200": {
+          "description": "Action accepted. Model work runs in the background.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EvolutionAccepted" } } }
+        } }
+      }
+    },
+    "/evolution/issues/{id}": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+      "get": {
+        "summary": "Read an Evolution issue and its discussion (local account only)",
+        "security": [{ "browserSession": [] }],
+        "responses": { "200": {
+          "description": "Current issue and discussion entries",
+          "content": { "application/json": { "schema": { "$ref": "schema.json#/definitions/EvolutionThread" } } }
+        } }
+      },
+      "post": {
+        "summary": "Discuss, investigate or change the state of an Evolution issue (local account only)",
+        "security": [{ "browserSession": [] }],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "schema.json#/definitions/EvolutionIssueAction" }
+        } } },
+        "responses": { "200": {
+          "description": "Action accepted. Reload the issue for its latest state.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EvolutionAccepted" } } }
+        } }
       }
     },
     "/contacts": {

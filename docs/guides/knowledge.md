@@ -73,7 +73,7 @@ History search matches literal phrases, including Chinese substrings, without an
 
 ## What happens automatically
 
-With learning enabled, the Harness queues one automatic Review when a conversation is idle and has unreviewed work. It groups work that finishes before the chat becomes idle, even if the last message was a plain follow-up.
+Manage Review and Dream in **Settings → Advanced → Agents**. With Review enabled, the Harness queues one automatic Review when a conversation is idle and has unreviewed work. It groups work that finishes before the chat becomes idle, even if the last message was a plain follow-up.
 
 - **Idle** means no messages are queued, running or waiting for repair, no delegated Agent or Project is still working, and no task has a scheduled check outstanding in that chat. A recurring schedule or an open task without a check does not keep the chat busy. Other chats can keep running.
 - **Unreviewed work** includes results from Projects, Agent delegations, task checks and successful actions such as creating a schedule. Ordinary chat, clarification, context lookups, failed tool calls and memory or Skill maintenance do not trigger Review on their own. Feishu replies require successful delivery.
@@ -84,7 +84,7 @@ Suppose you ask for an export and spend several exchanges clarifying the require
 - **No change** is the default for completed work. Routine commands, successful checks, one-time choices and known information stay in the conversation.
 - **Saved** means Review cited evidence and identified a future decision the lesson would change. It can make one edit for a lasting preference, a recurring constraint or correction that prevents a costly mistake, or a verified, non-obvious method worth reusing. “Export this report as CSV” is a one-time choice. “Always use CSV for our invoices” can justify a wiki preference.
 
-Only **Saved** and **No change** move the history boundary to the reply reviewed. An unresolved task stays in context for the next review without triggering a retry on its own. Review evaluates the goal, outcome and lesson in one model call. It can retry an invalid submission once. Open **Settings → Advanced → Internal chats** to inspect the decision or any failure. **Review latest reply** also works for ordinary chat. To save a preference immediately, ask JAgent to remember it.
+Only **Saved** and **No change** move the history boundary to the reply reviewed. An unresolved task stays in context for the next review without triggering a retry on its own. Review first sees the request, final answer, brief reports and tool names and statuses. It can finish in one model call. If the outcome or a potential lesson needs verification, it can request selected tool excerpts in one follow-up. It can retry an invalid submission once. Open **Settings → Advanced → Internal chats** to inspect the decision or any failure. **Review latest reply** also works for ordinary chat. To save a preference immediately, ask JAgent to remember it.
 
 ## Retrieval and dreaming
 

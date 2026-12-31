@@ -21,6 +21,7 @@ type imageRef struct {
 }
 type input struct {
 	source      string     // Personal inbox source, set by the dispatcher.
+	toolName    string     // Resolved from the pending call, never supplied by a Runner.
 	Role        string     `json:"role"`
 	Content     any        `json:"content"`
 	CallID      string     `json:"toolCallId,omitempty"`
@@ -369,6 +370,9 @@ func (s *Server) finish(ctx context.Context, owner string, j job, res response) 
 	})
 	if err == nil {
 		s.signal(key(owner, "session", j.Request.Session))
+		if j.Agent != "" {
+			s.signal("evolution-work")
+		}
 		if j.Device != "" {
 			s.signal("personal-work")
 		}

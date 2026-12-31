@@ -16,12 +16,16 @@ import (
 
 var errDecisionUnavailable = errors.New("decision is no longer ready")
 
+// Recheck the account switches when claiming a previously selected decision.
+const learningReady = ` AND (i.source<>'KNOWLEDGE_REVIEW' OR ($4 AND NOT EXISTS (SELECT 1 FROM harness_agent_settings WHERE owner=i.owner AND NOT review)))
+ AND (i.source<>'WIKI_DREAM' OR ($4 AND EXISTS (SELECT 1 FROM harness_schedules WHERE owner=i.owner AND agent=i.agent AND id='dream' AND enabled)))`
+
 func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r receipt) error {
 	if err := s.checkInstance(ctx, tx); err != nil {
 		return err
 	}
 	// Order a claim against a concurrent Agent pause. The lock ends before model execution.
-	res, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2 AND enabled", owner, r.Agent)
+	res, err := tx.ExecContext(ctx, "UPDATE harness_agents SET enabled=enabled WHERE owner=$1 AND id=$2 AND (enabled OR $3)", owner, r.Agent, r.Source == evolutionSource)
 	if err != nil {
 		return err
 	}
@@ -32,7 +36,7 @@ func (s *Server) claimDecision(ctx context.Context, tx *sql.Tx, owner string, r 
 	if n == 0 {
 		return errDecisionUnavailable
 	}
-	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2 AND status='PENDING' AND run=$4", owner, r.ID, s.worker, r.Run)
+	res, err = tx.ExecContext(ctx, "UPDATE harness_inbox AS i SET status='RUNNING',worker_id=$3 WHERE owner=$1 AND id=$2 AND status='PENDING' AND run=$5"+learningReady, owner, r.ID, s.worker, learningEnabled(), r.Run)
 	if err != nil {
 		return err
 	}
@@ -64,10 +68,22 @@ func (s *Server) startPersonal() {
 		defer cleanup.Stop()
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
+		evolve, quit := s.listen("evolution-work")
+		defer quit()
+		if err := s.recordEvolutionBuild(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("record Evolution build: %v", err)
+		}
+		checkEvolution := true
 		checkDue := true
 		wake, unsubscribe := s.listen("personal-work")
 		defer unsubscribe()
 		for {
+			if checkEvolution {
+				if err := s.queueEvolution(ctx); err != nil && ctx.Err() == nil {
+					log.Printf("queue Evolution: %v", err)
+				}
+				checkEvolution = false
+			}
 			if err := s.personalTick(ctx, checkDue); err != nil && ctx.Err() == nil {
 				log.Printf("personal worker: %v", err)
 			}
@@ -76,7 +92,10 @@ func (s *Server) startPersonal() {
 				return
 			case <-wake:
 				checkDue = false
+			case <-evolve:
+				checkEvolution, checkDue = true, false
 			case <-cleanup.C:
+				checkEvolution = true
 				checkDue = false
 				for _, table := range []string{"harness_device_requests", "harness_feishu_requests", "harness_login_attempts"} {
 					if _, err := s.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE expires<=$1", now()); err != nil && ctx.Err() == nil {
@@ -104,17 +123,24 @@ func (s *Server) dispatchRuns(ctx context.Context) error {
 	free := s.maxConcurrentRuns - s.activeRuns.Load()
 	limit := max(1, min(dispatchBatchSize, free))
 	// Keep each conversation in order. Merge at most one batch from each
-	// queue, giving chats priority and breaking ties by arrival time.
+	// queue, giving chats priority. Within Evolution, manual work goes first.
 	rows, err := s.db.QueryContext(ctx, `WITH decisions AS (
  SELECT i.owner,i.id,i.created,
    CASE WHEN i.source='CONTEXT_REPAIR' THEN 0 WHEN i.source IN ('USER','FEISHU') THEN 1
-        WHEN i.source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 ELSE 2 END AS priority
+        WHEN i.source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 WHEN i.source='EVOLUTION' THEN 4 ELSE 2 END AS priority
  FROM harness_inbox i
- JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND a.enabled
+ JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent AND (a.enabled OR i.source='EVOLUTION')
  JOIN harness_users u ON u.id=i.owner AND u.active
  WHERE i.status='PENDING' AND ($1 OR i.source='CONTEXT_REPAIR')
+ AND (i.source<>'EVOLUTION' OR (i.owner='local' AND EXISTS (SELECT 1 FROM harness_evolution
+     WHERE enabled AND retry_at<=$3)))
+ `+learningReady+`
  AND NOT EXISTS (SELECT 1 FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status IN ('RUNNING','WAITING_REPAIR'))
- AND i.id=(SELECT x.id FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING' ORDER BY x.created,x.id LIMIT 1)
+ AND i.id=CASE WHEN i.source='EVOLUTION' THEN (
+     SELECT x.id FROM harness_inbox x JOIN harness_evolution_entries e ON e.id=x.id
+     WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING'
+     ORDER BY (e.author='Harness'),x.created,x.id LIMIT 1)
+   ELSE (SELECT x.id FROM harness_inbox x WHERE x.owner=i.owner AND x.session=i.session AND x.status='PENDING' ORDER BY x.created,x.id LIMIT 1) END
  ORDER BY priority,i.created,i.owner,i.id LIMIT $2
 ), projects AS (
  SELECT owner,id,started_at FROM harness_runs
@@ -125,7 +151,7 @@ SELECT owner,id,project FROM (
  SELECT owner,id,false AS project,priority,created FROM decisions
  UNION ALL
  SELECT owner,id,true,2,started_at FROM projects
-) ready ORDER BY priority,created,owner,id LIMIT $2`, free > 0, limit)
+) ready ORDER BY priority,created,owner,id LIMIT $2`, free > 0, limit, now(), learningEnabled())
 	if err != nil {
 		return err
 	}
@@ -170,7 +196,7 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 	if r.Status != "PENDING" {
 		return nil
 	}
-	if r.Source == reviewSource || r.Source == dreamSource {
+	if r.Source == reviewSource || r.Source == dreamSource || r.Source == evolutionSource {
 		return s.startLearning(ctx, owner, r)
 	}
 	msg := r.Text
@@ -187,6 +213,7 @@ func (s *Server) dispatchDecision(ctx context.Context, owner, id string) error {
 		if !errors.As(err, &p) || p.Status != 400 {
 			return err
 		}
+		defer s.signal("evolution-work")
 		return store.Transaction(ctx, s.db, func(tx *sql.Tx) error {
 			res, err := tx.ExecContext(ctx, `UPDATE harness_inbox SET status='FAILED',error=$1
  WHERE owner=$2 AND id=$3 AND run=$4 AND status='PENDING'`, p.Message, owner, id, r.Run)

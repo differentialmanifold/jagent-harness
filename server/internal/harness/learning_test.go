@@ -370,6 +370,43 @@ func TestReviewRequiresEvidence(t *testing.T) {
 	}
 }
 
+func TestReviewInspectsOnlyAssignedResults(t *testing.T) {
+	f := newReviewFixture(t, "", "", "")
+	ctx := t.Context()
+	j := job{Request: submission{Run: "run_1", Session: reviewSession}}
+	if err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+		return record(ctx, tx, reviewOwner, j, "tool", model.Message{Role: "tool", Content: strings.Repeat("test", 1000), Reasoning: "hidden"}, obj{"messageId": "result", "status": "SUCCEEDED"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := &reviewEvidence{Messages: []obj{
+		{"role": "user", "messageId": reviewMessage, "sessionId": reviewSession},
+		{"role": "tool", "messageId": "result", "sessionId": reviewSession},
+	}}
+	inspect := func(owner, refs string) ([]obj, error) {
+		return f.server.inspectReview(ctx, owner, e, model.Call{Function: model.Function{Arguments: `{"evidenceRefs":` + refs + `}`}})
+	}
+	for _, refs := range []string{"[]", "[1]", "[0]", "[3]", "[2.5]"} {
+		if _, err := inspect(reviewOwner, refs); err == nil {
+			t.Fatal("invalid review references accepted", refs)
+		}
+	}
+	if _, err := inspect("unrelated", "[2]"); err != sql.ErrNoRows {
+		t.Fatal("cross-account inspection", err)
+	}
+	reply := model.Message{Calls: []model.Call{{Function: model.Function{Name: "submit_review", Arguments: reviewReply(obj{"action": "memory.add", "evidenceRef": 2})}}}}
+	if _, err := reviewOperation(reply, e); err == nil {
+		t.Fatal("accepted an unseen tool result as evidence")
+	}
+	details, err := inspect(reviewOwner, "[2]")
+	if err != nil || len(details) != 1 || details[0]["truncated"] != true || details[0]["content"] != strings.Repeat("test", 625) || strings.Contains(jsonString(details), "hidden") {
+		t.Fatal("unexpected inspection result", err)
+	}
+	if op, err := reviewOperation(reply, e); err != nil || op["messageId"] != "result" {
+		t.Fatal("inspected evidence missing from citation", op, err)
+	}
+}
+
 func TestReviewRequiresStoredEvidence(t *testing.T) {
 	f := newReviewFixture(t, "Keep this.", "", reviewReply(obj{"action": "memory.add", "category": "fact", "content": "added fact", "reason": "r", "evidenceRef": 1}))
 	text := f.evidence(obj{"messageId": "missing-message", "sessionId": reviewSession, "role": "user", "content": "Deploy notes."})

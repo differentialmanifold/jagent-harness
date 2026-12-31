@@ -6,6 +6,8 @@
 
 每个账号都有一个主 Agent，默认名为 JAgent。登录后直接在 **Chat** 中告诉它你的目标。需要长期分工时，JAgent 会自行创建或复用其他 Agent，并回到原对话汇报结果。你可以在 **Tasks** 和 **Projects** 查看进度，无需手动管理团队。
 
+回复支持行内公式，如 `$x^2$` 或 `\(x^2\)`。要单独显示公式，可将 `$$\frac{1}{2}$$` 或 `\[\frac{1}{2}\]` 放在独立的一行。行内代码和代码块会保留公式源码。
+
 ![JAgent 通过 Project 派发任务，Runner 在设备上执行工具并返回结果。](../../assets/architecture.zh-CN.svg)
 
 ## 1. 启动并认识 JAgent
@@ -91,7 +93,11 @@ JPEG、PNG、GIF 和 WebP 图片会显示预览，其他文件显示名称和大
 
 ## 管理 Agent
 
-在 **Settings → Personalization** 中编辑或暂停当前 Agent。给 JAgent 改名不会改变它的主 Agent 身份。你也可以让它修改自己的指令、暂停其他 Agent 或让其他 Agent 退役。退役后，Agent 暂停工作，不再出现在可用 Agent 列表中。通过 **Settings → Advanced → Agents** 仍可查看其历史记录，打开后点击 **Restore Agent** 即可恢复。
+在 **Settings → Advanced → Agents** 中，点击 JAgent 或其他 Agent 旁的 **Open** 查看其配置。
+
+只有 **Built-in Agents** 下的内置 Agent 提供开关，默认开启。**Review** 评估已完成的工作并提炼可复用的经验。**Dream** 与内置定时任务共用同一开关。**Context recovery** 控制上下文压缩后仍超限时是否发起修复对话。服务端可以统一禁用 Review 和 Dream。只有 `local` 账号能看到 [Evolution](evolution.md)，默认启用被动模式。
+
+在 **Settings → Personalization** 中可以编辑当前 Agent，或点击 **Pause Agent** 暂停它。点击横幅中的 **Resume Agent** 即可恢复。给 JAgent 改名不会改变它的主 Agent 身份。你也可以让它修改自己的指令、暂停其他 Agent 或让其他 Agent 退役。退役后，Agent 暂停工作，不再出现在可用 Agent 列表中。通过 **Settings → Advanced → Agents** 仍可查看其历史记录，打开后点击 **Restore Agent** 即可恢复。
 
 打开 **Settings → Advanced → Internal chats**，选择对话即可在当前页面阅读记录。内部对话按 Agent 分组，组内再按学习评审、Dream 和上下文恢复分类。评审记录归在被评审的 Agent 下。内部对话仅供查看，返回 **Chat** 即可继续原来的对话。
 
@@ -101,7 +107,7 @@ JPEG、PNG、GIF 和 WebP 图片会显示预览，其他文件显示名称和大
 - **Settings → Tools** 选择 Agent 自己可用的服务端操作。在 **Settings → Personalization → Assigned device** 查看执行设备。项目的本地工具在项目自己的 **Configuration → Tools** 中选择。
 - **Settings → Runtime Context → Runtime Preview** 展示当前配置生成的系统提示词，不是某一轮历史请求的快照。实时记忆和任务进度分别在 **Knowledge** 与 **Tasks** 查看，详见[配置指南（英文）](configuration.md)。
 
-**Pause Agent** 阻止新决策并停止该 Agent 各会话中正在执行的决策。已经提交的项目任务和外部进程需要到 Project 中检查或停止。同一会话的消息按入队顺序执行，同一个 Agent 的不同会话可以并行。等待上下文修复只会暂停原会话；Agent 派发到同一目录的写入任务顺序执行，但不会锁住手动在该派发流程之外启动的命令。
+暂停 Agent 会阻止新决策，并停止该 Agent 各会话中正在执行的决策。已经提交的项目任务和外部进程需要到 Project 中检查或停止。同一会话的消息按入队顺序执行，同一个 Agent 的不同会话可以并行。等待上下文修复只会暂停原会话；Agent 派发到同一目录的写入任务顺序执行，但不会锁住手动在该派发流程之外启动的命令。
 
 每个 Agent 的工作工具都可以配置，支持的操作见工具参数定义。
 

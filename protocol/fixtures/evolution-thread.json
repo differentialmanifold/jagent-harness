@@ -1,0 +1,30 @@
+{
+  "issue": {
+    "id": "issue_example",
+    "title": "File conversion can report success with missing sheets",
+    "state": "CONFIRMED",
+    "category": "Reported",
+    "occurrences": 1,
+    "createdAt": 1796000000000,
+    "updatedAt": 1796000060000,
+    "resolution": ""
+  },
+  "entries": [
+    {
+      "id": "evo_report",
+      "issueId": "issue_example",
+      "author": "You",
+      "kind": "create",
+      "text": "The PDF includes only the first sheet of a three-sheet workbook.",
+      "createdAt": 1796000000001
+    },
+    {
+      "id": "evo_confirmation",
+      "issueId": "issue_example",
+      "author": "You",
+      "kind": "confirm",
+      "text": "Reproduced with another workbook.",
+      "createdAt": 1796000060000
+    }
+  ]
+}

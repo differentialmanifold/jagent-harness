@@ -50,6 +50,27 @@ The following [contact operations](../docs/guides/agents.md#contacts) require a 
 - `PUT /contacts/{peer}` with `{"label":"Sam"}` adds a private entry by account ID. Both active accounts must add each other to connect. `DELETE /contacts/{peer}` withdraws consent.
 - `GET /contacts/{peer}/messages` returns up to 20 messages in chronological order. Unconnected accounts receive an empty list. Only JAgent can send via `harness` operation `contacts.send`. Messages carry text only and never enqueue work.
 
+## Built-in Agent settings
+
+Use the signed-in browser session for the account. `GET /personal/agent-settings` returns `review`, `dream`, `recovery` and `learningEnabled`. Send `{"agent":"review","enabled":false}` to `POST /personal/agent-settings` to change one switch and receive the updated settings. The allowed names are `review`, `dream` and `recovery`. Dream shares the built-in schedule’s enabled state. When `learningEnabled` is false the deployment has disabled Review and Dream regardless of the account settings.
+
+## Evolution
+
+[Evolution](../docs/guides/evolution.md) requires the signed-in browser session of the built-in `local` account. Other sessions, bearer tokens and operator credentials cannot access these endpoints. Both POST operations return `{"ok":true}` on acceptance. Refresh the board or issue to see background results. Timestamps are Unix milliseconds.
+
+- `GET /evolution` returns `enabled`, `proactive`, `retryAt`, `running`, `issues` and separate `activity` and `research` arrays. Each array contains up to 60 entries, newest first.
+- `POST /evolution` accepts `{"action":"configure","enabled":true,"proactive":false}`, `{"action":"review"}`, `{"action":"research","text":"…"}` or `{"action":"create","title":"…","text":"…"}`.
+- `GET /evolution/issues/{id}` returns the [issue and its discussion](fixtures/evolution-thread.json).
+- `POST /evolution/issues/{id}` accepts an `action` and optional `text`. Supply text for `comment`, a reason for `dismiss`, and evidence for `verify`. The other actions are `investigate`, `critique`, `confirm` and `reopen`.
+
+Evolution starts enabled. Passive mode investigates reports and observed failures across accounts. Set `proactive` to true for automatic reviews of successful work and scheduled research. Omitting `proactive` in a configuration request turns it off. An explicit review or study works in either mode. A future `retryAt` delays pending work until that time. When a provider returns HTTP 429 without a usable `Retry-After`, the Harness [estimates the wait](../docs/guides/evolution.md#provider-limits). Zero means there is no scheduled retry.
+
+The first investigation pins the current default model for `local`. A change to its name, endpoint or API key pauses Evolution before the next job uses the model. Work stays queued until the local user checks the provider and enables Evolution again.
+
+Limit titles to 160 characters and text to 4,000. Enable Evolution before requesting `review`, `research`, `investigate`, `critique` or `verify`. Only a `research` request can supply [public GitHub file links](../docs/guides/evolution.md#research-improvements).
+
+Confirm an `OPEN` issue before requesting verification. Verification moves a `CONFIRMED` issue to `VERIFYING`, then to `CLOSED` if verified or back to `CONFIRMED` otherwise. A `CLOSED` issue accepts comments and can be reopened.
+
 ## Pairing
 
 1. `POST /pairings/start` accepts `{purpose:"LOGIN",name}` with a client name (`Web browser`, `JAgent Desktop` or `JAgent iOS`), `{purpose:"DEVICE",name,platform,runnerType,tools}` with tool names, or `{purpose:"AGENT_TOKEN",name}` with an assistant name. Display the five-minute code and keep the private claim on the requesting client.
@@ -165,15 +186,18 @@ Fetch older events with `GET /api/v1/sessions/{sessionId}/events/before?before=<
 
 The session stream stays open across runs. A committed run ends with `agent_end`, `agent_stopped` or `agent_error`. If the executing instance disappears, another replica can emit `agent_error` with status `INTERRUPTED` during [automatic recovery](../server/README.md#horizontal-scaling). A [context_usage event](fixtures/context-usage.json) carries provider counts for one model call. New events include `model` and `contextWindowTokens` from the configuration used for that call. Older events can omit these fields.
 
-A [`model_retry` event](fixtures/model-retry.json) keeps the same run and turn. When `resetOutput` is true, discard the pending assistant text and reasoning for this turn. Show `nextAttempt` of `maxAttempts` and wait for `message_start`. The Harness requests at most two corrections. No tools from a rejected batch execute. Never resubmit the user message in response to this event.
+A `compaction_end` event can carry a recovery `code`. `COMPACTION_EMPTY_RETRY` means the second summary succeeded. `COMPACTION_EMPTY_FALLBACK` means a blank summary led to history excerpts. `COMPACTION_FALLBACK` means a different summarization failure led to excerpts.
+
+A [`model_retry` event](fixtures/model-retry.json) keeps the same run and turn. When `resetOutput` is true, discard the pending assistant text, reasoning and partial tool calls. Show `nextAttempt` of `maxAttempts` and wait for `message_start`. All reasons below share a limit of three response attempts, including the first. The Harness keeps completed tool results and executes no tools from a rejected batch. Never resubmit the user message in response to this event.
 
 | Code | Reason |
 | --- | --- |
 | `MODEL_OUTPUT_TRUNCATED` | The provider reported `finish_reason: "length"`, even if the response parses. |
+| [`MODEL_RESPONSE_INTERRUPTED`](fixtures/model-response-interrupted.json) | The provider response ended unexpectedly. The Harness retries the model call with the same input. |
 | `INVALID_TOOL_JSON` | Tool arguments were empty, malformed or undecodable. |
 | `INVALID_TOOL_ARGUMENT_TYPE` | The arguments decoded to a non-object value such as an array or `null`. |
 
-Retry payloads and final failed message metadata include `code`, `error` and `finishReason`. When available they include `toolName`, `argumentBytes`, `jsonOffset` and `outputTokens`. These diagnostics omit argument contents. After exhaustion the run ends with `INTERRUPTED`.
+Retry payloads include `code`, `error` and `finishReason` (empty when unavailable). Optional diagnostics include `toolName`, `argumentBytes`, `jsonOffset` and `outputTokens`. These diagnostics omit argument contents. If the final attempt fails, the run ends with `INTERRUPTED`. Truncation and argument errors retain the diagnostics in the failed message metadata. A final disconnect reports the original `unexpected EOF` or `EOF` error.
 
 | Status | Meaning |
 | --- | --- |

@@ -61,7 +61,7 @@ func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root
 	if root == "" {
 		return nil, invalid("A learning review requires an originating request")
 	}
-	const fields = `SELECT m.id,m.session,m.created_at,m.seq,m.body,COALESCE(t.body,'') FROM harness_messages m
+	const fields = `SELECT m.id,m.session,m.created_at,m.seq,COALESCE(t.body,m.body) FROM harness_messages m
  LEFT JOIN harness_message_meta x ON x.owner=m.owner AND x.id=m.id
  LEFT JOIN harness_transcripts t ON x.role='tool' AND t.owner=m.owner AND t.session=m.session AND t.id=m.id `
 	// Include work completed before the final reply, even if that reply was
@@ -82,39 +82,45 @@ func reviewMessages(ctx context.Context, tx *sql.Tx, owner, agent, session, root
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id, sid, raw, transcript string
+			var id, sid, raw string
 			var created, seq int64
-			if err := rows.Scan(&id, &sid, &created, &seq, &raw, &transcript); err != nil {
+			if err := rows.Scan(&id, &sid, &created, &seq, &raw); err != nil {
 				return err
 			}
 			if _, seen := excerpts[id]; seen {
 				continue
 			}
-			var m model.Message
+			var m struct {
+				model.Message
+				ToolName, SkillPath, Status string
+			}
 			if err := json.Unmarshal([]byte(raw), &m); err != nil {
 				return err
 			}
-			content := messageText(m)
-			if content == "" {
-				continue
-			}
-			snippet := boundedText(content, min(2500, budget))
-			message := obj{"messageId": id, "sessionId": sid, "role": m.Role, "content": snippet, "truncated": len(snippet) < len(content)}
+			message := obj{"messageId": id, "sessionId": sid, "role": m.Role}
 			if source != "" {
 				message["source"] = source
 			}
-			if transcript != "" {
-				var meta struct{ SkillPath, ToolName, Status string }
-				if err := json.Unmarshal([]byte(transcript), &meta); err != nil {
-					return err
+			if m.Role == "tool" {
+				// Pin the result by ID. Only an explicit inspection needs its text.
+				message["toolName"], message["status"] = m.ToolName, m.Status
+				if sid == session && m.Status == "SUCCEEDED" && m.SkillPath != "" {
+					message["skillPath"] = m.SkillPath
 				}
-				message["toolName"], message["status"] = meta.ToolName, meta.Status
-				if sid == session && meta.Status == "SUCCEEDED" && meta.SkillPath != "" {
-					message["skillPath"] = meta.SkillPath
+			} else {
+				content := messageText(m.Message)
+				if content == "" {
+					continue
 				}
+				limit := 600
+				if source == "request" || source == "reply" {
+					limit = 2500
+				}
+				snippet := boundedText(content, min(limit, budget))
+				message["content"], message["truncated"] = snippet, len(snippet) < len(content)
+				budget -= len(snippet)
 			}
 			excerpts[id] = excerpt{message, created, seq}
-			budget -= len(snippet)
 			if budget <= 0 {
 				break
 			}

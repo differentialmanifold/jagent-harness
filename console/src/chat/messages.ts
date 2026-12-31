@@ -97,9 +97,9 @@ export function appendLocalErrorMessage(state: SessionState, message: string, ru
 }
 
 export function appendModelRetryMessage(event: AgentEvent, payload: Metadata, state: SessionState) {
-  const reason = payload.code === 'MODEL_OUTPUT_TRUNCATED'
-    ? 'The model reached its output limit. Requesting a shorter response.'
-    : 'The model sent invalid tool arguments. Requesting a correction.'
+  let reason = 'The model sent invalid tool arguments. Requesting a correction.'
+  if (payload.code === 'MODEL_OUTPUT_TRUNCATED') reason = 'The model reached its output limit. Requesting a shorter response.'
+  if (payload.code === 'MODEL_RESPONSE_INTERRUPTED') reason = 'The model response ended unexpectedly. Retrying automatically.'
   state.messages.push({
     messageId: `model-retry:${event.eventId || Date.now()}`,
     sessionId: event.sessionId,

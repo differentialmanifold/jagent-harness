@@ -6,10 +6,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -280,5 +282,113 @@ func TestImageValidation(t *testing.T) {
 	imgs := []imageRef{{URL: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}}
 	if err := validateImages(imgs); err != nil || imgs[0].Name != "image-1.gif" || imgs[0].Type != "image/gif" {
 		t.Fatalf("image normalization: %v", err)
+	}
+}
+
+// The preferred 20 messages can exceed the input limit. A few very large
+// tool results can also fill the window before the chat reaches 20 messages.
+func TestCompactionRecoversLongToolHistory(t *testing.T) {
+	for _, tc := range []struct {
+		mode          string
+		results, rows int
+	}{{"retry", 12, 10_000}, {"fallback", 6, 20_000}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			var summaries, replies atomic.Int32
+			f, j := responseFixture(t, false, func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Messages []model.Message }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				system := messageText(req.Messages[0])
+				text := "continued"
+				if strings.HasPrefix(system, "Update the conversation summary") {
+					text = " \t"
+					if summaries.Add(1) == 2 && tc.mode == "retry" {
+						text = "Export all sheets. Finished reading the workbook."
+					}
+				} else {
+					replies.Add(1)
+					if !strings.Contains(system, "Export all sheets") || len(req.Messages) > min(20, 2*tc.results) || req.Messages[1].Role != "assistant" {
+						t.Errorf("lost goal or invalid retained history (%d messages)", len(req.Messages))
+					}
+					if tc.mode == "fallback" && !strings.Contains(system, "SUCCEEDED") {
+						t.Error("missing tool outcome from fallback")
+					}
+					if messageText(req.Messages[len(req.Messages)-1]) != "check the file" {
+						t.Error("latest request lost")
+					}
+				}
+				json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": model.Message{Role: "assistant", Content: text}, "finish_reason": "stop"}}})
+			})
+			ctx := t.Context()
+			old := job{Request: submission{Run: "old", Session: j.Request.Session}}
+			err := store.Transaction(ctx, f.db, func(tx *sql.Tx) error {
+				if err := record(ctx, tx, "local", old, "old", model.Message{Role: "user", Content: "Export all sheets"}, nil); err != nil {
+					return err
+				}
+				for i := range tc.results {
+					id := fmt.Sprintf("read%d", i)
+					call := model.Call{ID: id, Type: "function", Function: model.Function{Name: "read", Arguments: "{}"}}
+					if err := record(ctx, tx, "local", old, id, model.Message{Role: "assistant", Calls: []model.Call{call}}, nil); err != nil {
+						return err
+					}
+					if err := record(ctx, tx, "local", old, id, model.Message{Role: "tool", CallID: id, Content: strings.Repeat("row ", tc.rows)}, obj{"status": "SUCCEEDED"}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := f.s.advance("local", j, j.Request.Messages)
+			if err != nil || res.Status != "COMPLETED" || res.Answer != "continued" || summaries.Load() != 2 || replies.Load() != 1 {
+				t.Fatalf("res=%+v err=%v summaries=%d replies=%d", res, err, summaries.Load(), replies.Load())
+			}
+			events, _, err := f.s.events(ctx, "local", j.Request.Session, j.Request.Run, 0)
+			if err != nil || !strings.Contains(jsonString(events), "COMPACTION_EMPTY_"+strings.ToUpper(tc.mode)) {
+				t.Fatalf("missing compaction recovery signal: %v", err)
+			}
+			var originals int
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM harness_messages WHERE run='old' AND LENGTH(body)>$1", 4*tc.rows).Scan(&originals); err != nil || originals != tc.results {
+				t.Fatalf("originals %d: %v", originals, err)
+			}
+		})
+	}
+}
+
+func TestCompactionPlanKeepsToolBatch(t *testing.T) {
+	p := contextPolicy{enabled: true, threshold: .8, recent: 20, target: 100}
+	recent := []contextMessage{
+		{Message: model.Message{Role: "user", Content: strings.Repeat("old", 2000)}},
+		{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "first"}, {ID: "second"}}}},
+		{Message: model.Message{Role: "tool", CallID: "first", Content: "one"}},
+		{Message: model.Message{Role: "tool", CallID: "second", Content: "two"}},
+	}
+	cut, target := p.compactionPlan("system", recent, nil, false, 1000)
+	if cut != 1 || target <= 0 {
+		t.Fatalf("cut=%d target=%d", cut, target)
+	}
+	recent[3].Content = strings.Repeat("large", 1000)
+	if cut, target := p.compactionPlan("system", recent, nil, false, 1000); cut != 1 || target > 0 {
+		t.Fatalf("must leave the newest batch available for repair, got cut=%d target=%d", cut, target)
+	}
+}
+
+func TestCompactionOverlongTranscript(t *testing.T) {
+	// The summarization prompt itself fails preflight. A usable fallback
+	// retains the previous checkpoint without sending private input metadata.
+	client := model.Client{Config: model.Config{Window: 100}}
+	m := contextMessage{Message: model.Message{Role: "user", Content: "Export all sheets", Reasoning: "hidden"}, Reference: "private-memory"}
+	older := []contextMessage{m, {Message: model.Message{Role: "tool", Content: strings.Repeat("row ", 1000)}}}
+	text, code, err := compactHistory(t.Context(), client, "The file is input.xlsx", older, 200)
+	if err != nil || code != "COMPACTION_FALLBACK" || len(text) > 600 || !strings.Contains(text, "Export all sheets") || !strings.Contains(text, "input.xlsx") || strings.Contains(text, "private-memory") || strings.Contains(text, "hidden") {
+		t.Fatalf("bad fallback %q: %v", text, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := compactHistory(ctx, client, "", older, 200); err != context.Canceled {
+		t.Fatalf("cancelled: %v", err)
 	}
 }

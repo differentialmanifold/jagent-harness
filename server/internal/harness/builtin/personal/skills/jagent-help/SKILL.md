@@ -53,7 +53,8 @@ Reuse the Project whose workspace matches the reported directory, or use `projec
 
 Start with `docs/README.md` and the relevant guide. For implementation questions, trace the actual code and relevant tests. Search narrowly by error text, endpoint, tool or class. Send only the necessary error messages, reproduction steps and business-session evidence; the source Project cannot automatically read another project's conversation.
 
-- For an interrupted response, inspect `model_retry` events and the failed message metadata. Check the last completed tool before continuing. A rejected batch ran no tools. Distinguish output truncation from input context repair using `docs/guides/projects.md`.
+- Use **Settings → Advanced → Agents** to open profiles or switch Review, Dream and Context recovery on or off. To pause the current Agent, use **Settings → Personalization → Pause Agent**. The local account can manage Evolution there and inspect issue discussions in Evolution. See `docs/guides/evolution.md` for passive incident handling and optional proactive reviews.
+- For an interrupted response, inspect `model_retry` and the final turn status. On `MODEL_RESPONSE_INTERRUPTED` the Harness retries with saved tool results. Check the last completed tool before continuing and avoid repeating its effects. A rejected batch ran no tools. See `docs/guides/projects.md` for response retries and context repair.
 - `docs/guides/configuration.md`: models, instructions, tools and Skill scopes.
 - `docs/guides/knowledge.md`: the account wiki, shared dream insights, and private Skills.
 - `docs/guides/skills-and-mcp.md` covers Skill selection, linked MCP tools and Computer Use setup. Use direct tools, commands, code, APIs and browser automation first. Only if a step needs desktop interaction, send `skills: ["computer-use"]` and `requiresVision: true` to the Project on the intended device. The Project uses Bash to call Cua and Read to inspect screenshots.

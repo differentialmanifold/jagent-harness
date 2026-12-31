@@ -1,7 +1,20 @@
+import { tex } from '@mdit/plugin-tex'
+import katex from 'katex'
 import MarkdownIt from 'markdown-it'
 
 // Model output is untrusted. Raw HTML is disabled and MarkdownIt rejects unsafe link protocols.
 const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
+renderer.use(tex, {
+  delimiters: 'all',
+  render(content, displayMode) {
+    try {
+      return katex.renderToString(content, { displayMode, output: 'mathml', trust: false, maxSize: 20 })
+    } catch {
+      // A streamed formula can be incomplete. Keep the source readable.
+      return `<code>${renderer.utils.escapeHtml(content)}</code>`
+    }
+  },
+})
 renderer.renderer.rules.image = (tokens, index) => {
   const token = tokens[index]
   const url = token.attrGet('src') || ''

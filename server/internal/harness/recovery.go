@@ -13,8 +13,6 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/store"
 )
 
-var errCompaction = errors.New("context compaction failed")
-
 const repairSource = "CONTEXT_REPAIR"
 
 func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn string, cause error) error {
@@ -32,9 +30,13 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 		if !p.Enabled {
 			return errors.New("JAgent is paused; context recovery cannot start")
 		}
-		var existing bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND run=$2)", owner, j.Request.Run).Scan(&existing); err != nil {
+		var existing, paused bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM harness_context_recoveries WHERE owner=$1 AND run=$2),
+		 EXISTS(SELECT 1 FROM harness_agent_settings WHERE owner=$1 AND NOT recovery)`, owner, j.Request.Run).Scan(&existing, &paused); err != nil {
 			return err
+		}
+		if paused {
+			return cause
 		}
 		if existing {
 			return fail(409, "CONTEXT_RECOVERY_FAILED", "Context still cannot fit after JAgent recovery: "+cause.Error())
@@ -49,7 +51,7 @@ func (s *Server) beginRepair(ctx context.Context, owner string, j job, turn stri
 		}
 		r := receipt{ID: store.Secret("repair_"), Session: conv.ID, Agent: primaryAgentID, Source: repairSource, Sender: j.Request.Session, Text: fmt.Sprintf("Recover session %s, run %s. %s. Use %s with the target sessionId. Inspect candidate messages by messageId and search their snapshots with tool_output using the same sessionId. List other messages if needed. Shorten the minimum necessary text using messageId, content and reason. Prefer repetitive tool output. Preserve user instructions, decisions, exact evidence and file references. Finish when ready to retry.", j.Request.Session, j.Request.Run, cause, op)}
 		var limit *model.InputLimitError
-		if !errors.Is(cause, errCompaction) && errors.As(cause, &limit) {
+		if errors.As(cause, &limit) {
 			r.RepairBytesRemaining = &limit.BytesToFree
 		}
 		// Tool messages store text results. Start with large visible outputs

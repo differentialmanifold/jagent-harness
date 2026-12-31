@@ -86,7 +86,59 @@ func TestTruncatedTextRecovery(t *testing.T) {
 	}
 }
 
-func TestNoCorrectionOnCancellationOrBrokenStream(t *testing.T) {
+func TestInterruptedResponsePreservesCorrection(t *testing.T) {
+	var calls atomic.Int32
+	var corrected string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"choices":[{"finish_reason":"length"}]}`)
+		case 2:
+			corrected = string(body)
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"partial`)
+		case 3:
+			if !strings.Contains(corrected, "shorter") || string(body) != corrected {
+				t.Errorf("changed request on retry: %s", body)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"done"},"finish_reason":"stop"}]}`)
+		}
+	}))
+	defer s.Close()
+	client := Client{HTTP: s.Client(), Config: Config{BaseURL: s.URL, Attempts: 1}}
+	var retries []string
+	client.OnRetry = func(next int, issue *ResponseError) error {
+		retries = append(retries, fmt.Sprintf("%d:%s", next, issue.Code))
+		return nil
+	}
+	reply, err := client.Complete(t.Context(), []Message{{Role: "user", Content: "hello"}}, nil, func(string, string) {})
+	if err != nil || reply.Message.Content != "done" || strings.Join(retries, ",") != "2:MODEL_OUTPUT_TRUNCATED,3:MODEL_RESPONSE_INTERRUPTED" {
+		t.Fatal(reply, err, retries)
+	}
+}
+
+func TestInterruptedStreamExhaustion(t *testing.T) {
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if calls.Add(1) == 1 {
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"incomplete`)
+			return
+		}
+		writeSSE(w, `{"choices":[{"delta":{"tool_calls":[{"id":"draft","function":{"name":"write","arguments":"{}"}}]}}]}`)
+	}))
+	defer s.Close()
+	client := Client{HTTP: s.Client(), Config: Config{BaseURL: s.URL, Stream: true, Attempts: 3}}
+	reply, err := client.Complete(t.Context(), nil, nil, func(string, string) {})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || len(reply.Message.Calls) != 0 || calls.Load() != MaxResponseAttempts {
+		t.Fatal(reply, err, calls.Load())
+	}
+}
+
+func TestResponseRetryCancellationAndFilter(t *testing.T) {
 	for _, mode := range []string{"cancel", "disconnected", "filtered"} {
 		t.Run(mode, func(t *testing.T) {
 			var calls atomic.Int32
@@ -107,8 +159,8 @@ func TestNoCorrectionOnCancellationOrBrokenStream(t *testing.T) {
 			client := Client{HTTP: s.Client(), Config: Config{BaseURL: s.URL, Stream: true, Attempts: 3}}
 			client.OnRetry = func(int, *ResponseError) error { cancel(); return ctx.Err() }
 			_, err := client.Complete(ctx, nil, nil, func(string, string) {})
-			if err == nil || calls.Load() != 1 || mode == "cancel" && !errors.Is(err, context.Canceled) ||
-				mode == "disconnected" && !errors.Is(err, io.ErrUnexpectedEOF) || mode == "filtered" && ctx.Err() != nil {
+			if err == nil || calls.Load() != 1 || mode != "filtered" && !errors.Is(err, context.Canceled) ||
+				mode == "filtered" && ctx.Err() != nil {
 				t.Fatalf("calls %d error %v", calls.Load(), err)
 			}
 		})
