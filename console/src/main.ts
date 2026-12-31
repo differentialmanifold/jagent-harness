@@ -3,6 +3,8 @@ import { ElAlert, ElButton, ElInput } from 'element-plus'
 import 'element-plus/es/components/alert/style/css'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import './theme.ts'
 import AccessGate from './AccessGate.vue'
 
 const app = createApp(AccessGate)

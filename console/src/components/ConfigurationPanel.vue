@@ -112,6 +112,13 @@
         <ModelsPanel v-if="activeItem === 'system-models'" ref="activePanelRef" @changed="$emit('changed')" />
         <DevicesPanel v-else-if="activeItem === 'system-devices'" />
         <LoginSessionsPanel v-else-if="activeItem === 'system-sessions'" />
+        <section v-else-if="activeItem === 'appearance'" class="agent-settings">
+          <el-radio-group v-model="theme" aria-label="Color theme">
+            <el-radio-button value="system"><el-icon><Monitor /></el-icon> System</el-radio-button>
+            <el-radio-button value="light"><el-icon><Sunny /></el-icon> Light</el-radio-button>
+            <el-radio-button value="dark"><el-icon><Moon /></el-icon> Dark</el-radio-button>
+          </el-radio-group>
+        </section>
         <ExternalAgentsPanel v-else-if="activeItem === 'external-agents'" />
         <section v-else-if="setting && activeResource !== 'agent-rules'" class="agent-settings" :class="{ 'internal-settings': activeItem === 'internal' }">
           <slot :item="activeItem" />
@@ -167,8 +174,9 @@
 import type { EditorPanel, Project } from '../types.ts'
 import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
-import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, Monitor, SetUp, User, Cpu, View, ChatDotRound, Tools, UserFilled, Collection } from '@element-plus/icons-vue'
+import { ElMessageBox, ElRadioButton, ElRadioGroup } from 'element-plus'
+import { ArrowRight, CaretBottom, Close, Connection, Document, FolderOpened, Menu, Monitor, SetUp, User, Cpu, View, ChatDotRound, Tools, UserFilled, Collection, Moon, Sunny } from '@element-plus/icons-vue'
+import { theme } from '../theme.ts'
 import BuiltInToolsPanel from './BuiltInToolsPanel.vue'
 import RuntimeContextPanel from './RuntimeContextPanel.vue'
 import KnowledgePanel from './KnowledgePanel.vue'
@@ -195,6 +203,7 @@ const settingsGroups = computed(() => [
     { key: 'system-models', label: 'Models', icon: Cpu, hint: 'Default model, available capabilities and connection settings.' },
     { key: 'system-devices', label: 'My Devices', icon: Monitor, hint: 'Execution environments, tools and availability.' },
     { key: 'system-sessions', label: 'Login Sessions', icon: User, hint: 'Access your personal workspace across computers and phones.' },
+    { key: 'appearance', label: 'Appearance', icon: Moon, hint: 'Follow the system theme or choose a color theme for this device.' },
   ] },
   { id: 'agent', title: props.agentName, items: [
     { key: 'profile', label: 'Personalization', icon: User, hint: 'Name, instructions and assigned device.' },

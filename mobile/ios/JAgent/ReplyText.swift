@@ -10,7 +10,9 @@ struct ReplyText: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(blocks.indices, id: \.self) { i in
                 let block = blocks[i]
-                if block.display {
+                if let source = block.visualization {
+                    Visualization(source: source).id(source)
+                } else if block.display {
                     ViewThatFits(in: .horizontal) {
                         block.text.fixedSize().frame(maxWidth: .infinity)
                         ScrollView(.horizontal) { block.text }
@@ -35,15 +37,22 @@ struct ReplyText: View {
     )
     """#)
 
-    static func blocks(_ source: String, size: CGFloat) -> [(text: Text, display: Bool)] {
-        var result: [(text: Text, display: Bool)] = []
+    struct Block {
+        var text: Text
+        let display: Bool
+        var visualization: String?
+    }
+
+    static func blocks(_ source: String, size: CGFloat) -> [Block] {
+        var result: [Block] = []
         var start = source.startIndex
+        var charts = 0
 
         func append(_ text: Text, display: Bool = false) {
             if !display, let last = result.last, !last.display {
                 result[result.count - 1].text = Text("\(last.text)\(text)")
             } else {
-                result.append((text, display))
+                result.append(Block(text: text, display: display))
             }
         }
 
@@ -57,6 +66,21 @@ struct ReplyText: View {
         }
 
         for match in tokens.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            if let fence = Range(match.range(at: 1), in: source), source[fence] == "```",
+               let range = Range(match.range, in: source), charts < 4 {
+                let block = source[range]
+                guard let first = block.firstIndex(where: \.isNewline),
+                      let last = block.lastIndex(where: \.isNewline), first < last,
+                      block[..<first].trimmingCharacters(in: .whitespaces) == "```visualization",
+                      block[last...].trimmingCharacters(in: .whitespacesAndNewlines) == "```" else { continue }
+                let html = block[block.index(after: first)..<last]
+                guard html.utf8.count <= 128 * 1024, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                appendMarkdown(to: range.lowerBound, beforeDisplay: true)
+                result.append(Block(text: Text(""), display: true, visualization: String(html)))
+                charts += 1
+                start = range.upperBound
+                continue
+            }
             guard let range = Range(match.range(at: 3), in: source) else { continue }
             let token = source[range]
             let display = token.hasPrefix("$$") || token.hasPrefix(#"\["#)

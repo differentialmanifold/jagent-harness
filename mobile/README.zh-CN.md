@@ -25,6 +25,8 @@
 
 ## 使用聊天
 
+- 在 **Chats → Appearance** 中选择跟随系统、浅色或深色。
+- 可直接调节回复中的[交互式图表](../docs/guides/agents.zh-CN.md#交互式图表)，点 **Export PNG** 保存或分享当前图片。
 - 回复完成后，应用在本机显示[行内和独立的数学公式](../docs/guides/agents.zh-CN.md)。
 
 - 点 **New chat** 开始新对话，或打开 **Chats** 按标题搜索并继续之前的对话。点 **Earlier messages** 加载更早的消息。
@@ -55,6 +57,13 @@ Harness 只接收你发送的文字和附件。iOS [可能会将音频发送给 
 收到邀请后，在 iPhone 上安装 Apple 的 **TestFlight**，用这台手机打开邀请，点 **接受 → 安装**。启动 JAgent，扫描控制台中的登录二维码。如果之前使用的开发版 Bundle ID 不同，两个版本的登录状态相互独立。
 
 ## 从源码构建
+
+首次用 Xcode 构建前，或在图表源码及依赖更新后，请在仓库根目录使用 Node.js 22.18 或更高版本打包离线图表组件。构建控制台也会生成 `console/public/visualization.html`。
+
+```sh
+npm ci --prefix console
+npm run visualization --prefix console
+```
 
 在 macOS 上用 Xcode 打开 [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj)。应用使用 SwiftUI，支持 iOS 17 及以上版本。选择 **JAgent** 方案和模拟器或 iPhone，点击 **Run**。应用内含 **JAgentShare** 分享扩展。
 

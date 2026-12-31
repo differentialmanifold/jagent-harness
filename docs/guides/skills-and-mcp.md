@@ -11,6 +11,7 @@ An Agent can send a test failure to a Project with just its Runner tools. If the
 Open **Settings → Skills & MCP**.
 
 - **Availability** shows built-in resources and those configured for this Agent. Switch one off to hide it from this Agent and prevent new grants or calls through existing grants. A Skill with a missing, disabled or cyclic dependency is unavailable too. The two browser Skills start enabled here and require a Project with **bash**. JAgent’s management handbooks stay with JAgent.
+- JAgent can use the built-in [Visualization Skill](agents.md#interactive-charts) directly. A Project can also use it without **bash**. A Skill that declares `requires_bash: true` in its front matter, or depends on one that does, needs **bash** enabled in the Project.
 - **Skill files** opens the file tree. Create `skills/<name>/SKILL.md` and its supporting files, import a ZIP or export the Agent’s own files. Built-in files are read-only. You can also ask the Agent to save a verified method using `skills save`.
 - **MCP servers** lets you configure a private server, add a short `description`, test connectivity and restrict the tools it provides. An Agent can register a new endpoint on request with `mcp add`. Manage credentials and changes to existing servers in the Console. Never paste credentials into chat.
 

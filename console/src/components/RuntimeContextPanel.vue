@@ -40,7 +40,7 @@ watch(() => props.sessionId, load, { immediate: true })
 <style scoped>
 .runtime-context-panel { min-width: 0; height: 100%; overflow: auto; padding: 20px; }
 h3 { margin-top: 0; overflow-wrap: anywhere; }
-p { color: #64748b; font-size: 13px; line-height: 1.6; }
+p { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 :deep(.inspector) { height: min(560px, 65vh); margin-top: 16px; border: 0; }
 :deep(.inspector-section), :deep(.inspector-tabs) { min-width: 0; }
 :deep(.final-prompt-panel) { padding: 0; }

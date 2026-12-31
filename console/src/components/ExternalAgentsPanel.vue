@@ -79,6 +79,6 @@ p { margin: 0 0 12px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .actions a { margin: 0; text-decoration: none; }
 ul { padding: 0; margin: 0 0 12px; }
-li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
-.note { font-size: 13px; color: #64748b; }
+li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--el-border-color-light); }
+.note { font-size: 13px; color: var(--el-text-color-secondary); }
 </style>

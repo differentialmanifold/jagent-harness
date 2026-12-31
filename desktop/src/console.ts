@@ -8,7 +8,7 @@ const mime = new Map([
   ['svg', 'image/svg+xml'], ['png', 'image/png'], ['woff2', 'font/woff2'],
 ])
 
-// Only the bundled Console is executable. API traffic, including streaming
+// Only the bundled Console runs in the application origin. API traffic, including streaming
 // responses and HttpOnly cookies, stays at the configured Harness origin.
 function partition(server: string, user: string) {
   const id = createHash('sha256').update(server + '\n' + user).digest('hex')
@@ -63,14 +63,17 @@ function installConsole(browser: Session, server: string) {
         return browser.fetch(request, { bypassCustomProtocolHandlers: true, credentials: 'include', redirect: 'error' })
       }
       const path = url.pathname === '/' ? '/index.html' : url.pathname
-      if (!/^\/(?:index\.html|version\.json|assets\/[\w.-]+)$/.test(path)) return new Response(null, { status: 404 })
+      if (!/^\/(?:index\.html|visualization\.html|version\.json|assets\/[\w.-]+)$/.test(path)) return new Response(null, { status: 404 })
       const type = mime.get(path.split('.').pop()!)
       if (!type) return new Response(null, { status: 404 })
       const body = await readFile(join(import.meta.dirname, 'console', path))
       return new Response(body, {
         headers: {
           'Content-Type': type,
-          'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-src 'none'",
+          // The bundled renderer has its own stricter policy for the opaque child frame.
+          'Content-Security-Policy': path === '/visualization.html'
+            ? "frame-ancestors 'self'"
+            : "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-src 'self'",
           'X-Content-Type-Options': 'nosniff',
         },
       })

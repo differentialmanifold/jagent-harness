@@ -50,27 +50,27 @@ watch(groups, list => {
   height: 100%;
   grid-template-rows: minmax(0, 1fr);
 }
-nav { overflow: auto; background: #f8fafc; border-right: 1px solid #d7dde6; padding: 16px 10px; }
-nav section + section { border-top: 1px solid #d7dde6; margin-top: 16px; padding-top: 16px; }
+nav { overflow: auto; background: var(--el-fill-color-lighter); border-right: 1px solid var(--el-border-color); padding: 16px 10px; }
+nav section + section { border-top: 1px solid var(--el-border-color); margin-top: 16px; padding-top: 16px; }
 h3 { font-size: 15px; margin: 0 8px 6px; }
-summary { padding: 9px 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: #475569; }
+summary { padding: 9px 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--el-text-color-regular); }
 summary span { float: right; font-weight: 400; }
 .internal-row { display: flex; align-items: center; border-radius: 7px; padding-right: 4px; }
-.internal-row:hover { background: #eef2f7; }
-.internal-row.selected { background: #e5efff; color: #1556b0; }
+.internal-row:hover { background: var(--el-fill-color-light); }
+.internal-row.selected { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 .internal-row button {
   flex: 1; min-width: 0; text-align: left; background: transparent; color: inherit;
   border: 0; padding: 9px 4px 9px 16px; cursor: pointer; font: inherit; font-size: 14px;
 }
 .internal-row button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-small { display: block; margin-top: 4px; color: #64748b; font-size: 12px; }
-.running { color: #166534; }
-.failed { color: #b91c1c; }
+small { display: block; margin-top: 4px; color: var(--el-text-color-secondary); font-size: 12px; }
+.running { color: var(--success-text); }
+.failed { color: var(--error-text); }
 .transcript { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .transcript :deep(.panel-header h2) { font-size: 16px; }
 .transcript :deep(.messages) { padding: 14px; }
 @media (max-width: 760px) {
   .internal-chats { grid-template-columns: minmax(0, 1fr); grid-template-rows: 32% minmax(0, 1fr); min-height: 420px; }
-  nav { border-right: 0; border-bottom: 1px solid #d7dde6; }
+  nav { border-right: 0; border-bottom: 1px solid var(--el-border-color); }
 }
 </style>

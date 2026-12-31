@@ -1,5 +1,6 @@
 ---
 name: computer-use
+requires_bash: true
 description: Last resort for a desktop step that direct tools, commands, APIs, scripts and browser automation cannot complete. Send this Skill to the Project on the intended device with requiresVision=true. Use bash for Cua and read for screenshots.
 ---
 

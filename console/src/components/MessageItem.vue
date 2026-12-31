@@ -98,6 +98,8 @@
             message.content
           "
           :content="message.content"
+          :interactive="message.role === 'assistant' && !message.streaming && !message.failed &&
+            !message.toolCalls?.length && !message.contextExcluded && message.stopReason !== 'aborted' && message.stopReason !== 'failed'"
         />
         <p v-else-if="message.content" class="message-text">
           {{ message.content }}

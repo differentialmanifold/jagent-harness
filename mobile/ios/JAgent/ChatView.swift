@@ -80,6 +80,7 @@ private struct ChatHistory: View {
     @State private var search = ""
     @State private var error: String?
     @State private var signingOut = false
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
         NavigationStack {
@@ -99,12 +100,16 @@ private struct ChatHistory: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
                 Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue) }
+                    }
                     Label(account.label, systemImage: "person.crop.circle")
                     Button("Sign out", role: .destructive) { signingOut = true }
                 }
             }
             .searchable(text: $search, prompt: "Search chats")
             .navigationTitle("Chats")
+            .preferredColorScheme(appearance.scheme)
             .toolbar { Button("Done") { dismiss() } }
             .task { await refresh() }
             .refreshable { await refresh() }

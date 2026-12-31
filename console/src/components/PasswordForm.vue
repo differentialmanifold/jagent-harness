@@ -46,5 +46,5 @@ async function save() {
 form { display: grid; gap: 14px; }
 label { display: grid; gap: 6px; font-size: 14px; }
 .el-button + .el-button { margin-left: 0; }
-small, p { margin: 0; font-size: 13px; color: #64748b; }
+small, p { margin: 0; font-size: 13px; color: var(--el-text-color-secondary); }
 </style>

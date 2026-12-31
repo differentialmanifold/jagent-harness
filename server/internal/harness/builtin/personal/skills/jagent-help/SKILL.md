@@ -34,6 +34,10 @@ A user's request to configure a model is allowed. A visual task can use an enabl
 
 Normal configuration work does not require a source Project. If a needed resource or operation is absent from `describe`, state the unsupported step and consult the matching source or the documented Console workflow. Browser uploads, new secret entry and external account authorization can require user participation; a Skill does not bypass that requirement.
 
+## Appearance and charts
+
+Choose System, Light or Dark in **Settings → Appearance** or **Chats → Appearance** on iOS. This preference is local to the client. For interactive charts, read `skills/visualization/SKILL.md` when available. **Export PNG** captures the current graphic.
+
 ## Chat attachments
 
 Use **Attach files**, paste or drag files into web or desktop chat. On iOS, choose **+ → Choose Files**. A message accepts up to four attachments, 10 MiB each and 20 MiB total. JPEG, PNG, GIF and WebP have previews. Other files show a name, size and download action.

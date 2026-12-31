@@ -1,3 +1,4 @@
+import './src/visualization.ts'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { readFileSync } from 'node:fs'

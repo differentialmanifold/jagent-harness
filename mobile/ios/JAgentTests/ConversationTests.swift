@@ -1,9 +1,58 @@
 import XCTest
 import UIKit
 import SwiftUI
+import WebKit
 @testable import JAgent
 
 final class ConversationTests: XCTestCase {
+    @MainActor
+    func testVisualizationFences() {
+        let source = "<script>const text = '$x$'</script>"
+        let chart = "```visualization\n\(source)\n```"
+        let reply = "First\n\(chart)\nThen $$x^2$$."
+        let blocks = ReplyText.blocks(reply, size: 17)
+        XCTAssertEqual(blocks.compactMap(\.visualization), [source])
+        XCTAssertEqual(blocks.map(\.display), [false, true, false, true, false])
+        for example in ["```html\n\(source)\n```", "````markdown\n\(chart)\n````", "```visualization\n\(source)",
+                        "```visualization\n\(String(repeating: "a", count: 131073))\n```"] {
+            XCTAssertTrue(ReplyText.blocks(example, size: 17).compactMap(\.visualization).isEmpty)
+        }
+        let many = Array(repeating: chart, count: 5).joined(separator: "\n")
+        XCTAssertEqual(ReplyText.blocks(many, size: 17).compactMap(\.visualization).count, 4)
+    }
+
+    @MainActor
+    func testIsolatedVisualizationAndPNG() async throws {
+        let session = VisualizationSession()
+        let view = session.load("""
+        <script>
+          let isolated = false
+          try { parent.document.body } catch { isolated = true }
+          if (isolated && !window.webkit?.messageHandlers?.height) document.body.append(Plot.plot({
+            width: 300, height: 180, marks: [Plot.lineY([3, 2, 6])]
+          }))
+        </script>
+        """, dark: false)
+        view.frame = CGRect(x: 0, y: 0, width: 340, height: 240)
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+        window.addSubview(view)
+        defer { view.removeFromSuperview() }
+        XCTAssertFalse(view.configuration.websiteDataStore.isPersistent)
+        for _ in 0..<100 {
+            if session.ready && session.height == 180 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(session.ready, session.error ?? "")
+        XCTAssertEqual(session.height, 180)
+        session.setDarkMode(true)
+        let mode = try await view.evaluateJavaScript("document.documentElement.style.colorScheme")
+        XCTAssertEqual(mode as? String, "dark")
+        let file = try await session.export()
+        let image = try XCTUnwrap(UIImage(contentsOfFile: file.url.path))
+        XCTAssertEqual(file.url.pathExtension, "png")
+        XCTAssertEqual(image.size, CGSize(width: 600, height: 360))
+    }
+
     @MainActor
     func testReplyMath() {
         let reply = #"""

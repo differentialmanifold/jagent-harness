@@ -25,6 +25,8 @@ The app saves the session in Keychain for that server. To switch accounts, open 
 
 ## Use chat
 
+- Choose **Chats → Appearance** to follow the system or select **Light** or **Dark**.
+- Adjust [interactive charts](../docs/guides/agents.md#interactive-charts) in a reply. Tap **Export PNG** to save or share the current plot.
 - Completed replies display [inline and standalone math formulas](../docs/guides/agents.md) on the device.
 
 - Tap **New chat** or open **Chats** to search by title and continue a conversation. Tap **Earlier messages** for more history.
@@ -55,6 +57,13 @@ The Harness receives only the text and attachments you send. iOS [may send audio
 If invited, install Apple’s **TestFlight** on your iPhone, open the invitation on that phone and tap **Accept → Install**. Launch JAgent and scan a sign-in QR code from your Console. A development build with a different bundle ID keeps its own login.
 
 ## Build from source
+
+From the repository root, use Node.js 22.18+ to bundle the offline chart renderer before the first Xcode build and after changes to its source or dependencies. Building the Console also generates `console/public/visualization.html`.
+
+```sh
+npm ci --prefix console
+npm run visualization --prefix console
+```
 
 Open [ios/JAgent.xcodeproj](ios/JAgent.xcodeproj) in Xcode on macOS. The SwiftUI app targets iOS 17 or later. Select the **JAgent** scheme, choose a simulator or iPhone and click **Run**. The app includes the **JAgentShare** extension.
 

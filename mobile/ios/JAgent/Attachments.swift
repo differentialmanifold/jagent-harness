@@ -108,15 +108,24 @@ struct FileLabel: View {
 final class DownloadedFile: Identifiable {
     let url: URL
 
-    init(temp: URL, file: ChatFile) throws {
+    private init(name: String) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        url = directory.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    }
+
+    convenience init(temp: URL, file: ChatFile) throws {
         guard Attachment.validName(file.name),
               try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize == file.size else {
             throw AttachmentError("The downloaded file does not match the attachment.")
         }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        url = directory.appendingPathComponent(file.name)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try self.init(name: file.name)
         try FileManager.default.moveItem(at: temp, to: url)
+    }
+
+    convenience init(chartPNG: Data) throws {
+        try self.init(name: "visualization.png")
+        try chartPNG.write(to: url)
     }
 
     deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

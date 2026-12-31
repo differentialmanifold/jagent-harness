@@ -240,7 +240,7 @@ async function openAgentProject(sessionId: string) {
 
 <style scoped>
 .project-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.project-view-tabs { display: flex; align-items: center; gap: 20px; padding: 10px 22px; border-bottom: 1px solid var(--el-border-color); background: #fff; }
+.project-view-tabs { display: flex; align-items: center; gap: 20px; padding: 10px 22px; border-bottom: 1px solid var(--el-border-color); background: var(--el-bg-color); }
 .project-view-tabs span { font-size: 13px; color: var(--el-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-view-tabs .el-radio-group { flex-shrink: 0; }
 @media (max-width: 980px) {

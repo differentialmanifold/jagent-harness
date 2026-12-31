@@ -1,12 +1,13 @@
 {
   "name": "jagent-console",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
+    "visualization": "node src/visualization.ts",
     "dev": "vite --host 127.0.0.1 --port 5175 --strictPort",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4175 --strictPort",
@@ -16,7 +17,9 @@
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
     "@mdit/plugin-tex": "~1.0.2",
+    "@observablehq/plot": "^0.6.19",
     "@vitejs/plugin-vue": "^6.0.7",
+    "d3": "^7.9.2",
     "element-plus": "^2.14.1",
     "katex": "^0.19.6",
     "markdown-it": "^14.3.3",

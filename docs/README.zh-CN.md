@@ -45,4 +45,4 @@
 
 ## 参与开发
 
-部分指南目前仅提供英文版。[开发与文档维护](../CONTRIBUTING.md) 说明新增功能时如何更新文档；[发布说明](releasing.md) 介绍 Harness、Console 和 npm 包的发布。
+部分指南目前仅提供英文版。[开发与文档维护](../CONTRIBUTING.md) 说明新增功能时如何更新文档。[检查发布影响](releasing.md#check-release-impact) 可了解 Harness、Console、桌面应用、npm Runner 和 TestFlight 是否需要更新。
