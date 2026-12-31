@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -104,8 +105,17 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 			return Reply{}, err
 		}
 		reply, err := readReply(resp, emit)
+		if err == nil || attempt == MaxResponseAttempts {
+			return reply, err
+		}
 		var issue *ResponseError
-		if !errors.As(err, &issue) || attempt == MaxResponseAttempts {
+		switch {
+		case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+			// Resend the same request, including any previous correction.
+			issue = &ResponseError{Code: "MODEL_RESPONSE_INTERRUPTED", Reason: "The model response ended unexpectedly.", Usage: reply.Usage, FinishReason: reply.FinishReason}
+		case errors.As(err, &issue):
+			messages = append(base, Message{Role: "system", Content: issue.correction(attempt + 1)})
+		default:
 			return reply, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -116,7 +126,6 @@ func (c Client) Complete(ctx context.Context, messages []Message, tools []Tool, 
 				return Reply{}, err
 			}
 		}
-		messages = append(base, Message{Role: "system", Content: issue.correction(attempt + 1)})
 	}
 }
 
@@ -152,6 +161,22 @@ type HTTPError int
 
 func (e HTTPError) Error() string   { return fmt.Sprintf("model returned HTTP %d", int(e)) }
 func (e HTTPError) Retryable() bool { return e == 429 || e == 408 || e >= 500 }
+
+// RateLimitError reports a provider's requested wait, or zero if unspecified.
+type RateLimitError struct{ RetryAfter time.Duration }
+
+func (e *RateLimitError) Error() string { return e.Unwrap().Error() }
+func (e *RateLimitError) Unwrap() error { return HTTPError(http.StatusTooManyRequests) }
+
+func retryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if when, err := http.ParseTime(value); err == nil && when.After(now) {
+		return when.Sub(now)
+	}
+	return 0
+}
 
 func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (*http.Response, string, error) {
 	cfg := c.Config
@@ -229,6 +254,13 @@ func (c Client) request(ctx context.Context, messages []Message, tools []Tool) (
 			}
 			err = status
 			retry = status.Retryable()
+			if status == http.StatusTooManyRequests {
+				wait := retryAfter(resp.Header.Get("Retry-After"), time.Now())
+				err = &RateLimitError{RetryAfter: wait}
+				// Leave longer waits to the caller instead of retrying too soon.
+				retry = wait <= cfg.MaxDelay
+				delay = max(delay, wait)
+			}
 		}
 		if !retry || attempt >= cfg.Attempts {
 			return nil, "", err
@@ -293,7 +325,7 @@ func providerError(raw json.RawMessage) error {
 // without an intervening blank line as well, as some gateways emit them.
 func streamData(scanner *bufio.Scanner) (string, error) {
 	var data strings.Builder
-	var errorEvent bool
+	var errorEvent, terminated bool
 	for scanner.Scan() {
 		line := scanner.Text()
 		if name, ok := strings.CutPrefix(line, "event:"); ok {
@@ -301,6 +333,7 @@ func streamData(scanner *bufio.Scanner) (string, error) {
 			continue
 		}
 		if line == "" && (data.Len() > 0 || errorEvent) {
+			terminated = true
 			break
 		}
 		value, ok := strings.CutPrefix(line, "data:")
@@ -330,6 +363,10 @@ func streamData(scanner *bufio.Scanner) (string, error) {
 	}
 	if data.Len() == 0 {
 		return "", io.EOF
+	}
+	// A clean HTTP close can still cut the final SSE event in mid-JSON.
+	if !terminated && !json.Valid([]byte(data.String())) {
+		return "", io.ErrUnexpectedEOF
 	}
 	return data.String(), nil
 }

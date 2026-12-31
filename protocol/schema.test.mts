@@ -14,6 +14,13 @@ for(const [file,type] of Object.entries(cases)) test(file,()=>{
  const validate=validator(`protocol#/definitions/${type}`)
  assert.ok(validate(JSON.parse(readFileSync(new URL(`./fixtures/${file}.json`,import.meta.url),'utf8'))),JSON.stringify(validate.errors))
 })
+test('an interrupted model response resets the draft within the same three attempts', () => {
+ const validate = validator('protocol#/definitions/StreamEvent')
+ const event = JSON.parse(readFileSync(new URL('./fixtures/model-response-interrupted.json', import.meta.url), 'utf8'))
+ assert.ok(validate(event), JSON.stringify(validate.errors))
+ for (const change of [{ resetOutput: false }, { nextAttempt: 4 }, { maxAttempts: 4 }])
+  assert.equal(validate({ ...event, payload: { ...event.payload, ...change } }), false)
+})
 test('Runner progress accepts a single tool event or a bounded batch', () => {
  const validate = validator('protocol#/definitions/RunnerProgress')
  const batch = JSON.parse(readFileSync(new URL('./fixtures/runner-progress.json', import.meta.url), 'utf8'))
@@ -163,14 +170,54 @@ test('Runner skill archives have a SHA-256 digest and a device-only download', (
  assert.equal(get.responses[200].content['application/zip'].schema.format, 'binary')
 })
 
-test('the guide and OpenAPI agree on device, contact and sign-in operations', () => {
+test('personal Agent switches cannot change the deployment Evolution policy', () => {
+ const valid = validator('protocol#/definitions/AgentSwitch')
+ for (const agent of ['review', 'dream', 'recovery']) assert.ok(valid({agent, enabled:false}))
+ assert.equal(valid({agent:'evolution', enabled:true}), false)
+ assert.equal(valid({agent:'review'}), false)
+})
+
+test('Evolution requires a browser session and validates issue decisions', () => {
+ const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
+ for (const path of ['/evolution', '/evolution/issues/{id}'])
+  for (const method of ['get', 'post'])
+   assert.deepEqual(api.paths[path][method].security, [{ browserSession: [] }])
+ const thread = JSON.parse(readFileSync(new URL('./fixtures/evolution-thread.json', import.meta.url), 'utf8'))
+ const valid = validator('protocol#/definitions/EvolutionThread')
+ assert.ok(valid(thread))
+ assert.equal(valid({ ...thread, issue: { ...thread.issue, state: 'FIXED' } }), false)
+ const board = validator('protocol#/definitions/EvolutionBoard')
+ const overview = { enabled: true, proactive: false, retryAt: 0, running: false, issues: [thread.issue], activity: thread.entries }
+ const study = { ...thread.entries[0], issueId: '', kind: 'research', text: 'Compare file conversion checks.' }
+ assert.equal(board(overview), false)
+ assert.ok(board({ ...overview, research: [study] }))
+ assert.equal(board({ ...overview, research: Array(61).fill(study) }), false)
+ const configure = validator('protocol#/definitions/EvolutionAction')
+ const enable = { action: 'configure', enabled: true }
+ assert.ok(configure(enable))
+ assert.equal(configure({ action: 'configure' }), false)
+ assert.ok(configure({ ...enable, proactive: true }))
+ assert.equal(configure({ ...enable, proactive: 'yes' }), false)
+ assert.equal(configure({ ...enable, budget: 3 }), false)
+ assert.equal(board({ ...overview, retryAt: -1, research: [] }), false)
+ assert.equal(configure({ action: 'research', text: ' ' }), false)
+ const update = validator('protocol#/definitions/EvolutionIssueAction')
+ for (const action of ['comment', 'dismiss', 'verify']) {
+  assert.ok(update({ action, text: 'The regression test now covers all three sheets.' }))
+  assert.equal(update({ action }), false)
+ }
+ assert.ok(update({ action: 'critique' }))
+ assert.equal(update({ action: 'deploy' }), false)
+})
+
+test('the guide and OpenAPI agree on device, contact, Evolution and sign-in operations', () => {
  const guide = readFileSync(new URL('./README.md', import.meta.url), 'utf8')
  const api = JSON.parse(readFileSync(new URL('./openapi.json', import.meta.url), 'utf8'))
  const documented = new Set<string>()
  const specified = new Set<string>()
  // Path parameter names can differ between examples and schemas.
  function record(operations: Set<string>, method: string, path: string) {
-  if (/^\/(access|contacts|device|devices|pairings|source)(\/|$)/.test(path))
+  if (/^\/(access|contacts|device|devices|evolution|pairings|personal\/agent-settings|source)(\/|$)/.test(path))
    operations.add(method.toUpperCase() + ' ' + path.replace(/\{[^}]+\}/g, '{}'))
  }
  for (const [path, operations] of Object.entries(api.paths))

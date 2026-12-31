@@ -12,6 +12,101 @@
         "claim": {"type": "string", "pattern": "^jdp_[A-Za-z0-9_-]{43}$"}
       }
     },
+    "AgentSettings": {
+      "type": "object",
+      "required": ["review", "dream", "recovery", "learningEnabled"],
+      "properties": {
+        "review": {"type": "boolean", "default": true},
+        "dream": {"type": "boolean", "default": true},
+        "recovery": {"type": "boolean", "default": true},
+        "learningEnabled": {"type": "boolean", "description": "The deployment permits Review and Dream."}
+      }
+    },
+    "AgentSwitch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "enabled"],
+      "properties": {
+        "agent": {"enum": ["review", "dream", "recovery"]},
+        "enabled": {"type": "boolean"}
+      }
+    },
+    "EvolutionIssue": {
+      "type": "object",
+      "required": ["id", "title", "state", "category", "occurrences", "createdAt", "updatedAt", "resolution"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "state": { "enum": ["OPEN", "CONFIRMED", "VERIFYING", "CLOSED"] },
+        "category": { "type": "string" },
+        "occurrences": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "resolution": { "type": "string" }
+      }
+    },
+    "EvolutionEntry": {
+      "type": "object",
+      "required": ["id", "issueId", "author", "kind", "text", "createdAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "issueId": { "type": "string", "description": "Empty for activity outside an issue." },
+        "author": { "type": "string" },
+        "kind": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "integer" }
+      }
+    },
+    "EvolutionBoard": {
+      "type": "object",
+      "required": ["enabled", "proactive", "retryAt", "running", "issues", "activity", "research"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "proactive": { "type": "boolean", "default": false },
+        "retryAt": { "type": "integer", "minimum": 0, "description": "Earliest automatic retry in Unix milliseconds, or zero if none is scheduled. The Harness may estimate this time." },
+        "running": { "type": "boolean" },
+        "issues": { "type": "array", "items": { "$ref": "#/definitions/EvolutionIssue" } },
+        "activity": { "type": "array", "maxItems": 60, "items": { "$ref": "#/definitions/EvolutionEntry" } },
+        "research": { "type": "array", "maxItems": 60, "items": { "$ref": "#/definitions/EvolutionEntry" } }
+      }
+    },
+    "EvolutionThread": {
+      "type": "object",
+      "required": ["issue", "entries"],
+      "properties": {
+        "issue": { "$ref": "#/definitions/EvolutionIssue" },
+        "entries": { "type": "array", "items": { "$ref": "#/definitions/EvolutionEntry" } }
+      }
+    },
+    "EvolutionAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "proactive": { "type": "boolean", "default": false },
+        "title": { "type": "string", "maxLength": 160, "pattern": "\\S" },
+        "text": { "type": "string", "maxLength": 4000, "pattern": "\\S" }
+      },
+      "oneOf": [
+        { "properties": { "action": { "const": "configure" } }, "required": ["enabled"] },
+        { "properties": { "action": { "const": "research" } }, "required": ["text"] },
+        { "properties": { "action": { "const": "review" } } },
+        { "properties": { "action": { "const": "create" } }, "required": ["title", "text"] }
+      ]
+    },
+    "EvolutionIssueAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "enum": ["comment", "investigate", "critique", "confirm", "dismiss", "verify", "reopen"] },
+        "text": { "type": "string", "maxLength": 4000 }
+      },
+      "if": { "properties": { "action": { "enum": ["comment", "dismiss", "verify"] } } },
+      "then": { "required": ["text"], "properties": { "text": { "pattern": "\\S" } } }
+    },
     "ContactDirectory": {
       "type": "object",
       "required": ["userId", "contacts"],
@@ -491,6 +586,7 @@
               "code": {
                 "enum": [
                   "MODEL_OUTPUT_TRUNCATED",
+                  "MODEL_RESPONSE_INTERRUPTED",
                   "INVALID_TOOL_JSON",
                   "INVALID_TOOL_ARGUMENT_TYPE"
                 ]

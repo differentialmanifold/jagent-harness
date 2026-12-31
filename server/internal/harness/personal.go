@@ -161,7 +161,7 @@ func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile)
 		if p.Enabled {
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status IN ('RUNNING','WAITING_REPAIR')", owner, p.ID)
+		rows, err := tx.QueryContext(ctx, "SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND source<>'EVOLUTION' AND status IN ('RUNNING','WAITING_REPAIR')", owner, p.ID)
 		if err != nil {
 			return err
 		}
@@ -177,7 +177,7 @@ func (s *Server) updateAgent(ctx context.Context, owner string, p *agentProfile)
 		if err = rows.Err(); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE harness_runs SET cancelled=true WHERE owner=$1 AND phase='RUNNING' AND id IN (SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND status IN ('RUNNING','WAITING_REPAIR'))", owner, p.ID)
+		_, err = tx.ExecContext(ctx, "UPDATE harness_runs SET cancelled=true WHERE owner=$1 AND phase='RUNNING' AND id IN (SELECT run FROM harness_inbox WHERE owner=$1 AND agent=$2 AND source<>'EVOLUTION' AND status IN ('RUNNING','WAITING_REPAIR'))", owner, p.ID)
 		return err
 	})
 	if err == nil {
@@ -320,6 +320,8 @@ func (s *Server) personalRoute(pattern string, fn func(*request, agentProfile) (
 	})
 }
 func (s *Server) personalRoutes() {
+	s.route("GET /personal/agent-settings", browserOnly, s.agentSettings)
+	s.route("POST /personal/agent-settings", browserOnly, s.agentSettings)
 	const base = "/personal/agents/{agent}"
 	const thread = base + "/conversations/{session}"
 	s.personalRoute("GET /personal/defaults", func(c *request, p agentProfile) (any, error) {

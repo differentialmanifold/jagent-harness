@@ -64,7 +64,11 @@ func (s *Server) refreshWork(ctx context.Context, since int64) error {
  UNION ALL SELECT owner,'session',id,'' FROM harness_sessions WHERE $4 AND updated_at >= $2
  UNION ALL SELECT owner,'run',id,device_id FROM harness_runs WHERE ($3 OR $5) AND cancelled AND phase IN ('RUNNING','CLAIMED')
  UNION ALL SELECT i.owner,'run',i.run,'' FROM harness_inbox i JOIN harness_agents a ON a.owner=i.owner AND a.id=i.agent
- WHERE $5 AND i.status IN ('RUNNING','WAITING_REPAIR') AND NOT a.enabled`, now(), since, devices, streams, running)
+ WHERE $5 AND i.status IN ('RUNNING','WAITING_REPAIR') AND (
+   (i.source<>'EVOLUTION' AND NOT a.enabled) OR
+   (i.source='EVOLUTION' AND (NOT EXISTS (SELECT 1 FROM harness_evolution WHERE enabled)
+     OR (NOT `+proactiveEnabled+` AND EXISTS (SELECT 1 FROM harness_evolution_entries e
+       WHERE e.id=i.id AND e.author='Harness' AND e.kind IN ('review','research'))))))`, now(), since, devices, streams, running)
 	if err != nil {
 		return err
 	}

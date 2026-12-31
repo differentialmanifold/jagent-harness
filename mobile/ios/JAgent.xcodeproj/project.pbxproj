@@ -22,6 +22,8 @@
 		7998DE55D3A968DA66C387D8 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 346EE7BFF8B5DBB5629A05D40ED5CC85 /* Foundation.framework */; };
 		81471D2FEA751E72FEB4477AB4B18264 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1629351C21451DC79B20A691721A6EB1 /* Conversation.swift */; };
 		8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */; };
+		8375476A8548FAE09CE15E4D0B202B09 /* ReplyText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */; };
+		8375476A8548FAE09CE15E4D0B202B0A /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 89F6B178717C7B28E50C19422C5BB436 /* SwiftMath */; };
 		85BE936FCD96E223861791ED6D508FA8 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */; };
 		918B71F11E153EFE8A643801 /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA72318BA2E482DC3AAD8138 /* QRScanner.swift */; };
 		95AE76B70D020D4C0F55E2FF33B9F392 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */; };
@@ -88,6 +90,7 @@
 		2ED830183DCF43ACBFAB2EB7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		744C8CEC2DC5E7C972BCA76B /* Chat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReplyText.swift; sourceTree = "<group>"; };
 		99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
 		A30D48484C174D604DB8D37F547CAF0A /* ChatUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatUITests.swift; sourceTree = "<group>"; };
 		A8B28EF4EB39401CA6F27866A526350E /* JAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -115,6 +118,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9BA738D02893C99EE733B46729BACEBB /* Foundation.framework in Frameworks */,
+				8375476A8548FAE09CE15E4D0B202B0A /* SwiftMath in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -186,6 +190,7 @@
 				1629351C21451DC79B20A691721A6EB1 /* Conversation.swift */,
 				6202C9CCD198FB4CC6C32279 /* Dictation.swift */,
 				89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */,
+				89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */,
 				F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */,
 				469E7B0A6FA2B4DAF97663F07AE664AC /* Info.plist */,
 				6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */,
@@ -263,6 +268,9 @@
 				23E754E58490CE986237EDE8 /* PBXTargetDependency */,
 			);
 			name = JAgent;
+			packageProductDependencies = (
+				89F6B178717C7B28E50C19422C5BB436 /* SwiftMath */,
+			);
 			productName = JAgent;
 			productReference = A8B28EF4EB39401CA6F27866A526350E /* JAgent.app */;
 			productType = "com.apple.product-type.application";
@@ -322,6 +330,9 @@
 			);
 			mainGroup = 75A408C56A9EE38C0AA17E44A3F3F795;
 			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				89F6B178717C7B28E50C19422C5BB437 /* XCRemoteSwiftPackageReference "SwiftMath" */,
+			);
 			preferredProjectObjectVersion = 100;
 			productRefGroup = A02A2A362F0672C99C9E19124AF9B9D0 /* Products */;
 			projectDirPath = "";
@@ -392,6 +403,7 @@
 				81471D2FEA751E72FEB4477AB4B18264 /* Conversation.swift in Sources */,
 				1B6C5D38DE1427AE4D84A67C /* Dictation.swift in Sources */,
 				8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */,
+				8375476A8548FAE09CE15E4D0B202B09 /* ReplyText.swift in Sources */,
 				2333478AE7095FF020B1A14D1C126D50 /* Attachments.swift in Sources */,
 				67B6C1784463D2BB59CE10C2 /* Chat.swift in Sources */,
 			);
@@ -447,7 +459,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgent/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -455,7 +467,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				JAGENT_SERVER_URL = "";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
@@ -552,12 +564,12 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgentShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).share";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -590,12 +602,12 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgentShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID).share";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -630,7 +642,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgent/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -638,7 +650,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				JAGENT_SERVER_URL = "";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(JAGENT_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
@@ -769,6 +781,22 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		89F6B178717C7B28E50C19422C5BB437 /* XCRemoteSwiftPackageReference "SwiftMath" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mgriebling/SwiftMath.git";
+			requirement = { kind = exactVersion; version = 1.8.1; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		89F6B178717C7B28E50C19422C5BB436 /* SwiftMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 89F6B178717C7B28E50C19422C5BB437 /* XCRemoteSwiftPackageReference "SwiftMath" */;
+			productName = SwiftMath;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = BF4B4287230FE94BAE643552948CBB30 /* Project object */;
 }

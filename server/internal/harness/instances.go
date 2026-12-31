@@ -280,7 +280,7 @@ func (s *Server) recoverDecision(ctx context.Context, owner, id, old string) err
 			return err
 		}
 		switch r.Source {
-		case repairSource, reviewSource, dreamSource:
+		case repairSource, reviewSource, dreamSource, evolutionSource:
 			if r.Source == repairSource {
 				r.Run = store.Secret("run_")
 			}

@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS harness_knowledge (owner TEXT NOT NULL,scope TEXT NOT
 CREATE TABLE IF NOT EXISTS harness_agents (
     owner TEXT NOT NULL,id TEXT NOT NULL,revision BIGINT NOT NULL,profile TEXT NOT NULL,enabled BOOLEAN NOT NULL,PRIMARY KEY(owner,id)
 );
+CREATE TABLE IF NOT EXISTS harness_agent_settings (
+    owner TEXT PRIMARY KEY, review BOOLEAN NOT NULL DEFAULT true, recovery BOOLEAN NOT NULL DEFAULT true,
+    proactive BOOLEAN NOT NULL DEFAULT false
+);
 CREATE TABLE IF NOT EXISTS harness_conversations (
     owner TEXT NOT NULL,id TEXT NOT NULL,agent TEXT NOT NULL,created BIGINT NOT NULL,PRIMARY KEY(owner,id)
 );
@@ -202,6 +206,40 @@ CREATE TABLE IF NOT EXISTS harness_dreams (
  owner TEXT PRIMARY KEY, insights TEXT NOT NULL
 );
 
+-- One private product-improvement workspace per deployment. The existing
+-- inbox owns scheduling, concurrency and crash recovery for its jobs.
+CREATE TABLE IF NOT EXISTS harness_evolution (
+ id INTEGER PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT true, retry_at BIGINT NOT NULL DEFAULT 0,
+ study_at BIGINT NOT NULL DEFAULT 0, revision TEXT NOT NULL DEFAULT '', approved_model TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO harness_evolution(id,enabled) VALUES(1,true) ON CONFLICT DO NOTHING;
+-- One recovery estimate per approved model fingerprint, shared by replicas.
+CREATE TABLE IF NOT EXISTS harness_evolution_quota (
+ model_id TEXT PRIMARY KEY, first_at BIGINT NOT NULL, blocked_until BIGINT NOT NULL, estimate_ms BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS harness_evolution_issues (
+ id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, state TEXT NOT NULL,
+ occurrences INTEGER NOT NULL, resolution TEXT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS harness_evolution_entries (
+ id TEXT PRIMARY KEY, issue TEXT NOT NULL, author TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, created BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS harness_evolution_thread ON harness_evolution_entries(issue,created,id);
+CREATE INDEX IF NOT EXISTS harness_evolution_activity ON harness_evolution_entries(created,id);
+CREATE TABLE IF NOT EXISTS harness_evolution_examples (
+ issue TEXT NOT NULL, owner TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY(issue,owner,root)
+);
+CREATE TABLE IF NOT EXISTS harness_evolution_seen (
+ owner TEXT NOT NULL, root TEXT NOT NULL, PRIMARY KEY(owner,root)
+);
+DROP INDEX IF EXISTS harness_evolution_outcomes;
+CREATE INDEX IF NOT EXISTS harness_failed_inbox ON harness_inbox(owner,run) WHERE status='FAILED';
+CREATE INDEX IF NOT EXISTS harness_interrupted_runs ON harness_runs(owner,id) WHERE phase='INTERRUPTED';
+CREATE INDEX IF NOT EXISTS harness_failed_deliveries ON harness_reply_target(owner,id) WHERE NOT delivered AND attempts>=5;
+CREATE INDEX IF NOT EXISTS harness_work_member ON harness_work_links(owner,member);
+CREATE INDEX IF NOT EXISTS harness_evolution_oldest ON harness_inbox(created,owner,run)
+ WHERE source IN ('USER','FEISHU') AND status IN ('DONE','FAILED');
+
 CREATE TABLE IF NOT EXISTS harness_schedules (
  owner TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, revision BIGINT NOT NULL,
  title TEXT NOT NULL, prompt TEXT NOT NULL, cron TEXT NOT NULL,
@@ -214,9 +252,10 @@ CREATE INDEX IF NOT EXISTS harness_schedule_retry ON harness_schedules(retry_at)
 -- Only unfinished work participates in periodic dispatch.
 CREATE INDEX IF NOT EXISTS harness_pending_inbox ON harness_inbox(owner,session,created,id) WHERE status='PENDING';
 DROP INDEX IF EXISTS harness_ready_inbox;
-CREATE INDEX IF NOT EXISTS harness_inbox_priority ON harness_inbox(
+DROP INDEX IF EXISTS harness_inbox_priority;
+CREATE INDEX IF NOT EXISTS harness_dispatch_priority ON harness_inbox(
     (CASE WHEN source='CONTEXT_REPAIR' THEN 0 WHEN source IN ('USER','FEISHU') THEN 1
-          WHEN source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 ELSE 2 END),created,owner,id
+          WHEN source IN ('KNOWLEDGE_REVIEW','WIKI_DREAM') THEN 3 WHEN source='EVOLUTION' THEN 4 ELSE 2 END),created,owner,id
 ) WHERE status='PENDING';
 CREATE INDEX IF NOT EXISTS harness_due_tasks ON harness_tasks(due,owner,id) WHERE due>0;
 CREATE INDEX IF NOT EXISTS harness_due_replies ON harness_reply_target(next_at,owner,id) WHERE NOT delivered AND attempts<5;

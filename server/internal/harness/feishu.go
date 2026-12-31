@@ -389,6 +389,9 @@ func (f *feishuService) deliver(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if deliveryErr == nil || i.attempts >= 5 {
+			f.s.signal("evolution-work")
+		}
 	}
 	return nil
 }

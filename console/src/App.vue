@@ -74,11 +74,13 @@
       </main>
 
       <KeepAlive>
-        <PersonalAgentsPanel v-if="activeView !== 'projects' && activeView !== 'contacts'" ref="personalPanelRef"
-          :view="activeView" @chat="activeView = 'chat'" @changed="loadProvider"
+        <PersonalAgentsPanel v-if="activeView !== 'projects' && activeView !== 'contacts' && activeView !== 'evolution'" ref="personalPanelRef"
+          :view="activeView" :local="userId === 'local'" v-model:settings-page="settingsPage"
+          @chat="activeView = 'chat'" @changed="loadProvider"
           @open-project="openAgentProject" />
       </KeepAlive>
       <ContactsPanel v-if="activeView === 'contacts'" />
+      <EvolutionPanel v-if="userId === 'local' && activeView === 'evolution'" @configure="openAgentSettings" />
     </div>
 
     <ProjectDialog
@@ -127,9 +129,19 @@ const ConfigurationPanel = defineAsyncComponent({
   errorComponent: () => h('p', { role: 'alert' }, 'Could not load settings. Check the connection and reload the page.'),
 })
 
-const views = ['chat', 'tasks', 'projects', 'knowledge', 'contacts', 'settings'] as const
-type View = typeof views[number]
+const EvolutionPanel = defineAsyncComponent(() => import('./components/EvolutionPanel.vue'))
+const props = defineProps<{ userId: string }>()
+const tabs = ['chat', 'tasks', 'projects', 'knowledge', 'contacts', 'evolution', 'settings'] as const
+type View = typeof tabs[number]
+const views = computed(() => tabs.filter(tab => tab !== 'evolution' || props.userId === 'local'))
 const activeView = ref<View>('chat')
+const settingsPage = ref('system-models')
+
+function openAgentSettings() {
+  settingsPage.value = 'agents'
+  activeView.value = 'settings'
+}
+
 const projectConfigurationVisited = ref(false)
 const projectView = ref('chat'), projectConfigurationRef = ref<EditorPanel | null>(null), personalPanelRef = ref<EditorPanel | null>(null)
 async function changeProjectView(view?: string | number | boolean) {
@@ -233,6 +245,9 @@ async function openAgentProject(sessionId: string) {
 .project-view-tabs .el-radio-group { flex-shrink: 0; }
 @media (max-width: 980px) {
   .project-view-tabs { padding: 8px 12px; gap: 12px; }
+}
+@media (max-width: 720px) {
+  .app-tabs:has(button:nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row; }
 }
 
 </style>

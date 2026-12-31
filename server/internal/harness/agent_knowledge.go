@@ -330,11 +330,15 @@ func (s *Server) agentKnowledgeRoutes() {
 		if !p.Enabled {
 			return nil, invalid("Agent is paused")
 		}
-		if !learningEnabled() {
-			return nil, invalid("Learning reviews are disabled")
-		}
 		id := store.Secret("review_")
 		err := store.Transaction(c.Context(), s.db, func(tx *sql.Tx) error {
+			var paused bool
+			if err := tx.QueryRowContext(c.Context(), "SELECT EXISTS (SELECT 1 FROM harness_agent_settings WHERE owner=$1 AND NOT review)", c.id()).Scan(&paused); err != nil {
+				return err
+			}
+			if paused || !learningEnabled() {
+				return invalid("Learning reviews are disabled")
+			}
 			root, err := reviewRequestRoot(c.Context(), tx, c.id(), p.ID, b.SessionID, b.RunID)
 			if err != nil {
 				return err

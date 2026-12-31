@@ -6,6 +6,8 @@
 
 Each account starts in **Chat** with JAgent, its primary Agent. Give it a goal. JAgent can create or reuse other Agents for lasting roles and report back in the same chat. You can follow the work in **Tasks** and **Projects** without managing the team.
 
+Chat replies render inline formulas such as `$x^2$` or `\(x^2\)`. For a displayed equation, put `$$\frac{1}{2}$$` or `\[\frac{1}{2}\]` on its own line. Use code spans or fenced code blocks to show the source.
+
 ![JAgent sends work to a Project. Its Runner executes tools on the selected device and returns the results.](../../assets/architecture.svg)
 
 ## 1. Start and meet JAgent
@@ -134,7 +136,11 @@ In **Chat**, ask JAgent to “Send Sam the message ‘The build is ready’.” 
 
 ## Manage the Agent
 
-Use **Settings → Personalization** to edit the current Agent or pause it. Renaming JAgent keeps its primary role. You can also ask it to change its own instructions, pause a colleague, or retire one. Retirement pauses the Agent and removes it from discovery. Its history remains available in **Settings → Advanced → Agents**. Open it and choose **Restore Agent** to resume.
+In **Settings → Advanced → Agents**, choose **Open** beside JAgent or another Agent to view its profile.
+
+The switches under **Built-in Agents** are on by default. **Review** checks completed work for reusable lessons. **Dream** uses the same switch as its built-in schedule. **Context recovery** controls new repair chats when compaction cannot fit a request. The server can disable Review and Dream together. Only `local` sees [Evolution](evolution.md), which starts in passive mode.
+
+Use **Settings → Personalization** to edit the current Agent or choose **Pause Agent**. To resume, choose **Resume Agent** in the banner. Renaming JAgent keeps its primary role. You can also ask it to change its own instructions, pause a colleague, or retire one. Retirement pauses the Agent and removes it from discovery. Its history remains available in **Settings → Advanced → Agents**. Open it and choose **Restore Agent** to resume.
 
 Open **Settings → Advanced → Internal chats** to read a transcript alongside the conversation list. Chats are grouped by Agent and then by purpose (learning review, Dream or context recovery). Reviews appear under the Agent whose work was reviewed. Internal chats are read-only. Switch back to **Chat** to continue your conversation.
 
@@ -144,7 +150,7 @@ Open **Settings → Advanced → Internal chats** to read a transcript alongside
 - **Settings → Tools** selects this Agent's own server-side operations. Check **Settings → Personalization → Assigned device** for its execution environment. Select local tools in the Project’s **Configuration → Tools**.
 - **Settings → Runtime Context → Runtime Preview** shows the system prompt produced from current settings. It is not a saved historical model request. Current memory and task progress are visible in **Knowledge** and **Tasks**; see [Configuration](configuration.md).
 
-**Pause Agent** prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
+Pausing an Agent prevents new decisions and stops its active conversation turns. Already submitted project jobs and external processes need to be inspected or stopped through their Projects. Each conversation processes its messages in queue order. Other conversations of the same Agent can run concurrently, including while a conversation waits for context recovery. For writes in the same workspace, Agent-dispatched work runs in sequence; this does not lock commands started manually outside that dispatch.
 
 Each Agent has configurable work tools. Their schemas describe the available operations.
 

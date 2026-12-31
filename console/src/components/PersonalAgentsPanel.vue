@@ -3,7 +3,7 @@
     <p v-if="error" class="personal-error" role="alert">{{ error }}</p>
     <p v-if="!selected" role="status">Loading JAgent…</p>
     <template v-else>
-      <header v-if="selectedId !== primaryAgentId || !selected.enabled" class="agent-banner">
+      <header v-if="setting !== 'agents' && (selectedId !== primaryAgentId || !selected.enabled)" class="agent-banner">
         <strong>{{ selected.name }}{{ selected.retired ? ' · Retired' : selected.enabled ? '' : ' · Paused' }}</strong>
         <el-button v-if="!selected.enabled" :loading="busy" @click="togglePause">{{ selected.retired ? "Restore Agent" : "Resume Agent" }}</el-button>
         <el-button v-if="selectedId !== primaryAgentId" text type="primary" @click="chooseAgent(primaryAgentId)">Back to JAgent</el-button>
@@ -44,7 +44,7 @@
       <el-tabs v-if="view === 'knowledge'" v-model="knowledgeTab" class="personal-tabs">
         <el-tab-pane label="Wiki" name="wiki">
           <WikiPanel v-if="knowledgeTab === 'wiki'" :key="selectedId"
-            :agent-id="selectedId" @saved="knowledgeSaved" />
+            :agent-id="selectedId" @saved="agentSaved" />
         </el-tab-pane>
         <el-tab-pane v-for="item in historyTabs" :key="item.name" :label="item.label" :name="item.name">
           <AgentLearningPanel
@@ -55,14 +55,14 @@
             :conversation-id="sessionId"
             :enabled="selected.enabled"
             :revision="selected.revision"
-            @saved="knowledgeSaved"
+            @saved="agentSaved"
             @open-project="openProject($event)"
             @open-conversation="openAgentConversation"
             @open-review="id => preview = { sessionId: id, title: 'Learning review', internalKind: 'review' }"
           />
         </el-tab-pane>
       </el-tabs>
-      <ConfigurationPanel v-if="view === 'settings'" ref="settingsRef" mode="global" :project-groups="[]"
+      <ConfigurationPanel v-if="view === 'settings'" ref="settingsRef" mode="global" v-model:active-item="settingsPage" :project-groups="[]"
         :agent-name="selected.name" :before-agent-leave="beforeAgentLeave" @changed="emit('changed')">
         <template #default="{ item }">
           <template v-if="item === 'profile'">
@@ -124,23 +124,14 @@
           <AgentToolsPanel v-else-if="item === 'tools' && profile" v-model="profile.disabledTools" :tools="agentTools"
             :busy="busy" @save="saveProfile" />
           <AgentResourcesPanel v-else-if="item === 'skills'" ref="configurationSkillsRef" :key="selectedId"
-            :agent-id="selectedId" @saved="knowledgeSaved" />
+            :agent-id="selectedId" @saved="agentSaved" />
           <AgentChannelsPanel v-else-if="item === 'channels'" :key="selectedId" :agent-id="selectedId" />
           <template v-else-if="item === 'runtime'">
             <RuntimeContextPanel v-if="sessionId" :session-id="sessionId" :title="activeConversation?.title" :key="selected.revision" />
             <el-empty v-else description="Create a chat to preview its runtime context." />
           </template>
-          <template v-else-if="item === 'agents'">
-            <article v-for="agent in orderedAgents" :key="agent.id" class="agent-row">
-              <div>
-                <strong>{{ agent.name }}</strong>
-                <el-tag v-if="agent.id === primaryAgentId" size="small">Primary</el-tag>
-                <small>{{ agent.retired ? 'Retired' : agent.enabled ? 'Active' : 'Paused' }}</small>
-                <p>{{ agent.description }}</p>
-              </div>
-              <el-button :disabled="busy" @click="chooseAgent(agent.id)">Open</el-button>
-            </article>
-          </template>
+          <AgentSwitches v-else-if="item === 'agents'" :agents="orderedAgents" :local="local" :active="active"
+            :busy="busy" @open="chooseAgent" />
           <InternalChatsPanel v-else-if="item === 'internal' && primary" ref="internalPanel" v-slot="{ chat }"
             :agents="agents" :chats="primaryChats" :busy="busy" @rename="renameChat" @remove="removeChat">
             <AgentConversation :key="chat.sessionId" :agent="primary" :agents="agents"
@@ -200,20 +191,22 @@ import WikiPanel from "./WikiPanel.vue";
 import AgentLearningPanel from "./AgentLearningPanel.vue";
 import AgentResourcesPanel from "./AgentResourcesPanel.vue";
 import AgentToolsPanel from "./AgentToolsPanel.vue";
+import AgentSwitches from "./AgentSwitches.vue";
 import AgentChannelsPanel from "./AgentChannelsPanel.vue";
 import AgentTasksPanel from "./AgentTasksPanel.vue";
 import { primaryAgentId } from "../api/personal.ts";
 import { errorText, request } from "../api/http.ts";
 
-const props = defineProps<{ view: 'chat' | 'tasks' | 'knowledge' | 'settings' }>()
+const props = defineProps<{ view: 'chat' | 'tasks' | 'knowledge' | 'settings'; local: boolean }>()
+const settingsPage = defineModel<string>('settingsPage', { required: true })
 const emit = defineEmits<{
   'open-project': [session: string]
   chat: []
   changed: []
 }>()
 const ConfigurationPanel = defineAsyncComponent(() => import('./ConfigurationPanel.vue'))
-const settingsRef = ref<(EditorPanel & { activeItem: string }) | null>(null)
-const setting = computed(() => props.view === 'settings' ? settingsRef.value?.activeItem : undefined)
+const settingsRef = ref<EditorPanel | null>(null)
+const setting = computed(() => props.view === 'settings' ? settingsPage.value : undefined)
 const { devices, error: deviceError, loading: deviceLoading, load: loadDevices } = inject(deviceDirectoryKey)!
 const taskTab = ref('tasks')
 const historyTabs = [
@@ -449,7 +442,7 @@ async function newChat() {
     createConversation(`Chat ${ordinaryChats.value.length + 1}`),
   );
 }
-function knowledgeSaved(saved: Agent) {
+function agentSaved(saved: Agent) {
   agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
   if (JSON.stringify(profile.value) === lastProfile) resetProfile();
 }
@@ -487,14 +480,13 @@ async function reloadProfile() {
 async function togglePause() {
   if (!await beforeAgentLeave()) return;
   await action(async () => {
-    if (!selected.value) return;
-    const saved = await post<Agent>("/agents", {
-      ...selected.value,
-      enabled: !selected.value.enabled,
+    const agent = selected.value;
+    if (!agent) return;
+    agentSaved(await post<Agent>("/agents", {
+      ...agent,
+      enabled: !agent.enabled,
       retired: false,
-    });
-    agents.value = agents.value.map((a) => (a.id === saved.id ? saved : a));
-    if (JSON.stringify(profile.value) === lastProfile) resetProfile();
+    }));
   });
 }
 async function openTaskConversation(id: string) {
@@ -563,19 +555,15 @@ onBeforeUnmount(() => {
 .personal-tabs :deep(#pane-tasks) { height: 100%; }
 .preview-transcript { display: flex; flex-direction: column; height: 70dvh; }
 .personal-settings { max-width: 760px; margin-bottom: 20px; }
-.agent-row, .agent-banner {
+.agent-banner {
   display: flex;
   align-items: center;
   gap: 12px;
   border-bottom: 1px solid var(--el-border-color-light);
-  padding: 14px 0;
+  padding: 6px 18px;
+  background: #f0f6ff;
   overflow-wrap: anywhere;
 }
-.agent-row { justify-content: space-between; max-width: 860px; }
-.agent-row strong, .agent-row small { margin-right: 10px; }
-.agent-row small { margin-left: 8px; }
-.agent-row p { margin: 6px 0 0; font-size: 14px; color: #475569; }
-.agent-banner { padding: 6px 18px; background: #f0f6ff; }
 .agent-banner strong { margin-right: auto; }
 .personal-muted, small { color: #667085; font-size: 12px; line-height: 1.6; }
 .personal-error { color: var(--el-color-danger); white-space: pre-wrap; font-size: 13px; }

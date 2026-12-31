@@ -16,6 +16,45 @@ import (
 	"github.com/differentialmanifold/jagent-harness/server/internal/idlehttp"
 )
 
+func TestRetryAfter(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for value, want := range map[string]time.Duration{
+		"90": 90 * time.Second,
+		now.Add(time.Hour).Format(http.TimeFormat):    time.Hour,
+		now.Add(-time.Minute).Format(http.TimeFormat): 0,
+		"-1": 0, "invalid": 0, "": 0,
+	} {
+		if got := retryAfter(value, now); got != want {
+			t.Errorf("Retry-After %q: got %s, want %s", value, got, want)
+		}
+	}
+}
+
+func TestRateLimitPreservesHTTPStatus(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		want   time.Duration
+		calls  int32
+	}{{"3600", time.Hour, 1}, {"", 0, 3}} {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", tc.header)
+			http.Error(w, "private provider details", http.StatusTooManyRequests)
+		}))
+		client := idleModelClient(server.URL, time.Second, 3)
+		client.Config.MaxDelay = time.Second
+		_, err := client.Complete(t.Context(), nil, nil, func(string, string) {})
+		server.Close()
+		var limit *RateLimitError
+		var status HTTPError
+		if !errors.As(err, &limit) || limit.RetryAfter != tc.want || !errors.As(err, &status) || status != 429 ||
+			err.Error() != "model returned HTTP 429" || calls.Load() != tc.calls {
+			t.Errorf("Retry-After %q: limit=%#v status=%d calls=%d err=%v", tc.header, limit, status, calls.Load(), err)
+		}
+	}
+}
+
 func TestHTTPClientIdleTimeout(t *testing.T) {
 	const idle = time.Second
 	messages := []Message{{Role: "user", Content: "ping"}}

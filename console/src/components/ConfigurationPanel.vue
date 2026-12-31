@@ -189,7 +189,7 @@ const props = defineProps({
 
 defineEmits(['changed', 'rename-project'])
 
-const activeItem = ref(props.mode === 'global' ? 'system-models' : 'general')
+const activeItem = defineModel<string>('activeItem', { default: 'general' })
 const settingsGroups = computed(() => [
   { id: 'system', title: 'Account', items: [
     { key: 'system-models', label: 'Models', icon: Cpu, hint: 'Default model, available capabilities and connection settings.' },
@@ -204,7 +204,7 @@ const settingsGroups = computed(() => [
     { key: 'runtime', label: 'Runtime Context', icon: View, hint: 'Preview the selected chat with current settings.' },
   ] },
   { id: 'advanced', title: 'Advanced', items: [
-    { key: 'agents', label: 'Agents', icon: UserFilled, hint: 'JAgent creates and reuses Agents when a task needs a separate role.' },
+    { key: 'agents', label: 'Agents', icon: UserFilled, hint: 'Open an Agent or manage built-in Agents. Changes save immediately.' },
     { key: 'internal', label: 'Internal chats', icon: ChatDotRound, hint: 'Read reviews, dreams and context recovery chats by Agent.' },
     { key: 'external-agents', label: 'External agents', icon: Connection, hint: 'Connect an assistant such as Codex to JAgent.' },
     { key: 'global-agent-rules', label: 'Project defaults', icon: Document, hint: 'Shared instructions for all Projects.' },
@@ -312,7 +312,7 @@ async function confirmDiscard() {
   }
 }
 
-defineExpose({ beforeLeave: confirmDiscard, activeItem })
+defineExpose({ beforeLeave: confirmDiscard })
 </script>
 
 <style scoped>

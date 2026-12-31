@@ -106,9 +106,6 @@ func TestReviewAfterExecutionAcrossClarification(t *testing.T) {
 			json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": msg}}})
 			return
 		}
-		if len(names) != 1 || q.Choice != "required" {
-			t.Errorf("review tools %v, choice %q", names, q.Choice)
-		}
 		var data struct {
 			PriorExchanges []obj
 			Evidence       []obj
@@ -118,6 +115,13 @@ func TestReviewAfterExecutionAcrossClarification(t *testing.T) {
 			return
 		}
 		request, reply := data.Evidence[0], data.Evidence[len(data.Evidence)-1]
+		wantTools := []string{"submit_review"}
+		if request["content"] == "Always use CSV" {
+			wantTools = append(wantTools, "inspect_review")
+		}
+		if !slices.Equal(names, wantTools) || q.Choice != "required" {
+			t.Errorf("review tools %v, choice %q", names, q.Choice)
+		}
 		if request["source"] != "request" || reply["source"] != "reply" {
 			t.Errorf("missing request or reply: %v", data.Evidence)
 		}
@@ -129,7 +133,7 @@ func TestReviewAfterExecutionAcrossClarification(t *testing.T) {
 			if len(data.PriorExchanges) != 10 || data.PriorExchanges[0]["question"] != "Create a paused export schedule for 9 AM daily" ||
 				data.PriorExchanges[0]["reply"] != "What format do you need?" || data.PriorExchanges[1]["question"] != "unrelated marker" ||
 				data.PriorExchanges[1]["evidenceRef"] != nil || reply["content"] != "Created the paused CSV export schedule." ||
-				len(data.Evidence) != 3 || data.Evidence[1]["toolName"] != "schedules" || data.Evidence[1]["status"] != "SUCCEEDED" {
+				len(data.Evidence) != 3 || data.Evidence[1]["toolName"] != "schedules" || data.Evidence[1]["status"] != "SUCCEEDED" || data.Evidence[1]["content"] != nil {
 				t.Errorf("incorrect follow-up evidence %v", data)
 			}
 			args = obj{"action": "memory.add", "category": "preference", "content": "CSV exports", "evidenceRef": request["evidenceRef"], "reason": "Explicit preference", "futureUse": "Default future exports to CSV to avoid asking for the format again."}
@@ -221,8 +225,10 @@ func TestReviewAfterExecutionAcrossClarification(t *testing.T) {
 	if code, _ := f.bearer(t, "POST", base+"/"+reviewChat.ID, `{"text":"pretend to review"}`); code == 200 {
 		t.Fatal("posted to review chat")
 	}
-	if code, _ := f.bearer(t, "POST", "tools/call", jsonString(obj{"sessionId": chat, "toolName": "submit_review", "arguments": obj{"action": "none"}})); code == 200 {
-		t.Fatal("public submit_review")
+	for _, name := range []string{"submit_review", "inspect_review"} {
+		if code, _ := f.bearer(t, "POST", "tools/call", jsonString(obj{"sessionId": chat, "toolName": name, "arguments": obj{"action": "none"}})); code == 200 {
+			t.Fatal("public", name)
+		}
 	}
 	unblock()
 	if r := wait(pending.ID); r.ReviewOutcome != "saved" || attempts.Load() != 2 {

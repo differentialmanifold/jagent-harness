@@ -407,9 +407,7 @@ private struct ExchangeView: View {
         if !item.answer.isEmpty || item.answerImages?.isEmpty == false {
             VStack(alignment: .leading, spacing: 10) {
                 if !item.answer.isEmpty {
-                    let rich = try? AttributedString(markdown: item.answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-                    Text(rich ?? AttributedString(item.answer)).textSelection(.enabled).lineSpacing(4)
-                        .accessibilityIdentifier("answer")
+                    ReplyText(source: item.answer)
                 }
                 if let images = item.answerImages, !images.isEmpty { PhotoStrip(images: images) }
             }.frame(maxWidth: .infinity, alignment: .leading)

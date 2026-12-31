@@ -125,16 +125,25 @@ test('response recovery discards the partial draft and replays only the accepted
     { ...turn, type: 'message_start' },
     { ...turn, type: 'model_retry', payload: { code: 'MODEL_OUTPUT_TRUNCATED', resetOutput: true, nextAttempt: 2, maxAttempts: 3 } },
     { ...turn, type: 'message_start' },
+    { ...turn, type: 'model_retry', payload: { code: 'MODEL_RESPONSE_INTERRUPTED', resetOutput: true, nextAttempt: 3, maxAttempts: 3 } },
+    { ...turn, type: 'message_start' },
     { ...turn, type: 'message_end', payload: { message: { messageId: 'reply', runId: 'job', turnId: 't', role: 'assistant', content: 'Done' } } },
     { ...turn, type: 'agent_end' },
   ].map((event, i) => ({ ...event, eventId: String(i) }))
   events.slice(0, 3).forEach(event => sources[0].emit('event', event))
   state.messages[0].content = 'unfinished answer'
   state.pendingReasoningDelta = 'pending reasoning'
-  events.slice(3).forEach(event => sources[0].emit('event', event))
+  events.slice(3, 5).forEach(event => sources[0].emit('event', event))
+  state.messages[1].content = 'interrupted response'
+  state.pendingReasoningDelta = 'interrupted reasoning'
+  events.slice(5).forEach(event => sources[0].emit('event', event))
   assert.equal(state.pendingReasoningDelta, '')
   assert.equal(state.running, false)
-  const expected = ['The model reached its output limit. Requesting a shorter response. Attempt 2 of 3.', 'Done']
+  const expected = [
+    'The model reached its output limit. Requesting a shorter response. Attempt 2 of 3.',
+    'The model response ended unexpectedly. Retrying automatically. Attempt 3 of 3.',
+    'Done'
+  ]
   assert.deepEqual(state.messages.map(m => m.content), expected)
   sources[0].emit('snapshot', { events })
   assert.deepEqual(state.messages.map(m => m.content), expected)

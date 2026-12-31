@@ -151,3 +151,57 @@ func TestFailedCorrectionKeepsPreviousToolResult(t *testing.T) {
 		t.Fatal(failed)
 	}
 }
+
+func TestInterruptedStreamKeepsCompletedTool(t *testing.T) {
+	var requests atomic.Int32
+	f, j := responseFixture(t, true, func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []model.Message }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		n := requests.Add(1)
+		if n == 1 {
+			call := model.Call{ID: "schedule", Type: "function", Function: model.Function{
+				Name: "schedules", Arguments: `{"action":"create","task":{"title":"Export","prompt":"Export as CSV","cron":"0 9 * * *","enabled":false}}`,
+			}}
+			msg := model.Message{Role: "assistant", Calls: []model.Call{call}}
+			json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": msg, "finish_reason": "tool_calls"}}})
+			return
+		}
+		history := jsonString(req.Messages)
+		if strings.Count(history, `"tool_call_id":"schedule"`) != 1 || strings.Contains(history, "discarded fragment") {
+			t.Error("expected one completed tool result and no interrupted response in the retry")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n == 2 {
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"discarded fragment"}}]}`, "\n\n")
+			return // Lost connection before the finish reason or [DONE].
+		}
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"scheduled"},"finish_reason":"stop"}]}`, "\n\ndata: [DONE]\n\n")
+	})
+	res, err := f.s.advance("local", j, j.Request.Messages)
+	if err != nil || res.Status != "COMPLETED" || res.Answer != "scheduled" || requests.Load() != 3 {
+		t.Fatalf("response %+v, requests %d, error %v", res, requests.Load(), err)
+	}
+	var schedules, partial int
+	err = f.db.QueryRow(`SELECT (SELECT COUNT(*) FROM harness_schedules WHERE title='Export'),
+		(SELECT COUNT(*) FROM harness_messages WHERE run=$1 AND body LIKE '%discarded fragment%')`, j.Request.Run).Scan(&schedules, &partial)
+	if err != nil || schedules != 1 || partial != 0 {
+		t.Fatalf("schedules %d, partial messages %d, error %v", schedules, partial, err)
+	}
+	events, _, err := f.s.events(t.Context(), "local", j.Request.Session, j.Request.Run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, e := range events {
+		counts[e.Type]++
+		if e.Type == "model_retry" && (e.Payload["resetOutput"] != true || e.Payload["code"] != "MODEL_RESPONSE_INTERRUPTED") {
+			t.Fatal("retry must clear partial output", e.Payload)
+		}
+	}
+	if counts["model_retry"] != 1 || counts["tool_execution_start"] != 1 || counts["tool_execution_end"] != 1 {
+		t.Fatal(counts)
+	}
+}

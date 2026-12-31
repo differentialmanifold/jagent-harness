@@ -234,15 +234,26 @@ test(
         return
       }
       if (tools.some(t => t.function.name === 'submit_review')) {
-        assert.deepEqual(tools.map(t => t.function.name), ['submit_review'])
         const { evidence, priorExchanges }: { evidence: WireRow[]; priorExchanges: WireRow[] } = JSON.parse(messages[1].content)
+        reply = toolCall('review', 'submit_review', {action: 'none'})
         if (evidence.some(e => e.content === 'verify delegated file')) {
-          delegatedReviews++
           assert.deepEqual(priorExchanges, [{ question: 'Check my workspace', reply: 'What should I check?' }])
           assert.ok(evidence.some(e => e.source === 'reply' && e.content.includes('Confirmed the delegated Runner')))
-          assert.ok(evidence.some(e => e.source === 'project' && e.status === 'SUCCEEDED' && e.content.includes('verified local tool')))
+          const result = evidence.findLast(e => e.source === 'project' && e.toolName === 'bash' && e.status === 'SUCCEEDED')
+          assert.ok(result)
+          assert.ok(evidence.every(e => e.role !== 'tool' || e.content === undefined))
+          if (last.tool_call_id === 'inspect') {
+            delegatedReviews++
+            assert.deepEqual(tools.map(t => t.function.name), ['submit_review'])
+            const details = JSON.parse(last.content)
+            assert.equal(details.length, 1)
+            assert.equal(details[0].evidenceRef, result.evidenceRef)
+            assert.match(details[0].content, /verified local tool/)
+          } else {
+            assert.deepEqual(tools.map(t => t.function.name), ['submit_review', 'inspect_review'])
+            reply = toolCall('inspect', 'inspect_review', {evidenceRefs: [result.evidenceRef]})
+          }
         }
-        reply = toolCall('review', 'submit_review', {action: 'none'})
       }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(

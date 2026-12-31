@@ -1,8 +1,40 @@
 import XCTest
 import UIKit
+import SwiftUI
 @testable import JAgent
 
 final class ConversationTests: XCTestCase {
+    @MainActor
+    func testReplyMath() {
+        let reply = #"""
+        The roots of $ax^2+bx+c=0$ are
+        \[
+        x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+        \]
+        The reciprocal \(1/x\) is defined for $x\ne 0$.
+        $$\sum_{k=0}^\infty \frac{x^k}{k!}=e^x$$
+        """#
+        XCTAssertEqual(ReplyText.blocks(reply, size: 17).map(\.display), [false, true, false, true])
+        XCTAssertNotNil(ReplyText.formula(#"\frac{1}{2}"#, size: 17, display: false))
+        XCTAssertNil(ReplyText.formula(#"\frac{"#, size: 17, display: true))
+        XCTAssertNil(ReplyText.formula(#"\hspace{5000pt}x"#, size: 17, display: true))
+        XCTAssertNotNil(ImageRenderer(content: ReplyText(source: reply).frame(width: 328)).uiImage)
+    }
+
+    @MainActor
+    func testCodeAndPricesRemainLiteral() {
+        let reply = #"""
+        Costs $5 or $10. `$$x$$`
+        ```swift
+        \[x^2\]
+        ```
+        """#
+        let blocks = ReplyText.blocks(reply, size: 17)
+        XCTAssertEqual(blocks.map(\.display), [false])
+        let original = try? AttributedString(markdown: reply, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        XCTAssertEqual(blocks.first?.text, Text(original ?? AttributedString(reply)))
+    }
+
     private func message(_ id: String, answer: String = "") -> Exchange {
         Exchange(id: id, runId: "run-" + id, source: "USER", status: answer.isEmpty ? "RUNNING" : "DONE",
                  text: "Question", answer: answer, error: "", images: nil, answerImages: nil, files: nil)

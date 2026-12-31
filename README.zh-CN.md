@@ -38,6 +38,7 @@ flowchart TB
         Bot --> Internal["恢复 · 评审 · Dream"]
         Bot <-->|互为联系人| Peer["其他账号的 JAgent"]
         User --> Registry
+        User -. 仅限 local .-> Evolution["Evolution · 问题跟踪"]
     end
     subgraph Devices["设备"]
         Mac["MacBook<br/>Desktop Runner"]
@@ -55,6 +56,8 @@ flowchart TB
 ```
 
 **一个日常对话入口。** 登录后直接与 JAgent 对话。它可以在你的账号内创建或复用其他 Agent、调整自身设置并检查执行结果。双方互相添加为[联系人](docs/guides/agents.zh-CN.md#联系人)后，还能跨账号收发文字消息。
+
+**改进 JAgent。** 内置的 [Evolution Agent](docs/guides/evolution.md) 默认调查各账号的失败任务和已报告的问题。只有 `local` 账号可以管理它、开启主动评审和研究，以及查看和讨论问题。
 
 **客户端与 Runner。** 登录网页控制台或 iOS 应用即可聊天，电脑或手机不会因此注册为执行设备。登录桌面应用后，它会打开 Console 并自动启动内置的 Desktop Runner。Linux 服务器上的命令行也运行同一种 Runner，无需图形界面。
 

@@ -1,7 +1,7 @@
 <template>
   <div class="access-root">
     <div v-if="insecure" class="transport-notice" role="status">HTTP sends credentials and messages unencrypted. Use HTTPS for remote access.</div>
-    <WorkspaceApp v-if="userId" :key="userId" />
+    <WorkspaceApp v-if="userId" :key="userId" :user-id="userId" />
     <main v-else class="access-welcome">
       <section>
         <strong>JAgentHarness</strong>

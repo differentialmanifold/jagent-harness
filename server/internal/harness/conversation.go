@@ -147,7 +147,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 				if err != nil {
 					return err
 				}
-				m.Content = content
+				m.Content, m.toolName = content, used.Name
 				pending = slices.Delete(pending, i, i+1)
 				if err := recordInput(s.ctx, tx, owner, j, used.Turn, m); err != nil {
 					return err
@@ -320,7 +320,7 @@ func (s *Server) advance(owner string, j job, in []input) (response, error) {
 			if imageFailure != nil {
 				err = imageFailure
 			}
-			if errors.Is(err, model.ErrContextLimit) || errors.Is(err, errCompaction) {
+			if errors.Is(err, model.ErrContextLimit) {
 				if err = s.beginRepair(ctx, owner, j, turn, err); err == nil {
 					err = s.waitRepair(ctx, owner, j)
 					if err == nil {
@@ -503,6 +503,9 @@ func recordInput(ctx context.Context, tx *sql.Tx, owner string, j job, turn stri
 	}
 	if in.Status != "" {
 		details["status"] = in.Status
+	}
+	if in.toolName != "" {
+		details["toolName"] = in.toolName
 	}
 	if in.Role == "user" && j.RepairTarget == "" {
 		// Internal wakeups also use the user role. Only questions and steering

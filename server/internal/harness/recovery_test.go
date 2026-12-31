@@ -56,6 +56,10 @@ func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
+			// Count only repair model calls, excluding background incident analysis.
+			if _, err := db.Exec("UPDATE harness_evolution SET enabled=false"); err != nil {
+				t.Fatal(err)
+			}
 			const owner = "local"
 			const large = "blocker-"
 			var rejects, repairs, recoveryCalls atomic.Int32
@@ -112,6 +116,9 @@ func TestPrimaryAgentRepairsItsOwnConversation(t *testing.T) {
 			defer provider.Close()
 			window := 128000
 			if strings.HasPrefix(mode, "preflight") {
+				// Exercise the repair chat itself. Adaptive compaction can now
+				// fit this history before a preflight rejection occurs.
+				t.Setenv("JAGENT_COMPACTION_ENABLED", "false")
 				window = 16000
 			}
 			client := model.Client{Config: model.Config{Model: "fixture", BaseURL: provider.URL, Window: window, Attempts: 1}, HTTP: provider.Client()}
