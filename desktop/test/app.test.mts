@@ -375,7 +375,11 @@ test('Desktop supports pairing, local tools, session management and self-registr
         }
         assert.equal(await ui.locator('.configuration-navigation').getByText('Skills & MCP').count(), 1)
         await ui.getByRole('button', { name: 'Agents', exact: true }).click()
-        await ui.locator('.agent-row').getByText('JAgent', { exact: true }).waitFor()
+        await ui.getByRole('button', { name: 'Open JAgent', exact: true }).waitFor()
+        for (const name of ['Review', 'Dream', 'Context recovery', 'Evolution']) {
+          assert.ok(await ui.getByRole('switch', { name: 'Enable ' + name, exact: true }).isChecked(), name)
+        }
+        assert.equal(await ui.getByRole('switch', { name: 'Enable JAgent' }).count(), 0)
         await ui.getByRole('button', { name: 'Internal chats' }).click()
         await ui.getByRole('heading', { name: 'Internal chats' }).waitFor()
         const internal = ui.getByRole('navigation', { name: 'Internal conversations' })
