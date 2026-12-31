@@ -184,7 +184,7 @@ async function retryDelivery(messageId: string) {
 <style scoped>
 .welcome { margin: auto; text-align: center; max-width: 420px; }
 .welcome h2 { font-size: clamp(22px, 3vw, 30px); margin: 0; letter-spacing: -.03em; }
-.welcome p { color: #667085; line-height: 1.6; font-size: 15px; }
+.welcome p { color: var(--el-text-color-secondary); line-height: 1.6; font-size: 15px; }
 .personal-chat-layout {
   display: flex;
   flex: 1;

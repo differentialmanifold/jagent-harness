@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { harnessVersion } from './lib/build-info.mts'
+import { publishedTags, releaseImpact } from './lib/release-impact.mts'
 
 const root = new URL('../', import.meta.url)
 const tag = process.env.GITHUB_REF_NAME
 switch (process.argv[2]) {
+  case 'impact': {
+    const report = releaseImpact(fileURLToPath(root), await publishedTags())
+    console.log(report)
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Release impact\n\n```text\n' + report + '\n```\n')
+    }
+    break
+  }
   case 'harness': {
     const version = harnessVersion(fileURLToPath(root))
     assert(version && !version.includes('SNAPSHOT'), 'Set a release version before publishing')
@@ -20,5 +29,5 @@ switch (process.argv[2]) {
     break
   }
   default:
-    throw new Error('Choose harness or runner')
+    throw new Error('Choose impact, harness or runner')
 }

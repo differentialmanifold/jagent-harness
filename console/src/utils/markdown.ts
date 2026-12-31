@@ -26,6 +26,33 @@ export function renderMarkdown(content: string) {
   return renderer.render(String(content || ''))
 }
 
+// Only an explicit, closed top-level fence in a finished assistant reply
+// can become interactive. Code examples, blockquotes and notes stay inert.
+export function replyBlocks(content: string, interactive = false) {
+  if (!interactive || !content.includes('visualization')) return [{ html: renderMarkdown(content) }]
+  const blocks: { html?: string; source?: string }[] = []
+  const lines = content.split(/\r?\n/)
+  const env = {}
+  const tokens = renderer.parse(content, env)
+  let start = 0, count = 0
+  function markdown(end: number) {
+    if (end > start) blocks.push({ html: renderer.renderer.render(tokens.slice(start, end), renderer.options, env) })
+  }
+  for (const [i, token] of tokens.entries()) {
+    if (token.type !== 'fence' || token.level !== 0 || !token.map) continue
+    const [from, to] = token.map
+    if (lines[from].trim() !== '```visualization' || !/^ {0,3}```[ \t]*$/.test(lines[to - 1])) continue
+    const source = token.content.replace(/\n$/, '')
+    if (!source.trim() || count >= 4 || new TextEncoder().encode(source).length > 128 * 1024) continue
+    markdown(i)
+    blocks.push({ source })
+    start = i + 1
+    count++
+  }
+  markdown(tokens.length)
+  return blocks
+}
+
 // Keep YAML metadata in Code view instead of rendering it as Markdown headings.
 export function skillBody(content: string) {
   return String(content || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')

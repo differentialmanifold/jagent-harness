@@ -134,11 +134,47 @@ onUnmounted(() => { disposed = true; cancel() })
 
 <style>
 :root {
-  color: #18212f;
-  background: #eef1f5;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color-page);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --el-color-primary: #1f6feb;
   --el-border-radius-base: 6px;
+}
+
+:root:not(.dark) {
+  color-scheme: light;
+  --el-color-primary: #1f6feb;
+  --el-color-primary-dark-2: #1259b2;
+  --el-bg-color-page: #eef1f5;
+  --el-text-color-primary: #18212f;
+  --el-text-color-regular: #475467;
+  --el-text-color-secondary: #637084;
+  --el-border-color: #d7dde6;
+  --el-fill-color-extra-light: #fbfcfe;
+  --el-fill-color-lighter: #f7f9fc;
+  --el-fill-color-light: #eef2f7;
+  --el-fill-color: #e4e9f0;
+  --user-message-bg: #c9ecb6;
+  --user-message-border: #a6d686;
+  --user-message-text: #20301c;
+  --success-text: #206a3b;
+  --warning-text: #8a5200;
+  --error-text: #b42318;
+}
+
+:root.dark {
+  --el-color-info: var(--el-text-color-secondary);
+  --user-message-bg: #1c382b;
+  --user-message-border: #30593f;
+  --user-message-text: #dff6e7;
+  --success-text: #80dc9a;
+  --warning-text: #f6c37a;
+  --error-text: #ff958b;
+}
+
+/* Keep white labels legible on filled primary buttons. */
+:root.dark .el-button--primary:not(.is-text, .is-plain, .is-link),
+:root.dark .el-radio-button.is-active {
+  --el-color-primary: #1f6feb;
 }
 
 * {
@@ -160,16 +196,16 @@ body,
 <style scoped>
 .access-root { height: 100%; display: flex; flex-direction: column; }
 .access-root :deep(.app-shell) { flex: 1; min-height: 0; height: auto; }
-.transport-notice { padding: 8px 20px; background: #fff5db; color: #795213; font-size: 13px; }
-.access-welcome { flex: 1; overflow: auto; display: grid; place-items: center; padding: 22px; background: #f6f8fb; color: #1d2939; }
-section { width: min(400px, 100%); box-sizing: border-box; padding: 28px; border: 1px solid #e0e6ef; border-radius: 16px; background: white; }
-strong { color: #245eca; }
+.transport-notice { padding: 8px 20px; background: var(--el-color-warning-light-9); color: var(--warning-text); font-size: 13px; }
+.access-welcome { flex: 1; overflow: auto; display: grid; place-items: center; padding: 22px; background: var(--el-fill-color-lighter); color: var(--el-text-color-primary); }
+section { width: min(400px, 100%); box-sizing: border-box; padding: 28px; border: 1px solid var(--el-border-color); border-radius: 16px; background: var(--el-bg-color); }
+strong { color: var(--el-color-primary-dark-2); }
 h1 { margin: 20px 0; font-size: 25px; letter-spacing: -.5px; }
-p { font-size: 14px; line-height: 1.55; color: #526175; overflow-wrap: anywhere; }
+p { font-size: 14px; line-height: 1.55; color: var(--el-text-color-regular); overflow-wrap: anywhere; }
 .address { margin: 4px 0; font-size: 13px; }
 form, label { display: grid; gap: 16px; font-size: 14px; }
 label { gap: 6px; }
 .el-button { width: 100%; margin-left: 0; }
 .pair-button, .el-button.is-text, .el-alert { margin-top: 14px; }
-.pairing-code { display: block; padding: 12px; border-radius: 8px; background: #eff4fb; overflow-wrap: anywhere; text-align: center; font: bold 28px monospace; letter-spacing: 3px; color: #245eca; }
+.pairing-code { display: block; padding: 12px; border-radius: 8px; background: var(--el-color-primary-light-9); overflow-wrap: anywhere; text-align: center; font: bold 28px monospace; letter-spacing: 3px; color: var(--el-color-primary-dark-2); }
 </style>

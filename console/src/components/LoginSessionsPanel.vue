@@ -67,16 +67,16 @@ onMounted(load)
 
 <style scoped>
 .sessions-panel { height: 100%; min-height: 0; min-width: 0; overflow: auto; padding: 24px 28px; max-width: 900px; }
-.account, .sessions-actions p, .sessions-note { color: var(--text-secondary, #64748b); line-height: 1.6; overflow-wrap: anywhere; }
+.account, .sessions-actions p, .sessions-note { color: var(--el-text-color-secondary); line-height: 1.6; overflow-wrap: anywhere; }
 .account { margin: 0 0 16px; }
 .account span { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sessions-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
 .sessions-actions .el-button { margin: 0; }
 .sessions-actions p { margin: 0; font-size: 13px; }
 .session-list { padding: 0; margin: 0; list-style: none; }
-.session-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid #e5e7eb; }
+.session-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--el-border-color-light); }
 .session-list strong, .session-list span { display: block; }
-.session-list span { color: #64748b; margin-top: 6px; font-size: 13px; }
+.session-list span { color: var(--el-text-color-secondary); margin-top: 6px; font-size: 13px; }
 .sessions-note { font-size: 13px; }
 @media (max-width: 640px) { .sessions-panel { padding: 16px; } .sessions-actions { align-items: flex-start; flex-direction: column; gap: 8px; } }
 </style>

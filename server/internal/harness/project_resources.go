@@ -48,9 +48,9 @@ func (s *Server) planResources(ctx context.Context, owner string, ss session, ar
 		if err != nil {
 			return v, err
 		}
-		for _, f := range selected.files {
-			if f.Source == "builtin" && !slices.Contains(p.Enabled, "bash") {
-				return v, invalid("The selected system Skill requires bash in this Project")
+		for path := range selected.files {
+			if catalog.headers[skillName(path)].RequiresBash && !slices.Contains(p.Enabled, "bash") {
+				return v, invalid("The selected Skill requires bash in this Project")
 			}
 		}
 	}
@@ -192,8 +192,8 @@ func (s *Server) projectResources(ctx context.Context, owner, id string) (projec
 			return out, err
 		}
 		if !slices.Contains(p.Enabled, "bash") {
-			for name := range catalog.headers {
-				if catalog.files["skills/"+name+"/SKILL.md"].Source == "builtin" {
+			for name, header := range catalog.headers {
+				if header.RequiresBash {
 					delete(catalog.headers, name)
 				}
 			}

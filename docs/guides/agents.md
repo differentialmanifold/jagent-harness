@@ -8,6 +8,8 @@ Each account starts in **Chat** with JAgent, its primary Agent. Give it a goal. 
 
 Chat replies render inline formulas such as `$x^2$` or `\(x^2\)`. For a displayed equation, put `$$\frac{1}{2}$$` or `\[\frac{1}{2}\]` on its own line. Use code spans or fenced code blocks to show the source.
 
+Choose **Settings → Appearance** on web or desktop, or **Chats → Appearance** on iOS. **System** follows your device. **Light** and **Dark** override it for this client. The choice stays on this device.
+
 ![JAgent sends work to a Project. Its Runner executes tools on the selected device and returns the results.](../../assets/architecture.svg)
 
 ## 1. Start and meet JAgent
@@ -72,6 +74,18 @@ For work on another machine, start a Runner there with a useful description, for
 > Find an Agent on the Mac Runner, or create one if needed. Ask it to check whether this repository can build for iOS. Give it the repository URL and branch, then review its build evidence and report the result.
 
 Use a real repository URL and branch. The Agent discovers Runner capabilities, reuses or creates a colleague and sends the goal asynchronously. The colleague has its own conversations, tasks and projects; its replies wake the originating Agent. To inspect a colleague, open **Settings → Advanced → Agents** and select **Open**. The banner identifies the active Agent. Choose **Back to JAgent** to return. A tracked delegation stays waiting until its result is reviewed; an acknowledgement alone is not completion. The account wiki is shared. Conversations, tasks, private Skills and unrelated history are not. Files and paths are not copied between machines automatically.
+
+## Interactive charts
+
+Try asking in **Chat**.
+
+> Plot a normal distribution with sliders for the mean and standard deviation. Show both values on the chart.
+
+The built-in `visualization` Skill lets JAgent include an interactive chart in a reply. Once the reply finishes, move a slider to redraw locally. A self-contained chart needs no Runner or further model calls. Reopening the conversation starts from the values in the reply.
+
+Choose **Full screen** in the Console or **Expand** for a tall chart on iOS. **Export PNG** saves the first visible SVG or canvas with the current values. On iOS it opens the share sheet. Controls and text outside the graphic stay in chat.
+
+Charts run generated code in a sandbox. Keep passwords and other secrets out of chart controls. To see the code, choose **View source** in the Console.
 
 ## Attach files and images
 

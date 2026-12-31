@@ -45,4 +45,4 @@
 
 ## Contribute
 
-[Development and documentation conventions](../CONTRIBUTING.md) explain where new functionality and its docs belong. [Releasing](releasing.md) covers Harness, Console and npm releases.
+[Development and documentation conventions](../CONTRIBUTING.md) explain where new functionality and its docs belong. [Check release impact](releasing.md#check-release-impact) for the Harness, Console, Desktop, npm Runner and TestFlight.

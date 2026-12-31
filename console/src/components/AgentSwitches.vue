@@ -110,7 +110,7 @@ h3:first-child { margin-top: 0; }
 article { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--el-border-color-light); }
 article > div:first-child { flex: 1; min-width: 0; }
 strong { font-size: 14px; margin-right: 10px; }
-p { color: #64748b; font-size: 13px; line-height: 1.5; margin: 4px 0 0; }
+p { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.5; margin: 4px 0 0; }
 [role="alert"] { color: var(--el-color-danger); }
 .switches :deep(.el-switch) { flex-shrink: 0; }
 .evolution article { border-bottom: 0; }

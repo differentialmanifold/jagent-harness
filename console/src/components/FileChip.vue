@@ -32,11 +32,11 @@ const href = computed(() => fileDownloadPath(props.sessionId, props.file.id))
   gap: 8px;
   min-width: 0;
   max-width: 240px;
-  border: 1px solid #d7dde6;
+  border: 1px solid var(--el-border-color);
   border-radius: 10px;
   padding: 10px var(--file-chip-end, 12px) 10px 12px;
-  color: #344054;
-  background: #fff;
+  color: var(--el-text-color-regular);
+  background: var(--el-bg-color);
   font-size: 17px;
   text-decoration: none;
 }
@@ -55,12 +55,12 @@ const href = computed(() => fileDownloadPath(props.sessionId, props.file.id))
 }
 
 .file-chip small {
-  color: #667085;
+  color: var(--el-text-color-secondary);
   font-size: 12px;
 }
 
 a.file-chip:is(:hover, :focus-visible) {
-  border-color: #8ab4f8;
-  color: #1f6feb;
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
 }
 </style>

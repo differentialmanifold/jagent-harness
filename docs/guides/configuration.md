@@ -8,6 +8,7 @@ Open **Settings** for your account and the current Agent. JAgent is selected by 
 
 | Scope | What belongs here | Console entry |
 | --- | --- | --- |
+| This client | System, Light or Dark theme | Settings → Appearance |
 | Project defaults | Shared Project instructions | Settings → Advanced → Project defaults |
 | One Project | Its instructions, MCP servers and enabled tools | Project → Configuration |
 | Agent availability | [Profiles and built-in Agent switches](agents.md#manage-the-agent) and local-only [Evolution modes](evolution.md) | Settings → Advanced → Agents |

@@ -82,14 +82,14 @@ onMounted(refresh)
 </script>
 
 <style scoped>
-.contacts { background: white; overflow: auto; padding: 24px; overflow-wrap: anywhere; }
+.contacts { background: var(--el-bg-color); overflow: auto; padding: 24px; overflow-wrap: anywhere; }
 section { margin: auto; max-width: 820px; }
 header, form { display: flex; gap: 12px; align-items: center; }
 h2, header strong { margin: 0 auto 0 0; }
 form { margin: 24px 0; }
-p, code, small { font-size: 14px; line-height: 1.6; color: #52637a; }
-article, .message-body { border-top: 1px solid #d7dde6; padding: 16px 0; }
-.thread { background: #f8fafc; margin-top: 12px; padding: 2px 16px; }
+p, code, small { font-size: 14px; line-height: 1.6; color: var(--el-text-color-regular); }
+article, .message-body { border-top: 1px solid var(--el-border-color); padding: 16px 0; }
+.thread { background: var(--el-fill-color-lighter); margin-top: 12px; padding: 2px 16px; }
 .message-body p { white-space: pre-wrap; margin-bottom: 0; }
 small { font-size: 12px; margin-left: 12px; }
 [role="alert"] { color: var(--el-color-danger); }

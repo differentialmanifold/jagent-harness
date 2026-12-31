@@ -32,6 +32,8 @@ npm run build --prefix console
 
 Deploy the entire `console/dist/` directory to a static web host. The login screen loads first. The browser fetches the workspace scripts and styles after sign-in, so serve the matching `assets/` files alongside `index.html`. If a deployment replaces these files during sign-in, reload the page to get the new build.
 
+Keep `/visualization.html` alongside `index.html` to support [interactive charts](../docs/guides/agents.md#interactive-charts). It bundles Observable Plot and D3 locally. If your host sets a Content Security Policy, allow the Console to frame this file and preserve its separate policy. It allows inline scripts and styles inside the renderer and blocks external resource loads. Keep the main Console's script policy strict.
+
 Configure that host to forward `/api/` to your Harness server, with SSE buffering disabled and a suitable long request timeout. Keep the frontend and API under the same origin. Do not inject a shared Authorization header. Preserve cookies and the original Host. For HTTPS termination, set the [forwarded scheme at the ingress](../docs/guides/access.md#remote-harness-and-frontend-local-runner). The UI uses relative API paths, so no build-time server URL is embedded in the bundle.
 
 For a local preview of the built files:

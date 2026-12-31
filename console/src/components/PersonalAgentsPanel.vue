@@ -534,7 +534,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #fff;
+  background: var(--el-bg-color);
 }
 .chat-layout {
   display: grid;
@@ -544,12 +544,12 @@ onBeforeUnmount(() => {
 }
 .personal-directory {
   padding: 18px 14px;
-  background: #f8fafc;
-  border-right: 1px solid #d7dde6;
+  background: var(--el-fill-color-lighter);
+  border-right: 1px solid var(--el-border-color);
   overflow: auto;
 }
 .personal-directory > .el-button { width: 100%; }
-.personal-directory h2 { margin: 24px 8px 12px; color: #64748b; font-size: 13px; }
+.personal-directory h2 { margin: 24px 8px 12px; color: var(--el-text-color-secondary); font-size: 13px; }
 .personal-tabs { padding: 8px 24px 16px; flex: 1; min-height: 0; }
 .personal-tabs :deep(.el-tabs__content) { overflow: auto; }
 .personal-tabs :deep(#pane-tasks) { height: 100%; }
@@ -561,11 +561,11 @@ onBeforeUnmount(() => {
   gap: 12px;
   border-bottom: 1px solid var(--el-border-color-light);
   padding: 6px 18px;
-  background: #f0f6ff;
+  background: var(--el-color-primary-light-9);
   overflow-wrap: anywhere;
 }
 .agent-banner strong { margin-right: auto; }
-.personal-muted, small { color: #667085; font-size: 12px; line-height: 1.6; }
+.personal-muted, small { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .personal-error { color: var(--el-color-danger); white-space: pre-wrap; font-size: 13px; }
 select { padding: 9px; border: 1px solid var(--el-border-color); border-radius: 5px; max-width: 100%; }
 @media (max-width: 980px) {

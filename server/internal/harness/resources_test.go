@@ -46,6 +46,40 @@ func toggleResource(t *testing.T, f *authFixture, kind, name string, enabled boo
 		t.Fatalf("%d %s", status, body)
 	}
 }
+func TestVisualizationWithoutBash(t *testing.T) {
+	ctx := t.Context()
+	f, ss := resourceFixture(t)
+	const path = "skills/visualization/SKILL.md"
+	agent := job{Agent: primaryAgentID}
+	_, prompt, err := f.s.personalPrompt(ctx, "local", agent)
+	if err != nil || !strings.Contains(prompt, "Observable Plot") || strings.Contains(prompt, "Plot.plot(") {
+		t.Fatalf("expected only the visualization description in the catalog: %v", err)
+	}
+	read := call{Name: "skills", Arguments: obj{"action": "read", "path": path}}
+	value, err := f.s.personalTool(ctx, "local", agent, read)
+	if err != nil || !strings.Contains(str(value.(obj), "content"), "```visualization") {
+		t.Fatalf("read built-in visualization Skill: %v", err)
+	}
+	if _, err := f.db.Exec("UPDATE harness_projects SET tools='[]' WHERE id='project_a'"); err != nil {
+		t.Fatal(err)
+	}
+	dispatchSelection(t, f, ss, obj{"skills": []string{"visualization"}})
+	project := job{Request: submission{Session: ss.ID}}
+	load := call{Name: "skill", Arguments: obj{"path": path}}
+	content, err := f.s.serverTool(ctx, "local", project, load)
+	if err != nil || content != value.(obj)["content"] {
+		t.Fatalf("Project must be able to read the same Skill without bash: %v", err)
+	}
+	toggleResource(t, f, "skill", "visualization", false)
+	if _, err = f.s.serverTool(ctx, "local", project, load); err == nil {
+		t.Fatal("Project retained a disabled Skill")
+	}
+	_, prompt, err = f.s.personalPrompt(ctx, "local", agent)
+	if err != nil || strings.Contains(prompt, "Observable Plot") {
+		t.Fatalf("disabled Skill remained in the catalog: %v", err)
+	}
+}
+
 func TestBrowserGrantsAreExplicitAndIsolated(t *testing.T) {
 	ctx := t.Context()
 	f, ss := resourceFixture(t)

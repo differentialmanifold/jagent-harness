@@ -224,30 +224,30 @@ onUnmounted(() => { disposed = true; clearInterval(timer); generation++ })
 </script>
 
 <style scoped>
-.evolution { overflow: auto; background: #fff; overflow-wrap: anywhere; font-size: 14px; }
+.evolution { overflow: auto; background: var(--el-bg-color); overflow-wrap: anywhere; font-size: 14px; }
 section { max-width: 1020px; margin: 0 auto; padding: 28px 24px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .row .el-button + .el-button { margin-left: 0; }
 .row .push { margin-left: auto; }
 h2, h3 { margin: 0; font-size: 21px; }
 h3 { font-size: 18px; }
-.muted, time, small { color: #58677a; line-height: 1.5; }
+.muted, time, small { color: var(--el-text-color-secondary); line-height: 1.5; }
 time, small { font-size: 13px; }
-nav { margin-top: 12px; border-bottom: 1px solid #d7dde6; }
-button:not(.el-button) { border: 0; background: none; color: #475569; font-weight: 600; cursor: pointer; }
+nav { margin-top: 12px; border-bottom: 1px solid var(--el-border-color); }
+button:not(.el-button) { border: 0; background: none; color: var(--el-text-color-regular); font-weight: 600; cursor: pointer; }
 nav button { padding: 12px 8px; }
-nav button[aria-current] { color: #1259b2; box-shadow: inset 0 -2px #1f6feb; }
+nav button[aria-current] { color: var(--el-color-primary-dark-2); box-shadow: inset 0 -2px var(--el-color-primary); }
 .toolbar { margin: 16px 0; }
 .toolbar button:not(.el-button) { padding: 7px 10px; border-radius: 6px; }
-.toolbar button[aria-pressed="true"], button:not(.el-button):hover { background: #edf4ff; color: #1259b2; }
+.toolbar button[aria-pressed="true"], button:not(.el-button):hover { background: var(--el-color-primary-light-9); color: var(--el-color-primary-dark-2); }
 .toolbar span { font-weight: 400; }
 .issue { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; align-items: center; justify-items: start; width: 100%; text-align: left; overflow-wrap: anywhere; gap: 12px; }
 .issue small { display: block; font-weight: 400; margin-top: 4px; }
-article, button.issue { padding: 18px 10px; border-top: 1px solid #e5e9f0; }
+article, button.issue { padding: 18px 10px; border-top: 1px solid var(--el-border-color-light); }
 article .chat-markdown { margin-top: 10px; }
-article :deep(pre) { overflow: auto; background: #f4f6f9; padding: 12px; }
-.resolution { background: #f6f8fb; padding: 12px; border-left: 3px solid #8094ab; white-space: pre-wrap; }
-[role="alert"], .failure { color: #b42318; }
+article :deep(pre) { overflow: auto; background: var(--el-fill-color-lighter); padding: 12px; }
+.resolution { background: var(--el-fill-color-lighter); padding: 12px; border-left: 3px solid #8094ab; white-space: pre-wrap; }
+[role="alert"], .failure { color: var(--error-text); }
 form { display: grid; gap: 14px; line-height: 1.55; }
 form p { margin: 0; }
 @media (max-width: 660px) {

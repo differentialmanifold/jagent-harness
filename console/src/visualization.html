@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  iframe { width: 100%; display: block; border: 0; }
+  output { display: block; text-align: center; }
+</style>
+</head>
+<body>
+<!-- Only this shell runs in the client origin. The inner document inherits the
+     restrictive policy above and runs in an opaque, script-only sandbox. -->
+<iframe title="Interactive chart" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<output></output>
+<template>
+<meta name="referrer" content="no-referrer">
+<style>
+  body { margin: 0; display: flow-root; font: 14px system-ui; background: Canvas; color: CanvasText; }
+  svg, canvas, figure { max-width: 100%; }
+  input, button, select { font: inherit; }
+  input[type=range] { vertical-align: middle; max-width: 100%; }
+</style>
+<script>
+/* bundled libraries */
+</script>
+<script>
+(() => {
+  const report = message => parent.postMessage(message, '*')
+  window.addEventListener('error', () => report({error: true}))
+  window.addEventListener('DOMContentLoaded', () => {
+    new ResizeObserver(() => report({height: document.body.offsetHeight})).observe(document.body)
+  })
+
+  // Rasterize the live graphic, including the current controls' effects.
+  async function png() {
+    const plot = [...document.querySelectorAll('svg, canvas')].find(el =>
+      el.clientWidth && el.clientHeight && getComputedStyle(el).visibility === 'visible')
+    if (!plot) throw Error()
+    const {width, height} = plot.getBoundingClientRect()
+    const scale = Math.min(2, 4096 / Math.max(width, height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    if (plot instanceof HTMLCanvasElement) {
+      ctx.drawImage(plot, 0, 0, canvas.width, canvas.height)
+    } else {
+      const svg = plot.cloneNode(true)
+      svg.style.color = getComputedStyle(plot).color
+      svg.style.width = width + 'px'
+      svg.style.height = height + 'px'
+      const image = new Image()
+      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+      await image.decode()
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+    }
+    return canvas.toDataURL('image/png')
+  }
+
+  addEventListener('message', async event => {
+    if (event.source !== parent) return
+    if (event.data === 'export') {
+      const port = event.ports[0]
+      try { port.postMessage(await png()) } catch { port.postMessage(null) }
+    } else if (event.data === 'dark' || event.data === 'light') {
+      document.documentElement.style.colorScheme = event.data
+    }
+  })
+})()
+</script>
+</template>
+<script>
+const frame = document.querySelector('iframe')
+const error = document.querySelector('output')
+function setDarkMode(dark) {
+  const theme = dark ? 'dark' : 'light'
+  document.documentElement.style.colorScheme = theme
+  frame.contentWindow.postMessage(theme, '*')
+}
+function renderVisualization(source, dark) {
+  if (new TextEncoder().encode(source).length > 131072) throw Error('Visualization too large')
+  error.textContent = ''
+  setDarkMode(dark)
+  frame.srcdoc = '<!doctype html><html style="color-scheme:' + (dark ? 'dark' : 'light') + '">' +
+    document.querySelector('template').innerHTML + '<body>' + source
+}
+addEventListener('message', event => {
+  if (event.source !== frame.contentWindow) return
+  if (event.data?.error === true) error.textContent = 'Visualization could not render.'
+  if (Number.isFinite(event.data?.height)) frame.height = Math.max(48, Math.min(1600, event.data.height))
+})
+// Only a user action in the client opens this one-shot export channel.
+function exportVisualization() {
+  return new Promise((resolve, reject) => {
+    const {port1, port2} = new MessageChannel()
+    const timeout = setTimeout(() => { port1.close(); reject(Error('Export timed out')) }, 5000)
+    port1.onmessage = ({data}) => {
+      clearTimeout(timeout)
+      port1.close()
+      if (typeof data === 'string' && data.length <= 16 * 1024 * 1024 &&
+          data.startsWith('data:image/png;base64,iVBORw0KGgo')) resolve(data)
+      else reject(Error('Could not export this chart as PNG'))
+    }
+    frame.contentWindow.postMessage('export', '*', [port2])
+  })
+}
+</script>
+</body>
+</html>

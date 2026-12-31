@@ -1,8 +1,21 @@
 import SwiftUI
 
+enum Appearance: String, CaseIterable {
+    case system = "System", light = "Light", dark = "Dark"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 @main
 struct JAgentApp: App {
     @State private var session = AccountSession()
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +30,7 @@ struct JAgentApp: App {
                 }
             }
             .environment(session)
+            .preferredColorScheme(appearance.scheme)
             .tint(.accentColor)
             .task { await session.restore() }
         }

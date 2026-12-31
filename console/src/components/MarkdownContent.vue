@@ -1,12 +1,16 @@
 <template>
-  <div class="chat-markdown" v-html="rendered"></div>
+  <template v-for="(part, index) in parts" :key="index">
+    <VisualizationBlock v-if="part.source" :key="part.source" :source="part.source" />
+    <div v-else class="chat-markdown" v-html="part.html"></div>
+  </template>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { renderMarkdown } from '../utils/markdown.ts'
-const props = defineProps({ content: { type: String, default: '' } })
-const rendered = computed(() => renderMarkdown(props.content))
+import { replyBlocks } from '../utils/markdown.ts'
+import VisualizationBlock from './VisualizationBlock.vue'
+const props = defineProps<{ content: string; interactive?: boolean }>()
+const parts = computed(() => replyBlocks(props.content, props.interactive))
 </script>
 
 <style scoped>

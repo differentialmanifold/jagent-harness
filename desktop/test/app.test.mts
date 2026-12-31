@@ -19,6 +19,8 @@ test('Desktop supports pairing, local tools, session management and self-registr
     const dir = await mkdtemp(join(tmpdir(), 'jagent desktop '))
     const credentials = join(dir, 'user.env')
     await writeFile(join(dir, 'check.txt'), 'read by desktop')
+    const skill = await readFile('../server/internal/harness/builtin/coding/skills/visualization/SKILL.md', 'utf8')
+    const plot = skill.match(/```visualization\r?\n[\s\S]+?\r?\n```/)![0]
     const model = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
@@ -30,7 +32,7 @@ test('Desktop supports pairing, local tools, session management and self-registr
           { id: 'review', type: 'function', function: { name: 'submit_review', arguments: '{"action":"none"}' } },
         ] }
         : last.content === 'A question for review'
-        ? { role: 'assistant', content: 'An answer for review' }
+        ? { role: 'assistant', content: 'An answer for review\n\n' + plot }
         : last.role === 'tool'
         ? { role: 'assistant', content: 'Result: ' + last.content }
         : { role: 'assistant', content: null, tool_calls: [
@@ -323,6 +325,25 @@ test('Desktop supports pairing, local tools, session management and self-registr
         await composer.fill('A question for review')
         await ui.locator('.personal-panel').getByRole('button', { name: 'Send message' }).click()
         await ui.getByText('An answer for review', { exact: true }).first().waitFor()
+        const block = ui.getByRole('region', { name: 'Visualization' }).first()
+        const chart = block.frameLocator('iframe').frameLocator('iframe')
+        await chart.locator('#mean').press('ArrowRight')
+        await chart.getByText('μ = 0.1', { exact: false }).waitFor()
+        const isolated = await chart.locator('body').evaluate(async () => {
+          try { void parent.document; return false } catch { /* opaque origin */ }
+          try { await fetch('/version.json', { mode: 'no-cors' }); return false } catch { return true }
+        })
+        assert.ok(isolated, 'Generated charts must not access the Console or make network requests')
+        await block.getByRole('button', { name: 'Full screen' }).click()
+        await block.getByRole('button', { name: 'Exit full screen' }).click()
+        assert.equal(await chart.locator('#mean').inputValue(), '0.1')
+        const image = join(dir, 'chart.png')
+        await app.evaluate(({ BrowserWindow }, path) => {
+          BrowserWindow.getAllWindows().find(w => w.isVisible())!.webContents.session.once('will-download', (_, item) => item.setSavePath(path))
+        }, image)
+        await block.getByRole('button', { name: 'Export PNG' }).click()
+        for (let i = 0; i < 50 && !await readFile(image).catch(() => false); i++) await sleep(100)
+        assert.equal((await readFile(image)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
         await composer.fill('Unsent follow-up')
         await navigate('Tasks')
         await tab('Schedules')
@@ -374,6 +395,13 @@ test('Desktop supports pairing, local tools, session management and self-registr
           }), label)
         }
         assert.equal(await ui.locator('.configuration-navigation').getByText('Skills & MCP').count(), 1)
+        await ui.getByRole('button', { name: 'Appearance' }).click()
+        const colorScheme = () => ui.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
+        const systemTheme = await colorScheme()
+        for (const mode of ['Dark', 'Light', 'System']) {
+          await ui.getByText(mode, { exact: true }).click()
+          assert.equal(await colorScheme(), mode === 'System' ? systemTheme : mode.toLowerCase())
+        }
         await ui.getByRole('button', { name: 'Agents', exact: true }).click()
         await ui.getByRole('button', { name: 'Open JAgent', exact: true }).waitFor()
         for (const name of ['Review', 'Dream', 'Context recovery', 'Evolution']) {

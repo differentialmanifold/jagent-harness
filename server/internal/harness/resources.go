@@ -46,6 +46,7 @@ type toolDependency struct {
 }
 type skillHeader struct {
 	Description  string           `yaml:"description"`
+	RequiresBash bool             `yaml:"requires_bash"`
 	Skills       []string         `yaml:"skill_dependencies"`
 	Dependencies []toolDependency `yaml:"tool_dependencies"`
 }

@@ -176,8 +176,9 @@ func (s *Server) projectPrompt(ctx context.Context, owner string, j job) ([]mode
 		if !slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == skillTool.Name }) {
 			tools = append(tools, skillTool)
 		}
+		instructions = append(instructions, "Read the relevant SKILL.md with skill before following it.")
 		if slices.ContainsFunc(tools, func(t model.Tool) bool { return t.Name == "bash" }) {
-			instructions = append(instructions, `Read the relevant SKILL.md with skill before following it. Bash has the selected Skill folders under "$JAGENT_SKILLS_DIR". For skills/<name>/scripts/run.py use python3 "$JAGENT_SKILLS_DIR/<name>/scripts/run.py". Use the bundled files directly. Do not read, copy or recreate scripts just to execute them. Write results in the workspace. The directory is temporary for this run.`)
+			instructions = append(instructions, `Bash has the selected Skill folders under "$JAGENT_SKILLS_DIR". For skills/<name>/scripts/run.py use python3 "$JAGENT_SKILLS_DIR/<name>/scripts/run.py". Use the bundled files directly. Do not read, copy or recreate scripts just to execute them. Write results in the workspace. The directory is temporary for this run.`)
 		}
 	}
 	memory, err := s.insightPrompt(ctx, owner)

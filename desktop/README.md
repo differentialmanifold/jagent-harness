@@ -4,6 +4,8 @@
 
 Desktop bundles the shared Vue Console and the same Desktop Runner used by the CLI. Signing in automatically connects this computer as a device. The app connects directly to the Go Harness over HTTP(S).
 
+The connection window follows your system appearance. In the workspace, use **Settings → Appearance** to choose **System**, **Light** or **Dark**. The Console includes [interactive charts and PNG export](../docs/guides/agents.md#interactive-charts).
+
 When local tools start, the Runner looks for ripgrep on the computer and tries a verified download if it is missing. Packaging leaves the binary out of the app. See [Search tools](../sdk/node/README.md#search-tools) for offline setup and diagnostics.
 
 Use **Settings → Advanced → External agents** to [download the JAgent Skill and connect another assistant](../docs/guides/external-agents.md).

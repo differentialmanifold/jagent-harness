@@ -23,6 +23,8 @@
 		81471D2FEA751E72FEB4477AB4B18264 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1629351C21451DC79B20A691721A6EB1 /* Conversation.swift */; };
 		8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */; };
 		8375476A8548FAE09CE15E4D0B202B09 /* ReplyText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */; };
+		8375476A8548FAE09CE15E4D0B202B0B /* Visualization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB439 /* Visualization.swift */; };
+		8375476A8548FAE09CE15E4D0B202B0C /* visualization.html in Resources */ = {isa = PBXBuildFile; fileRef = 89F6B178717C7B28E50C19422C5BB438 /* visualization.html */; };
 		8375476A8548FAE09CE15E4D0B202B0A /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 89F6B178717C7B28E50C19422C5BB436 /* SwiftMath */; };
 		85BE936FCD96E223861791ED6D508FA8 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */; };
 		918B71F11E153EFE8A643801 /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA72318BA2E482DC3AAD8138 /* QRScanner.swift */; };
@@ -91,6 +93,8 @@
 		744C8CEC2DC5E7C972BCA76B /* Chat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReplyText.swift; sourceTree = "<group>"; };
+		89F6B178717C7B28E50C19422C5BB439 /* Visualization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Visualization.swift; sourceTree = "<group>"; };
+		89F6B178717C7B28E50C19422C5BB438 /* visualization.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ../../console/public/visualization.html; sourceTree = SOURCE_ROOT; };
 		99BC62A8F708B0F9F050145129D1D19F /* SignIn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
 		A30D48484C174D604DB8D37F547CAF0A /* ChatUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatUITests.swift; sourceTree = "<group>"; };
 		A8B28EF4EB39401CA6F27866A526350E /* JAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -191,6 +195,8 @@
 				6202C9CCD198FB4CC6C32279 /* Dictation.swift */,
 				89F6B178717C7B28E50C19422C5BB434 /* ChatView.swift */,
 				89F6B178717C7B28E50C19422C5BB435 /* ReplyText.swift */,
+				89F6B178717C7B28E50C19422C5BB439 /* Visualization.swift */,
+				89F6B178717C7B28E50C19422C5BB438 /* visualization.html */,
 				F4567B53C416ED84CA014E1C2106FDCF /* Attachments.swift */,
 				469E7B0A6FA2B4DAF97663F07AE664AC /* Info.plist */,
 				6EE6E3705CCDD06B1FBF089C960C0344 /* Assets.xcassets */,
@@ -359,6 +365,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				95AE76B70D020D4C0F55E2FF33B9F392 /* Assets.xcassets in Resources */,
+				8375476A8548FAE09CE15E4D0B202B0C /* visualization.html in Resources */,
 				C672A02BF419401A9D112FE9 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -404,6 +411,7 @@
 				1B6C5D38DE1427AE4D84A67C /* Dictation.swift in Sources */,
 				8375476A8548FAE09CE15E4D0B202B08 /* ChatView.swift in Sources */,
 				8375476A8548FAE09CE15E4D0B202B09 /* ReplyText.swift in Sources */,
+				8375476A8548FAE09CE15E4D0B202B0B /* Visualization.swift in Sources */,
 				2333478AE7095FF020B1A14D1C126D50 /* Attachments.swift in Sources */,
 				67B6C1784463D2BB59CE10C2 /* Chat.swift in Sources */,
 			);
@@ -459,7 +467,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgent/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -564,7 +572,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgentShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -602,7 +610,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgentShare/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -642,7 +650,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = JAgent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = JAgent/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

@@ -22,14 +22,14 @@ const duration = computed(() => formatDuration(props.entry.duration))
 
 <style scoped>
 .completed-reply { max-width: 900px; }
-.reply-process { margin-bottom: 12px; border-bottom: 1px solid #d7dde6; }
+.reply-process { margin-bottom: 12px; border-bottom: 1px solid var(--el-border-color); }
 .reply-process summary {
   padding: 12px 4px;
-  color: #64748b;
+  color: var(--el-text-color-secondary);
   cursor: pointer;
   font-size: 13px;
 }
-.reply-process summary:hover { color: #334155; }
+.reply-process summary:hover { color: var(--el-text-color-regular); }
 .reply-process summary:focus-visible { outline: 2px solid #409eff; outline-offset: 2px; }
 .reply-process-messages { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
 </style>

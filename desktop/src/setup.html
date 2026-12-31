@@ -20,6 +20,15 @@
     output { display: block; margin-top: 12px; color: #a2211d; overflow-wrap: anywhere; max-height: 72px; overflow: auto }
     .busy { color: #245eca }
     small { color: #91400e }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark }
+      body { background: #171b22; color: #e5eaf3 }
+      p { color: #c4cdda }
+      input { background: #212630; border-color: #465163 }
+      output { color: #ff9999 }
+      .busy { color: #89bdff }
+      small { color: #f2c27d }
+    }
   </style>
 </head>
 <body>
